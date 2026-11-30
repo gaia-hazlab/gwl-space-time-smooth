@@ -1,0 +1,177 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent run — issue-275-20261127T210216Z.raw.jsonl</title>
+<style>
+  :root {
+    --ink:#0C141C; --panel:#131F2A; --line:#22313F;
+    --fg:#DCE6EE; --dim:#7E93A5; --hair:#1B2A36;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ink); color:var(--fg);
+    font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-family:"Iowan Old Style",Palatino,Georgia,serif;
+    font-size:34px; font-weight:600; letter-spacing:-.015em; margin:0 0 6px; }
+  h2 { font-family:"Iowan Old Style",Palatino,Georgia,serif;
+    font-size:19px; font-weight:600; margin:0 0 14px; }
+  .sub { color:var(--dim); font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:12.5px; margin-bottom:28px; }
+  .sub span { margin-right:18px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+    gap:1px; background:var(--hair); border:1px solid var(--hair);
+    margin-bottom:34px; }
+  .stat { background:var(--panel); padding:14px 16px; }
+  .stat .k { display:block; color:var(--dim); font-size:11px;
+    text-transform:uppercase; letter-spacing:.09em; }
+  .stat .v { display:block; font-family:ui-monospace,Menlo,monospace;
+    font-size:19px; margin-top:4px; }
+  section { margin-bottom:38px; }
+  /* record section */
+  .chan { display:grid; grid-template-columns:230px 1fr; align-items:center;
+    gap:14px; padding:5px 0; }
+  .chan-label { font-family:ui-monospace,Menlo,monospace; font-size:12px;
+    color:var(--fg); white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; }
+  .chan-label .count { color:var(--dim); }
+  /* Project personas are the ones that carry THIS twin's review record as priors;
+     the gaia family is generic. Worth seeing without reading the name. */
+  .chan-label[data-fam="twin"] { font-weight:600; }
+  .chan-label[data-fam="gaia"] { opacity:.88; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%;
+    background:var(--c); margin-right:7px; vertical-align:middle; }
+  .chan-track { position:relative; height:22px;
+    border-bottom:1px solid var(--hair); }
+  .span { position:absolute; top:10px; height:2px; opacity:.5; }
+  .tick { position:absolute; top:4px; width:2px; height:14px;
+    background:var(--c); cursor:help; }
+  .tick.spawn { height:20px; top:1px; width:3px; }
+  .tick.err { background:#E4574C; height:20px; top:1px; }
+  .axis { display:flex; justify-content:space-between; color:var(--dim);
+    font-family:ui-monospace,Menlo,monospace; font-size:11px;
+    margin:6px 0 0 244px; }
+  /* agent cards */
+  .agent { border:1px solid var(--hair); border-left:3px solid var(--c);
+    background:var(--panel); margin-bottom:10px; }
+  .agent summary { cursor:pointer; padding:12px 16px; list-style:none;
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .agent summary::-webkit-details-marker { display:none; }
+  .agent .meta { color:var(--dim); font-size:12px; margin-left:auto;
+    font-family:ui-monospace,Menlo,monospace; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; list-style:none;
+    margin:0; padding:0 16px 12px; }
+  .chips li { font-family:ui-monospace,Menlo,monospace; font-size:11px;
+    color:var(--dim); border:1px solid var(--line); padding:2px 7px; }
+  .chips b { color:var(--c); margin-right:5px; }
+  .log { border-top:1px solid var(--hair); max-height:420px; overflow:auto; }
+  .ln { display:flex; gap:10px; padding:7px 16px;
+    border-bottom:1px solid var(--hair); font-size:13px; }
+  .ln code { font-family:ui-monospace,Menlo,monospace; font-size:12px;
+    color:var(--c); flex:0 0 auto; }
+  .ln em { font-style:normal; color:var(--dim); font-size:11px;
+    text-transform:uppercase; letter-spacing:.08em; flex:0 0 78px; }
+  .ln span { color:var(--dim); overflow-wrap:anywhere; }
+  .ln.text span { color:var(--fg); }
+  .ln.err code { color:#E4574C; }
+  .final pre { background:var(--panel); border:1px solid var(--hair);
+    padding:16px; overflow:auto; white-space:pre-wrap; font-size:13px; }
+  @media (max-width:700px) { .chan { grid-template-columns:150px 1fr; }
+    .axis { margin-left:164px; } }
+</style>
+<div class="wrap">
+  <h1>Agent run</h1>
+  <div class="sub"><span>issue-275-20261127T210216Z.raw.jsonl</span><span>claude-opus-5-5</span>
+    <span>c1ecdd58-fba1-4c59-9114-9e4a1ae68a98</span><span>~/gwl-space-time-smooth</span></div>
+  <div class="stats"><div class="stat"><span class="k">agents</span><span class="v">2</span></div><div class="stat"><span class="k">tool calls</span><span class="v">20</span></div><div class="stat"><span class="k">turns</span><span class="v">7</span></div><div class="stat"><span class="k">cost</span><span class="v">$37.3758</span></div><div class="stat"><span class="k">wall clock</span><span class="v">9262.2s</span></div><div class="stat"><span class="k">tokens in / out</span><span class="v">64 / 192</span></div></div>
+
+  <section>
+    <h2>Record section</h2>
+    <div class="chans"><div class="chan" style="--c:#5FB0C4"><div class="chan-label" data-fam="session" style="padding-left:0px"><span class="dot"></span>main session <span class="count">(5)</span></div><div class="chan-track"><span class="span" style="left:0.000%;width:100.000%;background:#5FB0C4"></span><span class="tick" style="left:0.441%" title="Skill  {&quot;skill&quot;: &quot;gaia:ground-rules&quot;}"></span><span class="tick" style="left:1.323%" title="Bash  {&quot;command&quot;: &quot;git status --short | head; ls; ls tests | head -50; ls tests/fixtures 2&gt;/dev/null; which pixi mf6; pixi --version; sed -n 1,200p pixi.toml; cat .github/workflows/ci.ym"></span><span class="tick spawn" style="left:2.095%" title="Agent  {&quot;subagent_type&quot;: &quot;gaia:gaia-orchestrator&quot;, &quot;description&quot;: &quot;Orchestrate issue #275 MF6 toolchain&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are leading the resolution of GitHub i"></span><span class="tick" style="left:98.567%" title="Bash  {&quot;command&quot;: &quot;git status --short &amp;&amp; git diff --stat &amp;&amp; git diff pixi.toml .github/workflows/ci.yml ROADMAP.md &amp;&amp; ls /tmp/mf275-coder/scripts/ 2&gt;/dev/null; timeout 300 pixi run --fro"></span><span class="tick" style="left:99.449%" title="Bash  {&quot;command&quot;: &quot;git status --short -uall; cat .gitignore 2&gt;/dev/null | grep -i pycache&quot;}"></span></div></div><div class="chan" style="--c:#D9A441"><div class="chan-label" data-fam="gaia" style="padding-left:18px"><span class="dot"></span>Gaia · Orchestrator <span class="count">(15)</span></div><div class="chan-track"><span class="span" style="left:2.095%;width:95.700%;background:#D9A441"></span><span class="tick" style="left:2.536%" title="Glob  {&quot;pattern&quot;: &quot;.claude/agents/*.md&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth&quot;}"></span><span class="tick" style="left:2.867%" title="Grep  {&quot;pattern&quot;: &quot;MF6|MODFLOW|#275&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth/ROADMAP.md&quot;, &quot;output_mode&quot;: &quot;content&quot;, &quot;head_limit&quot;: 20}"></span><span class="tick" style="left:3.197%" title="Glob  {&quot;pattern&quot;: &quot;tests/fixtures/*&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth&quot;}"></span><span class="tick spawn" style="left:3.749%" title="Agent  {&quot;description&quot;: &quot;Build MF6 toolchain + smoke&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Scientific Coder on GitHub issue #2"></span><span class="tick spawn" style="left:33.627%" title="Agent  {&quot;description&quot;: &quot;Independent test + negative controls&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-debugger&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Debugger &amp; Tester on GitHub issue "></span><span class="tick spawn" style="left:34.620%" title="Agent  {&quot;description&quot;: &quot;Audit smoke test assertions&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-auditor&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Bounded audit, read-only. GitHub issue #275 in ~/gwl-spa"></span><span class="tick spawn" style="left:58.545%" title="Agent  {&quot;description&quot;: &quot;Fix round after audit&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Scientific Coder on issue #275 (MODFLOW 6"></span><span class="tick spawn" style="left:73.649%" title="Agent  {&quot;description&quot;: &quot;Recheck after fix round&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-debugger&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Debugger &amp; Tester, bounded recheck on issue #275 (MODFLOW 6"></span><span class="tick spawn" style="left:75.193%" title="Agent  {&quot;description&quot;: &quot;Write mf01 record + ROADMAP&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-lab-notebook&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Lab Notebook charge on GitHub issue #275 (\&quot;MODFLOW"></span><span class="tick" style="left:85.006%" title="Read  {&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/docs/reviews/2026-10-18-modflow-groundwater-core/mf01-toolchain.md&quot;}"></span><span class="tick" style="left:85.336%" title="Read  {&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/.github/workflows/ci.yml&quot;, &quot;offset&quot;: 12, &quot;limit&quot;: 36}"></span><span class="tick" style="left:85.667%" title="Read  {&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/tests/test_mf6_smoke.py&quot;, &quot;offset&quot;: 138, &quot;limit&quot;: 25}"></span><span class="tick" style="left:85.998%" title="Read  {&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/tests/test_mf6_smoke.py&quot;, &quot;offset&quot;: 322, &quot;limit&quot;: 30}"></span><span class="tick spawn" style="left:86.439%" title="Agent  {&quot;description&quot;: &quot;Micro-fix and final verification&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Scientific Coder, final micro-fix on issue"></span><span class="tick spawn" style="left:87.321%" title="Agent  {&quot;description&quot;: &quot;Correct record and ROADMAP wording&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-lab-notebook&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Lab Notebook, bounded correction on issue #2"></span></div></div></div>
+    <div class="axis"><span>run start</span><span>event sequence</span>
+      <span>run end</span></div>
+  </section>
+
+  <section>
+    <h2>Agents</h2>
+    <details class="agent" style="--c:#5FB0C4" open><summary><span class="dot"></span><b>main session</b><span class="meta">5 tool calls · 0 reasoning blocks · 0 errors</span></summary><ul class="chips"><li><b>3</b>Bash</li><li><b>1</b>Skill</li><li><b>1</b>Agent</li></ul><div class="log"><div class="ln t"><code>Skill</code><span>{&quot;skill&quot;: &quot;gaia:ground-rules&quot;}</span></div><div class="ln text"><em>says</em><span>You are now operating the **Gaia research agents** — a coordinated family of
+domain-expert subagents for the Earth-science research lifecycle. For the rest of
+this session, run them under these ground rules. Treat the rules as binding; if a
+request conflicts with one, surface the conflict instead of quietly breaking the rule.
+
+## The agents
+
+The plugin ships 13 agents in its `agents/` directory. Dispatch through the
+**Orchestrator**; the others answer to it, not to each other:
+
+- **Orchestrator** — decompose the goal, assign specialists, hold the thread, gate to human.
+- **Auditor** — read-onl</span></div><div class="ln text"><em>says</em><span>Ground rules loaded. I&#x27;ll check the repo state before handing this to the Orchestrator.</span></div><div class="ln t"><code>Bash</code><span>{&quot;command&quot;: &quot;git status --short | head; ls; ls tests | head -50; ls tests/fixtures 2&gt;/dev/null; which pixi mf6; pixi --version; sed -n 1,200p pixi.toml; cat .github/workflows/ci.yml; ls docs/reviews/ | tail; grep -n -i m</span></div><div class="ln t"><code>Agent</code><span>{&quot;subagent_type&quot;: &quot;gaia:gaia-orchestrator&quot;, &quot;description&quot;: &quot;Orchestrate issue #275 MF6 toolchain&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are leading the resolution of GitHub issue #275 in gaia-hazlab/gwl-space-time-</span></div><div class="ln text"><em>says</em><span>I&#x27;ll check the main claims myself before reporting.</span></div><div class="ln t"><code>Bash</code><span>{&quot;command&quot;: &quot;git status --short &amp;&amp; git diff --stat &amp;&amp; git diff pixi.toml .github/workflows/ci.yml ROADMAP.md &amp;&amp; ls /tmp/mf275-coder/scripts/ 2&gt;/dev/null; timeout 300 pixi run --frozen python -m pytest tests/test_mf6_smok</span></div><div class="ln t"><code>Bash</code><span>{&quot;command&quot;: &quot;git status --short -uall; cat .gitignore 2&gt;/dev/null | grep -i pycache&quot;}</span></div><div class="ln text"><em>says</em><span>The MODFLOW 6 toolchain is pinned and a smoke model now runs in the test suite, but this should not merge yet: the work hit two of its pre-registered stopping conditions, and each needs your decision. I re-ran the smoke module myself just now and it gave **21 passed in 41 s**. The rest of this report comes from the agents and was not re-run by me. Nothing is committed, and no CI run has happened.
+
+## Decisions for you
+
+1. **The lock diff went over 4000 lines, so the agents worked around it.**
+   - The installed pixi (0.82) rewrites `pixi.lock` from format v6 to v7, which is a 26,213-line diff.</span></div></div></details><details class="agent" style="--c:#D9A441"><summary><span class="dot"></span><b>Gaia · Orchestrator</b><span class="meta">15 tool calls · 0 reasoning blocks · 0 errors</span></summary><ul class="chips"><li><b>8</b>Agent</li><li><b>4</b>Read</li><li><b>2</b>Glob</li><li><b>1</b>Grep</li></ul><div class="log"><div class="ln text"><em>says</em><span>You are leading the resolution of GitHub issue #275 in gaia-hazlab/gwl-space-time-smooth (repo at ~/gwl-space-time-smooth, branch gaia/milestone-software-ci-tests-reproducibil-p0-0, clean tree). Issue: &quot;MODFLOW 6 toolchain in pixi + a CI smoke model (UZF, SFR, GHB, WEL, OBS)&quot;. Gaia ground rules are binding (separation of powers: the Scientific Coder builds, the Debugger &amp; Tester independently tests and runs negative controls, the Auditor judges; AI use disclosed in every record; flag, don&#x27;t fabricate; honest negative results are acceptable outcomes).
+
+HARD CONSTRAINTS (tell every specialist yo</span></div><div class="ln t"><code>Glob</code><span>{&quot;pattern&quot;: &quot;.claude/agents/*.md&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth&quot;}</span></div><div class="ln t"><code>Grep</code><span>{&quot;pattern&quot;: &quot;MF6|MODFLOW|#275&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth/ROADMAP.md&quot;, &quot;output_mode&quot;: &quot;content&quot;, &quot;head_limit&quot;: 20}</span></div><div class="ln t"><code>Glob</code><span>{&quot;pattern&quot;: &quot;tests/fixtures/*&quot;, &quot;path&quot;: &quot;~/gwl-space-time-smooth&quot;}</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Build MF6 toolchain + smoke&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Scientific Coder on GitHub issue #275 in gaia-hazlab/gwl-space-time-smooth </span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Independent test + negative controls&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-debugger&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Debugger &amp; Tester on GitHub issue #275 (\&quot;MODFLOW 6 toolchain in pixi + a </span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Audit smoke test assertions&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-auditor&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Bounded audit, read-only. GitHub issue #275 in ~/gwl-space-time-smooth: \&quot;MODFLOW 6 toolchain in</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Fix round after audit&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;You are the Scientific Coder on issue #275 (MODFLOW 6 toolchain + CI smoke model) in ~/gwl-sp</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Recheck after fix round&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-debugger&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Debugger &amp; Tester, bounded recheck on issue #275 (MODFLOW 6 toolchain + CI smoke model) in ~/gwl-sp</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Write mf01 record + ROADMAP&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-lab-notebook&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Lab Notebook charge on GitHub issue #275 (\&quot;MODFLOW 6 toolchain in pixi + a CI smoke model </span></div><div class="ln t"><code>Read</code><span>{&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/docs/reviews/2026-10-18-modflow-groundwater-core/mf01-toolchain.md&quot;}</span></div><div class="ln t"><code>Read</code><span>{&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/.github/workflows/ci.yml&quot;, &quot;offset&quot;: 12, &quot;limit&quot;: 36}</span></div><div class="ln t"><code>Read</code><span>{&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/tests/test_mf6_smoke.py&quot;, &quot;offset&quot;: 138, &quot;limit&quot;: 25}</span></div><div class="ln t"><code>Read</code><span>{&quot;file_path&quot;: &quot;~/gwl-space-time-smooth/tests/test_mf6_smoke.py&quot;, &quot;offset&quot;: 322, &quot;limit&quot;: 30}</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Micro-fix and final verification&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-scientific-coder&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Scientific Coder, final micro-fix on issue #275 in ~/gwl-space-time-smooth (uncomm</span></div><div class="ln t"><code>Agent</code><span>{&quot;description&quot;: &quot;Correct record and ROADMAP wording&quot;, &quot;subagent_type&quot;: &quot;gaia:gaia-lab-notebook&quot;, &quot;run_in_background&quot;: false, &quot;prompt&quot;: &quot;Lab Notebook, bounded correction on issue #275 in ~/gwl-space-time-smooth. Edit exac</span></div></div></details>
+  </section>
+
+  <section class="final"><h2>Final result</h2><pre>The MODFLOW 6 toolchain is pinned and a smoke model now runs in the test suite, but this should not merge yet: the work hit two of its pre-registered stopping conditions, and each needs your decision. I re-ran the smoke module myself just now and it gave **21 passed in 41 s**. The rest of this report comes from the agents and was not re-run by me. Nothing is committed, and no CI run has happened.
+
+## Decisions for you
+
+1. **The lock diff went over 4000 lines, so the agents worked around it.**
+   - The installed pixi (0.82) rewrites `pixi.lock` from format v6 to v7, which is a 26,213-line diff. An older pixi (0.68.1) failed twice and warned it would do the same rewrite.
+   - The coder copied the 13 new package records into the existing v6 file with a script, giving 228 added lines and none removed.
+   - The debugger checked that `pixi install --locked` and `--frozen` accept the file and leave it unchanged.
+   - The script is only in `/tmp/mf275-coder/scripts/splice_lock.py`, not in the repo.
+   - **Choose:** keep the spliced lock (and commit that script, so the lock can be rebuilt), or land a separate v6-to-v7 migration PR first.
+2. **The UZF budget residual does not respond to solver closure.**
+   - The plan&#x27;s stopping rule says the residual must shrink as closure tightens, or sit at round-off.
+   - The UZF residual is 1.31e-3 m³/d (4.05e-7 mm, 4.05e-5 %) at all three closure levels. Round-off would be 2.9e-11 m³/d.
+   - It grows with the number of trailing waves and time steps, and is identical in all 400 cells. Why is unknown.
+   - The tree holds the auditor&#x27;s suggested replacement rule: the residual stays under the threshold T, and does not change with closure (relative spread ≤ 1e-6; observed 4.2e-9). The code and record mark it as a proposed amendment waiting for sign-off.
+   - **Choose:** accept or reject the amendment.
+
+The auditor&#x27;s verdict on the first build was &quot;not ready to ship&quot;. The agents made the fixes it asked for, but it has not reviewed the final state.
+
+## Results
+
+- **Versions:** modflow6 6.7.0, flopy 3.11.0, modflowapi 1.0.1, xmipy 1.5.0 and bmipy 2.0.1.
+  - Python 3.11.15, numpy 2.4.3 and pandas 3.0.2 did not change.
+  - On each of linux-64, osx-64 and osx-arm64, 9 packages were added and none changed or removed. The seisfetch and codameter git commits did not change.
+  - macOS was solved and hash-checked but never run.
+- **Convergence:** all 11 stress periods converge at all three closure levels (54, 68 and 81 outer iterations).
+  - The GWF budget error falls about tenfold per level: 4.8e-2 %, 3.4e-3 % and 4.1e-4 %.
+  - The threshold T (0.01 % and 1e-3 mm) was fixed before the first run.
+  - Margin at base closure is only 2.9x in percent and 7.3x in mm. Base closure was tightened once, after a run missed T; T itself was not changed.
+- **Two earlier runs exceeded the plan&#x27;s 0.1 % stop.** Both were input errors: a missing SFR `TIME_CONVERSION` and a flopy off-by-one in `ivertcon`. Both are fixed, checked by assertions, and described in the record.
+- **Repeat runs** produce byte-identical files. OBS heads match the head file to 7e-15 m.
+- **modflowapi:** `libmf6` ships in the conda package. A run stepped through modflowapi matches the executable to 0.0 m, and a perturbed copy shows the comparison can fail.
+- **pyemu and pestpp** were only test-solved, not added. pyemu 1.7 cannot be installed against pandas 3; pestpp solves on its own.
+- **The panel&#x27;s concerns A–I are addressed in the tests:**
+  - Each budget (GWF, UZF, SFR) is checked separately, in percent and in mm.
+  - Each package is shown to do real work, with checks that fail when that package is switched off.
+  - Units and period lengths are asserted from the written files.
+  - Negative controls confirm a non-converged run and a 1e4 looser closure are caught.
+  - In CI the module fails instead of skipping when mf6 is missing.
+  - Two gaps remain: no infiltration is ever rejected in this model, so that check only asserts zero; and the modflowapi test only calls `update()`.
+- **Full suite:** 420 passed, 1 skipped, 2 xfailed, but only with BLAS threads capped at 2.
+  - Uncapped, `pixi run test` stalls on this machine in `test_prior_calibration`. The debugger reproduced the stall with the lock from before this change, so it is an existing problem.
+  - Timings on this heavily loaded machine mean little. The smoke module took 9 to 52 s here and has not been timed on a CI runner.
+
+## Changed files
+
+8 files, about 1560 lines (the plan expected 9 files and about 650 lines):
+- `pixi.toml` (+4), `pixi.lock` (+228), `.github/workflows/ci.yml` (+14: `GAIA_REQUIRE_MF6=1` and a 30-minute job timeout, which is a guess) and `ROADMAP.md` (one line).
+- New files: `tests/fixtures/mf6_smoke.py`, `tests/test_mf6_smoke.py`, `docs/reviews/2026-10-18-modflow-groundwater-core/mf01-toolchain.md` and `results/mf6_smoke_closure.json`.
+- I did not create `tests/fixtures/__init__.py`; the import works without it.
+- The `test` task is unchanged and no tolerance was loosened.
+
+## Follow-ups (none filed yet)
+
+- A separate pixi environment for pyemu and pestpp.
+- A BLAS thread cap for the `test_prior_calibration` stall.
+- Finding what causes the constant UZF residual (fits under #302).
+- An auditor review of the final state, and a first CI run, which is also when to revisit the 30-minute timeout.
+
+All of this work was done by Claude agents. No person has reviewed it yet.</pre></section>
+</div>

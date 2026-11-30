@@ -142,7 +142,7 @@ Puyallup is an extension of the pilot or the second domain.
 | Petrophysical coupling (water → Vs, Hertz–Mindlin) | **done** — not a fitted correlation |
 | Observed forcing (PRISM daily), state (NWIS wells), flux (USGS gauges) | **done**, Fall–Winter 2025-26; multi-year forcing is #70 |
 | FuXi 15-day AI forecast adapter | **written, never run on a GPU**; forcing choice reopened in #333 |
-| **MODFLOW 6** | **design approved, no code.** Nothing in the repo builds or runs MF6; #275 is first |
+| **MODFLOW 6** | **toolchain pinned, smoke model wired into CI.** modflow6 6.7.0, flopy 3.11.0, modflowapi 1.0.1; a synthetic 2-layer model with UZF, SFR, GHB, WEL and OBS is wired into the CI test job and has run locally on linux-64; no CI run yet. No watershed model yet; two pre-registered stopping conditions were hit and resolved on 2026-11-30 (spliced lock kept, UZF amendment accepted) ([mf01 record](docs/reviews/2026-10-18-modflow-groundwater-core/mf01-toolchain.md)) |
 | Soil-state validation ladder (#296) | experiments recorded in review PRs #313–#318; PI review is #312 |
 | Roadmap coverage review (#319) | 61 requirements checked against the issues; record in PR #351 |
 

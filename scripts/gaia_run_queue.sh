@@ -1671,7 +1671,10 @@ silently drop one, and do not silently expand the plan to chase one:
 $(cat "$DEFERRED_FILE" 2>/dev/null)
 
 Do not weaken the gate to pass it. Loosening a numeric tolerance, disabling a test, or
-editing what \`pixi run test\` runs is detected mechanically and blocks the commit. If the
+editing what \`pixi run test\` runs is detected mechanically and blocks the commit. The check
+is a pattern match: ANY added \`pytest.skip(\`, \`skipif\` or \`xfail\` in a test file blocks,
+including a conditional skip in a brand-new file. When a dependency is missing, fail with a
+message instead (\`pytest.fail\`); the pixi environment provides every locked dependency. If the
 honest outcome is a negative result, report it as one -- that closes an issue here." \
         --permission-mode acceptEdits \
         --dangerously-skip-permissions \
