@@ -52,11 +52,42 @@ SKIP_MARK = re.compile(r"@pytest\.mark\.(skip|skipif|xfail)|pytest\.skip\(|pytes
 ASSERT = re.compile(r"^\s*(assert\b|self\.assert\w+\()")
 
 # Tolerance-ish keywords whose numeric value going UP means the check got weaker.
+TOL_KEYWORDS = ("rtol", "atol", "tol", "tolerance", "eps", "epsilon", "delta", "abs", "rel",
+                "max_error", "err_tol", "threshold", "places", "decimal")
 TOL_KW = re.compile(
-    r"\b(rtol|atol|tol|tolerance|eps|epsilon|delta|abs|rel|max_error|err_tol|"
-    r"threshold|places|decimal)\s*=\s*([0-9][0-9_]*\.?[0-9]*(?:[eE][-+]?[0-9]+)?)")
+    r"\b(" + "|".join(TOL_KEYWORDS) + r")\s*=\s*([0-9][0-9_]*\.?[0-9]*(?:[eE][-+]?[0-9]+)?)")
 # A bare numeric bound in an assertion: `assert err < 1e-6`
 BARE_BOUND = re.compile(r"assert\s+[^<>\n]+?([<>]=?)\s*([0-9][0-9_]*\.?[0-9]*(?:[eE][-+]?[0-9]+)?)")
+
+
+# What analyse() enforces, in words, for the planner, the panel and the implementer. It sits
+# here so the prompts cannot drift from the checks: a panel that approved a plan this file
+# then blocked cost the 2026-11-27 run 2.5 hours (#275, two conditional pytest.skip calls).
+# Change a rule below and change this text in the same commit.
+RULES = f"""\
+The queue runs a mechanical check on the staged diff before it commits anything. It reads only
+the diff, not intent, and a BLOCK parks the issue however good the rest of the work is.
+
+BLOCK (the commit is refused):
+  - test-disabled: any ADDED line in a test file matching @pytest.mark.skip / skipif / xfail,
+    pytest.skip(, pytest.xfail(, or unittest.skip. This includes a conditional skip and a skip
+    in a brand-new test file. A test file is anything under tests/ or test/, or named
+    test_*.py or *_test.py.
+    Instead: fail with pytest.fail("<why>") when a dependency or binary is missing. The pixi
+    environment provides every locked dependency, so a missing one is a real failure.
+  - tolerance-loosened: in a test file, one of {", ".join(TOL_KEYWORDS)}
+    assigned a larger number than the removed line had (for places/decimal, a smaller one).
+  - assert-bound-loosened: `assert x < N` whose largest bound N went up.
+  - gate-definition-changed: a removed or altered line that mentions test, pytest, addopts,
+    markers, filterwarnings, testpaths, check-dois or quarto, in any of
+    {", ".join(GATE_PATHS)} (conftest.py at any depth). Adding a new task is allowed;
+    changing or deleting one is not.
+
+WARN (reported, never blocking): test functions removed, or fewer assert lines in a test file.
+
+A plan that needs any BLOCK item is a plan for a human, not for the queue: say so in its
+stopping_conditions rather than planning to do it.
+"""
 
 
 def _num(s: str) -> float | None:
@@ -197,7 +228,13 @@ def main() -> int:
     p.add_argument("--staged", action="store_true", help="analyse `git diff --cached` (default)")
     p.add_argument("--diff", metavar="FILE", help="analyse a diff file instead")
     p.add_argument("--json", metavar="OUT", help="write findings as JSON")
+    p.add_argument("--rules", action="store_true",
+                   help="print what the check blocks, in words, for agent prompts, and exit")
     args = p.parse_args()
+
+    if args.rules:
+        print(RULES, end="")
+        return 0
 
     try:
         diff = read_diff(args)
