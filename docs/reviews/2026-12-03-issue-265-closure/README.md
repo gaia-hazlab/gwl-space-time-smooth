@@ -193,7 +193,7 @@ label and its replacement is named.
 |---|---|---|---|---|
 | #10 coastal GHB | open, none | no (cites plan.md and #274) | A5 | consistent |
 | #127 landslide epic | open, none | no | A12, B10 (#341) | consistent; the body carries the #341 decision |
-| #130 perched water | open, none | no | A4, A5; blocked by #282, #235 | consistent; open point below |
+| #130 perched water | open, none | no | A4, A5; B1 (#302) under option B; blocked by #282, #235 | consistent under option A; under option B it waits on B1, see below |
 | #131 vadose lag | open, `superseded` | no | | superseded by UZF in #282, scored in #286 |
 | #133 convergent interflow | open, none | no | B1, B10 | no row in #265 and no MODFLOW rescope; see below |
 | #139 liquefaction epic | open, none | no | A12 | consistent: framed as a susceptibility screen |
@@ -208,8 +208,13 @@ sits in UZF and the top MF6 layer. So which store holds the saturated thickness 
 and whether storm-time triggering is claimed at all waits on B10 (#341). Neither #133 nor #265
 says this.
 
-**#130.** Under either option the perched mound sits in MF6 layers above the cap, so #130 is
-consistent with A4. Open point, not tested here: a two-layer column with a low-K cap over a
+**#130.** Under option A the perched mound sits in MF6 layers above the cap, so #130 is
+consistent with A4. Under option B the MF6 top is the root base, z_s − d_root (plan lines 87-88),
+and `coupled_water_budget` in `src/models/water_budget.py` defaults to `root_depth_m=1.0`. A cap
+within about one root depth of the surface then puts the perched water in the single-layer
+root-zone bucket, not in MF6, so where #130's water lives waits on B1 (#302), as it does for #133.
+Deciding test, not run here: compare d_root with the depth to the restrictive layer where #130
+expects perched water. Second open point, not tested here: a two-layer column with a low-K cap over a
 dewatered cell, run with and without NEWTON, with the leakage compared to the unit-gradient value.
 
 ## 5. Repository documents against section A and plan.md 3.7
@@ -266,5 +271,26 @@ It did not edit #265, the eight issues or any other issue, and did not decide an
 It did not touch code, tests, `pixi.toml`, `pixi.lock` or `docs/references.bib`. The label timeline
 and body edit history were not captured (section 1). For 54 of the 60 issues named in lines 1-67, the body was
 not read in full: state, labels and the #265 citation were checked, and four of them (#277, #286,
-#287, #293) were searched by keyword for the section 3 rows that cite them. `plan.md` changed only in its status line, and `ROADMAP.md`
+#287, #293) were searched by keyword for the section 3 rows that cite them.
+
+Six concerns the science panel raised on the plan (the panel comment on #265, 2026-12-03T17:11:51Z,
+in [`snapshot/issue_265.json`](snapshot/issue_265.json)) are neither resolved nor tested in this
+record:
+
+1. The kriged Stage 1-3 map in plan section 3.10, used as benchmark, initial head and ensemble
+   member, may have seen the held-out wells that A8 forbids it to see.
+2. Plan line 238 allows a monthly-mean operator with the median-mean gap placed in R. A site-month
+   median is not native support under A10, and the classes above have no label for a plan
+   statement that an A row overrides.
+3. `docs/twin/03a-physics-hydrology.qmd` lines 74-87 present the HAND linear reservoir with
+   capillary rise as "coupled", which conflicts with A1. Section 5 does not list it.
+4. A7's 12-12 UTC model day against USGS daily means, which are local-day means (about 4 h offset
+   in PST). The panel's test: compare 12-12 UTC with local-day means from instantaneous discharge
+   at 12108500 over storm recessions, against the gauge error sigma.
+5. Whether repeating WY2001 for warm-up biases the starting heads dry. The panel's test: rank the
+   WY2001 annual flow at 12108500 in its record, and if it is in the lowest decile, compare spin-up
+   on repeated WY2001 with a mean-climatology year by head at the start of WY2002.
+6. The "exact" disaggregation to 90 m holds for volumes but not for depth to water. The panel
+   suggests classing it under section C (#345, change of support) once #345 is confirmed to cover
+   head and D. `plan.md` changed only in its status line, and `ROADMAP.md`
 gained one link.
