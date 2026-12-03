@@ -1,0 +1,283 @@
+"""Daily ensemble Kalman filter for the soil state: root-zone storage and water-table depth.
+
+The forecast model is the single owner chosen in #309 (option a): ``forecast.snow_step`` for snow
+and ``water_budget.water_budget_step`` for the root zone and water table, stepped one day at a time.
+The ensemble comes from perturbed forcing (precipitation, temperature, PET), spatially correlated
+on a coarse grid and AR(1) in time, plus a spread in the initial water-table depth.
+
+Each day the filter assimilates whatever observations exist that day, one at a time, with the
+serial square-root filter of Whitaker & Hamill (2002) and Gaspari-Cohn localization. Observation
+operators are linear in the state:
+
+  - ``theta``: mean root-zone theta (S / z) over a set of cells. A station uses one cell; a SMAP
+    pixel uses every cell in its footprint.
+  - ``wt_depth``: water-table depth below land surface (wt0 - h) at one cell.
+
+Both variables sit in one state vector, so a well can move theta and a soil-moisture sensor can
+move the water table, through the ensemble cross-covariance. ``update_vars`` restricts that.
+
+What this filter does NOT solve, stated so it is not mistaken for solved:
+  - Observation bias. Point sensors, SMAP (0-5 cm) and wells each see a different quantity from the
+    model's 1 m bucket and its baseline water table. They are rescaled to the open-loop model's
+    mean and standard deviation per site before assimilation (``rescale_to_model``), so the
+    filter corrects anomalies, not climatology. That is the standard practice in land DA, and it
+    means the analysis inherits the model's climatology.
+  - SMAP sees the top 5 cm; the state is a 1 m bucket. The mismatch is absorbed in R, not modelled.
+  - The well datum and screen depth (#9, #284) are bypassed by assimilating depth-to-water
+    anomalies, not heads.
+  - No parameter estimation. Specific yield, drainage time and the rest stay at their D7 values.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy import ndimage
+
+from src.models.forecast import snow_step
+from src.models.water_budget import BudgetConstants, water_budget_step
+
+
+# --------------------------------------------------------------------------------------------------
+# Ensemble generation
+# --------------------------------------------------------------------------------------------------
+
+@dataclass
+class PerturbationSpec:
+    """Forcing perturbations. Defaults are nominal and stated as such, not tuned."""
+    precip_log_sigma: float = 0.3      # multiplicative, lognormal, mean-preserving
+    tmean_sigma_c: float = 1.0         # additive
+    pet_rel_sigma: float = 0.15        # multiplicative, lognormal, mean-preserving
+    tau_days: float = 3.0              # AR(1) memory of every perturbation field
+    coarse_m: float = 25_000.0         # spatial correlation scale of the perturbation fields
+    wt0_sigma_m: float = 1.0           # initial spread of the water-table depth
+    seed: int = 0
+
+
+class CorrelatedNoise:
+    """N(0, 1) fields of shape (n_members, ny, nx), correlated over ``coarse_m`` and AR(1) in time."""
+
+    def __init__(self, n_members, shape, res_m, coarse_m, tau_days, rng, dt_days=1.0):
+        self.shape = tuple(shape)
+        self.cshape = tuple(max(2, int(np.ceil(n * res_m / coarse_m)) + 1) for n in shape)
+        self.phi = float(np.exp(-dt_days / max(tau_days, 1e-6)))
+        self.rng = rng
+        self.state = rng.standard_normal((n_members, *self.cshape))
+
+    def step(self):
+        self.state = self.phi * self.state + np.sqrt(1 - self.phi ** 2) * \
+            self.rng.standard_normal(self.state.shape)
+        zoom = [1.0] + [s / c for s, c in zip(self.shape, self.cshape)]
+        f = ndimage.zoom(self.state, zoom, order=1, mode="nearest", grid_mode=True)
+        f = f[:, : self.shape[0], : self.shape[1]]
+        # bilinear interpolation shrinks the variance between coarse nodes: restore unit variance
+        return f / max(float(f.std()), 1e-12)
+
+
+class ForcingPerturber:
+    """Turns one day of deterministic forcing into ``n_members`` perturbed copies."""
+
+    def __init__(self, n_members, shape, res_m, spec: PerturbationSpec, rng):
+        mk = lambda: CorrelatedNoise(n_members, shape, res_m, spec.coarse_m, spec.tau_days, rng)
+        self.p, self.t, self.e = mk(), mk(), mk()
+        self.spec = spec
+
+    def __call__(self, precip, tmean, pet):
+        s = self.spec
+        sp, se = s.precip_log_sigma, s.pet_rel_sigma
+        p = precip[None] * np.exp(sp * self.p.step() - 0.5 * sp ** 2)
+        t = tmean[None] + s.tmean_sigma_c * self.t.step()
+        e = pet[None] * np.exp(se * self.e.step() - 0.5 * se ** 2)
+        return p, t, e
+
+
+# --------------------------------------------------------------------------------------------------
+# Observations
+# --------------------------------------------------------------------------------------------------
+
+@dataclass
+class Obs:
+    """One observation on one day. ``cells`` are flat indices into the (ny, nx) grid."""
+    kind: str                  # 'insitu', 'smap', 'well' -- for bookkeeping and per-kind settings
+    var: str                   # 'theta' or 'wt_depth'
+    value: float
+    sigma: float               # observation-error standard deviation, in the units of ``var``
+    cells: np.ndarray
+    x: float                   # EPSG:5070 metres, for localization
+    y: float
+    site: str = ""
+
+
+def gaspari_cohn(r_over_c):
+    """Gaspari & Cohn (1999) fifth-order compact taper; zero beyond 2c."""
+    r = np.abs(np.asarray(r_over_c, dtype="float64"))
+    w = np.zeros_like(r)
+    a = r <= 1
+    b = (r > 1) & (r < 2)
+    ra = r[a]
+    w[a] = -0.25 * ra**5 + 0.5 * ra**4 + 0.625 * ra**3 - 5 / 3 * ra**2 + 1
+    rb = r[b]
+    w[b] = rb**5 / 12 - 0.5 * rb**4 + 0.625 * rb**3 + 5 / 3 * rb**2 - 5 * rb + 4 - 2 / (3 * rb)
+    return w
+
+
+def rescale_to_model(obs, model):
+    """Match an observation series' mean and std to the model's at the same site and times.
+
+    ``obs`` and ``model`` are aligned 1-D arrays (NaN where missing). Returns the rescaled
+    observations and the scale factor applied to anomalies (model std / obs std), which also
+    scales the observation-error sigma. Fewer than 5 overlapping values: returns NaNs.
+    """
+    obs = np.asarray(obs, float)
+    model = np.asarray(model, float)
+    ok = np.isfinite(obs) & np.isfinite(model)
+    if ok.sum() < 5:
+        return np.full_like(obs, np.nan), np.nan
+    so, sm = obs[ok].std(), model[ok].std()
+    k = sm / so if so > 0 else 0.0
+    return model[ok].mean() + k * (obs - obs[ok].mean()), k
+
+
+# --------------------------------------------------------------------------------------------------
+# The filter
+# --------------------------------------------------------------------------------------------------
+
+@dataclass
+class FilterConfig:
+    n_members: int = 32
+    loc_c_m: dict = field(default_factory=lambda: {"insitu": 15_000.0, "smap": 10_000.0,
+                                                   "well": 5_000.0})
+    update_vars: dict = field(default_factory=lambda: {"insitu": ("S", "h"), "smap": ("S", "h"),
+                                                       "well": ("S", "h")})
+    rtps_alpha: float = 0.5           # relaxation to prior spread (Whitaker & Hamill 2012)
+    gross_error_k: float = 5.0
+
+
+class SoilStateEnKF:
+    """Holds the ensemble state on a (ny, nx) grid and advances / updates it one day at a time.
+
+    ``consts`` comes from ``water_budget.budget_constants`` for the (ny, nx) grid; every field must
+    broadcast against (n_members, ny, nx). ``valid`` masks cells that carry a state.
+    """
+
+    def __init__(self, consts: BudgetConstants, valid, res_m, x0, y0, cfg: FilterConfig,
+                 spec: PerturbationSpec, snow_params=None):
+        self.c, self.cfg, self.spec = consts, cfg, spec
+        self.valid = np.asarray(valid, bool)
+        self.shape = self.valid.shape
+        self.res = float(res_m)
+        self.x0, self.y0 = float(x0), float(y0)       # centre of cell (0, 0); y decreases with row
+        self.rng = np.random.default_rng(spec.seed)
+        n = cfg.n_members
+        Sfc = np.broadcast_to(consts.Sfc, self.shape)
+        self.S = np.repeat(Sfc[None].astype("float64"), n, axis=0)
+        self.h = spec.wt0_sigma_m * self.rng.standard_normal((n, 1, 1)) * np.ones(self.shape)
+        self.swe = np.zeros((n, *self.shape))
+        self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
+        self.snow_params = snow_params or {}
+        self.z = float(np.asarray(consts.z))
+        self._fill_invalid()
+
+    # ---- forecast ---------------------------------------------------------------------------------
+    def forecast(self, precip, tmean, pet, dt_days=1.0):
+        p, t, e = self.perturb(precip, tmean, pet)
+        liquid, self.swe = snow_step(self.swe, p, t, dt_days, **self.snow_params)
+        self.S, self.h, fl = water_budget_step(self.S, self.h, liquid, e, self.c)
+        self._fill_invalid()
+        return fl
+
+    def _fill_invalid(self):
+        self.S[:, ~self.valid] = np.nan
+        self.h[:, ~self.valid] = np.nan
+
+    # ---- diagnostics ------------------------------------------------------------------------------
+    @property
+    def theta(self):
+        return self.S / self.z
+
+    @property
+    def wt_depth(self):
+        return np.broadcast_to(self.c.wt0, self.shape)[None] - self.h
+
+    def predict(self, ob: Obs):
+        """H(x) for every member, shape (n_members,)."""
+        flat = (self.theta if ob.var == "theta" else self.wt_depth).reshape(self.cfg.n_members, -1)
+        return np.nanmean(flat[:, ob.cells], axis=1)
+
+    # ---- analysis ---------------------------------------------------------------------------------
+    def _window(self, x, y, c):
+        """Row/col slices of cells within 2c of (x, y), and their Gaspari-Cohn weights."""
+        r = int(np.ceil(2 * c / self.res))
+        col = int(round((x - self.x0) / self.res))
+        row = int(round((self.y0 - y) / self.res))
+        r0, r1 = max(row - r, 0), min(row + r + 1, self.shape[0])
+        c0, c1 = max(col - r, 0), min(col + r + 1, self.shape[1])
+        if r0 >= r1 or c0 >= c1:
+            return None
+        yy = self.y0 - self.res * np.arange(r0, r1)
+        xx = self.x0 + self.res * np.arange(c0, c1)
+        d = np.hypot(xx[None, :] - x, yy[:, None] - y)
+        return (slice(r0, r1), slice(c0, c1)), gaspari_cohn(d / c)
+
+    def assimilate(self, obs_list):
+        """Serial EnSRF over the day's observations. Returns one diagnostic dict per observation."""
+        n = self.cfg.n_members
+        prior_sd = {"S": np.nanstd(self.S, axis=0), "h": np.nanstd(self.h, axis=0)}
+        out = []
+        for ob in obs_list:
+            ye = self.predict(ob)
+            if not np.all(np.isfinite(ye)):
+                out.append(dict(site=ob.site, kind=ob.kind, used=False, reason="no state"))
+                continue
+            ybar = ye.mean()
+            yp = ye - ybar
+            var_y = yp @ yp / (n - 1)
+            R = ob.sigma ** 2
+            innov = ob.value - ybar
+            if self.cfg.gross_error_k > 0 and abs(innov) > self.cfg.gross_error_k * np.sqrt(var_y + R):
+                out.append(dict(site=ob.site, kind=ob.kind, used=False, reason="gross error",
+                                innov=innov, var_y=var_y, R=R))
+                continue
+            win = self._window(ob.x, ob.y, self.cfg.loc_c_m[ob.kind])
+            if win is None:
+                out.append(dict(site=ob.site, kind=ob.kind, used=False, reason="off grid"))
+                continue
+            (rs, cs), rho = win
+            alpha = 1.0 / (1.0 + np.sqrt(R / (var_y + R)))
+            for name in self.cfg.update_vars[ob.kind]:
+                X = getattr(self, name)[:, rs, cs]
+                xbar = X.mean(axis=0)
+                Xp = X - xbar
+                cov = np.tensordot(yp, Xp, axes=(0, 0)) / (n - 1)
+                K = rho * cov / (var_y + R)
+                K = np.where(np.isfinite(K), K, 0.0)
+                X_new = (xbar + K * innov)[None] + Xp - alpha * K[None] * yp[:, None, None]
+                getattr(self, name)[:, rs, cs] = X_new
+            self._clip()
+            out.append(dict(site=ob.site, kind=ob.kind, used=True, innov=innov, var_y=var_y, R=R,
+                            ybar=ybar))
+        if any(o["used"] for o in out):
+            self._rtps(prior_sd)
+            self._clip()
+        return out
+
+    def _rtps(self, prior_sd):
+        a = self.cfg.rtps_alpha
+        if a <= 0:
+            return
+        for name in ("S", "h"):
+            X = getattr(self, name)
+            mean = np.nanmean(X, axis=0)
+            sd_a = np.nanstd(X, axis=0)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                f = np.where(sd_a > 0, a * (prior_sd[name] - sd_a) / sd_a + 1.0, 1.0)
+            setattr(self, name, mean[None] + f[None] * (X - mean[None]))
+
+    def _clip(self):
+        Swp = np.broadcast_to(self.c.Swp, self.shape)[None]
+        Ssat = np.broadcast_to(self.c.Ssat, self.shape)[None]
+        self.S = np.clip(self.S, Swp, Ssat)
+        # the table may not rise above the land surface: wt_depth = wt0 - h >= 0
+        wt0 = np.broadcast_to(self.c.wt0, self.shape)[None]
+        self.h = np.minimum(self.h, wt0)
+        self._fill_invalid()

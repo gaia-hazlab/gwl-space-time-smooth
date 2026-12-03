@@ -147,15 +147,83 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
     liquid = np.asarray(liquid_in_mm, dtype="float64")
     pet = np.asarray(pet_mm, dtype="float64")
     nt = liquid.shape[0]
+    consts = budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, liquid.shape[1:],
+                              root_depth_m=root_depth_m, specific_yield=specific_yield,
+                              recession_months=recession_months, cap_max_mm=cap_max_mm,
+                              cap_fringe_m=cap_fringe_m, drain_frac=drain_frac, dt_days=dt_days,
+                              drain_tau_days=drain_tau_days, sat_area_runoff=sat_area_runoff,
+                              slope_tan=slope_tan, k_aniso=k_aniso, hand_m=hand_m,
+                              recharge_ref_mm_day=recharge_ref_mm_day)
+    S = (consts.Sfc if init == "fc" else consts.Swp).astype("float64").copy()
+    S = np.broadcast_to(S, liquid.shape[1:]).astype("float64").copy()
+    h = np.zeros_like(S)                                       # water-table head anomaly (m)
+    wt0 = consts.wt0
+
+    theta = np.empty_like(liquid)
+    int_o = np.empty_like(liquid)
+    bf_o = np.empty_like(liquid)
+    wt = np.empty_like(liquid); rech_o = np.empty_like(liquid)
+    run_o = np.empty_like(liquid); aet_o = np.empty_like(liquid); cap_o = np.empty_like(liquid)
+
+    for t in range(nt):
+        S, h, f = water_budget_step(S, h, liquid[t], pet[t], consts)
+        theta[t] = f["theta"]
+        rech_o[t] = f["recharge"]; run_o[t] = f["runoff"]; aet_o[t] = f["aet"]
+        cap_o[t] = f["cap_rise"]; int_o[t] = f["interflow"]
+        bf_o[t] = f["baseflow"]
+        wt[t] = wt0 - h
+
+    return WaterBudget(theta=theta.astype("float32"), wt_depth_m=wt.astype("float32"),
+                       recharge_mm=rech_o.astype("float32"), runoff_mm=run_o.astype("float32"),
+                       interflow_mm=int_o.astype("float32"), baseflow_mm=bf_o.astype("float32"),
+                       aet_mm=aet_o.astype("float32"), cap_rise_mm=cap_o.astype("float32"))
+
+
+@dataclass
+class BudgetConstants:
+    """Per-step constants of :func:`coupled_water_budget`, precomputed once from its arguments.
+
+    Carrying them lets a caller advance the budget one step at a time (:func:`water_budget_step`),
+    which is what a cycling filter needs: forecast one day, update ``S`` and ``h`` from the
+    observations, forecast the next. Every field broadcasts against the state shape, so a leading
+    ensemble axis on ``S`` and ``h`` works unchanged.
+    """
+    z: object
+    Swp: object
+    Sfc: object
+    Ssat: object
+    span: object
+    wt0: object
+    root_depth_m: float
+    cap_max_step: float
+    cap_fringe_m: float
+    sat_area_runoff: bool
+    specific_yield: float
+    drain_step: object
+    f_lat: object
+    hand: object
+    recess: float
+    gw_recess: object
+
+
+def budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, shape, root_depth_m=1.0,
+                     specific_yield=SPECIFIC_YIELD, recession_months=RECESSION_MONTHS,
+                     cap_max_mm=CAP_MAX_MM, cap_fringe_m=CAP_FRINGE_M, drain_frac=_DRAIN_FRAC,
+                     dt_days=None, drain_tau_days=DRAIN_TAU_DAYS, sat_area_runoff=True,
+                     slope_tan=None, k_aniso=K_ANISO, hand_m=None,
+                     recharge_ref_mm_day=RECHARGE_REF_MM_DAY) -> "BudgetConstants":
+    """The per-step constants of :func:`coupled_water_budget` for a state of ``shape``.
+
+    Same arguments and meaning as :func:`coupled_water_budget`; see its docstring for the rate
+    conversions. ``coupled_water_budget`` builds its constants here, so a stepped run built from
+    this helper and :func:`water_budget_step` is the same model.
+    """
     z = root_depth_m * 1000.0                                  # root-zone depth in mm
     wp, fc, sat = (np.asarray(a, dtype="float64") for a in (theta_wp, theta_fc, theta_sat))
     Swp, Sfc, Ssat = wp * z, fc * z, sat * z
     span = np.clip(Ssat - Swp, 1e-6, None)
 
-    S = (Sfc if init == "fc" else Swp).astype("float64").copy()
-    S = np.broadcast_to(S, liquid.shape[1:]).astype("float64").copy()
-    h = np.zeros_like(S)                                       # water-table head anomaly (m)
-    wt0 = np.broadcast_to(np.asarray(wt_depth0_m, float), S.shape).astype("float64")
+    wt0 = np.broadcast_to(np.asarray(wt_depth0_m, float), shape).astype("float64")
 
     # --- per-month rates -> per-step rates -------------------------------------------------------
     if dt_days is None:                                        # legacy monthly step, bit-for-bit
@@ -205,83 +273,87 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
         kt = np.clip(k_aniso * np.abs(np.asarray(slope_tan, dtype="float64")), 0.0, None)
         f_lat = kt / (1.0 + kt)
 
-    theta = np.empty_like(liquid)
-    int_o = np.empty_like(liquid)
-    bf_o = np.empty_like(liquid)
-    wt = np.empty_like(liquid); rech_o = np.empty_like(liquid)
-    run_o = np.empty_like(liquid); aet_o = np.empty_like(liquid); cap_o = np.empty_like(liquid)
+    return BudgetConstants(z=z, Swp=Swp, Sfc=Sfc, Ssat=Ssat, span=span, wt0=wt0,
+                           root_depth_m=root_depth_m, cap_max_step=cap_max_step,
+                           cap_fringe_m=cap_fringe_m, sat_area_runoff=sat_area_runoff,
+                           specific_yield=specific_yield, drain_step=drain_step, f_lat=f_lat,
+                           hand=hand, recess=recess, gw_recess=gw_recess)
 
-    for t in range(nt):
-        wt_depth = wt0 - h                                    # current table depth (m)
-        deficit_frac = (Ssat - S) / span
-        cap = _capillary_rise(wt_depth, root_depth_m, deficit_frac, cap_max_step, cap_fringe_m)
-        cap_eff = np.minimum(S + cap, Ssat) - S              # actual added (exact mass balance)
-        S = S + cap_eff
 
-        # --- saturated-area (variable-source-area) runoff -----------------------------------------
-        # The dominant runoff mechanism in humid temperate catchments: rain falling where the water
-        # table is at/near the surface cannot infiltrate, because there is no space to put it. The
-        # storage available between the table and the surface is S_y * wt_depth; anything above that
-        # runs off. Where the table outcrops (wt_depth <= 0) the deficit is zero and ALL rain runs off.
-        # This fires on valley floors / riparian corridors (HAND ~ 0) while ridges infiltrate freely,
-        # which is exactly the variable source area -- and it is a SINK in this budget, so omitting it
-        # biases theta and the water table high.
-        if sat_area_runoff:
-            deficit_mm = np.clip(specific_yield * wt_depth, 0.0, None) * 1000.0
-            sat_runoff = np.maximum(liquid[t] - deficit_mm, 0.0)
-        else:
-            sat_runoff = np.zeros_like(S)
+def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
+    """Advance root-zone storage ``S`` (mm) and head anomaly ``h`` (m) by one step.
 
-        S = S + (liquid[t] - sat_runoff)                     # only what can infiltrate
-        excess = np.maximum(S - Ssat, 0.0); S = S - excess   # root-zone saturation excess
-        runoff = sat_runoff + excess
-        aet = np.minimum(pet[t], np.maximum(S - Swp, 0.0)); S = S - aet
+    The arithmetic is exactly the loop body of :func:`coupled_water_budget`, which now calls this, so
+    a stepped run and a whole-series run agree bit for bit. Returns ``(S, h, fluxes)``; ``fluxes``
+    holds theta, recharge, runoff, interflow, baseflow, aet and cap_rise for the step.
+    """
+    Swp, Sfc, Ssat, span, wt0, hand = c.Swp, c.Sfc, c.Ssat, c.span, c.wt0, c.hand
+    specific_yield = c.specific_yield
+    wt_depth = wt0 - h                                    # current table depth (m)
+    deficit_frac = (Ssat - S) / span
+    cap = _capillary_rise(wt_depth, c.root_depth_m, deficit_frac, c.cap_max_step, c.cap_fringe_m)
+    cap_eff = np.minimum(S + cap, Ssat) - S              # actual added (exact mass balance)
+    S = S + cap_eff
 
-        # --- drainage above field capacity: DOWN (recharge) vs DOWNSLOPE (interflow) --------------
-        # Water leaving the root zone does not all go to the water table. On a slope it competes
-        # between a vertical velocity ~K_v and a lateral one ~K_h*tan(beta); with the strong
-        # anisotropy of layered/macroporous forest soils (K_a = K_h/K_v ~ 10-100) most of it leaves
-        # DOWNSLOPE as interflow / subsurface stormflow and reaches a stream within days.
-        # Forcing all of it vertically (the old behaviour) turned ~94% of rain into recharge and
-        # over-predicted the water-table rise by 8-26x against the NWIS wells (issue #88).
-        drain = np.maximum(S - Sfc, 0.0) * drain_step
-        inter = drain * f_lat                                # leaves the column downslope
-        rech = drain - inter                                 # the rest reaches the water table
-        S = S - drain
-        S = np.clip(S, Swp, Ssat)
+    # --- saturated-area (variable-source-area) runoff -----------------------------------------
+    # The dominant runoff mechanism in humid temperate catchments: rain falling where the water
+    # table is at/near the surface cannot infiltrate, because there is no space to put it. The
+    # storage available between the table and the surface is S_y * wt_depth; anything above that
+    # runs off. Where the table outcrops (wt_depth <= 0) the deficit is zero and ALL rain runs off.
+    # This fires on valley floors / riparian corridors (HAND ~ 0) while ridges infiltrate freely,
+    # which is exactly the variable source area -- and it is a SINK in this budget, so omitting it
+    # biases theta and the water table high.
+    if c.sat_area_runoff:
+        deficit_mm = np.clip(specific_yield * wt_depth, 0.0, None) * 1000.0
+        sat_runoff = np.maximum(liquid_t - deficit_mm, 0.0)
+    else:
+        sat_runoff = np.zeros_like(S)
 
-        theta[t] = S / z
-        rech_o[t] = rech; run_o[t] = runoff; aet_o[t] = aet; cap_o[t] = cap_eff; int_o[t] = inter
+    S = S + (liquid_t - sat_runoff)                     # only what can infiltrate
+    excess = np.maximum(S - Ssat, 0.0); S = S - excess   # root-zone saturation excess
+    runoff = sat_runoff + excess
+    aet = np.minimum(pet_t, np.maximum(S - Swp, 0.0)); S = S - aet
 
-        # --- water table: recharge raises it, the RIVERS drain it ---------------------------------
-        # Recharge (m of water) lifts the table by R/S_y. The sink is discharge to the stream
-        # network: groundwater sitting ABOVE the local drainage flows to it (Dupuit). HAND is
-        # literally the Height Above Nearest Drainage, so the head driving that discharge is
-        # (HAND - wt_depth), and the table relaxes TOWARD the drainage elevation.
-        #
-        # This is self-limiting, which the old spatially-uniform h/tau recession was not: the higher
-        # the table climbs above the river, the harder it drains, so recharge cannot pile up without
-        # bound. Valley floors (HAND ~ 0) cannot rise at all; ridges can. Without it the water table
-        # ran away (issue #88). hand_m=None keeps the legacy recession.
-        h = h + rech / 1000.0 / max(specific_yield, 1e-6)
-        if hand_m is None:
-            drop = h * recess                                 # legacy: relax to the baseline
-        else:
-            d_now = wt0 - h                                   # current depth below surface (m)
-            to_river = np.clip(hand - d_now, 0.0, None)       # head above the nearest drainage (m)
-            drop = to_river * gw_recess                       # relax toward the drainage
-        h = h - drop
-        # RECORD the discharge as a flux. It was previously applied to the head but never reported,
-        # so every budget comparison scored the model's baseflow as ZERO against an observed BFI of
-        # ~0.5 -- an accounting artefact, not (only) a physics failure. A head drop of `drop` metres
-        # releases S_y * drop of water to the stream.
-        bf_o[t] = np.clip(drop, 0.0, None) * max(specific_yield, 1e-6) * 1000.0
-        wt[t] = wt0 - h
+    # --- drainage above field capacity: DOWN (recharge) vs DOWNSLOPE (interflow) --------------
+    # Water leaving the root zone does not all go to the water table. On a slope it competes
+    # between a vertical velocity ~K_v and a lateral one ~K_h*tan(beta); with the strong
+    # anisotropy of layered/macroporous forest soils (K_a = K_h/K_v ~ 10-100) most of it leaves
+    # DOWNSLOPE as interflow / subsurface stormflow and reaches a stream within days.
+    # Forcing all of it vertically (the old behaviour) turned ~94% of rain into recharge and
+    # over-predicted the water-table rise by 8-26x against the NWIS wells (issue #88).
+    drain = np.maximum(S - Sfc, 0.0) * c.drain_step
+    inter = drain * c.f_lat                                # leaves the column downslope
+    rech = drain - inter                                 # the rest reaches the water table
+    S = S - drain
+    S = np.clip(S, Swp, Ssat)
 
-    return WaterBudget(theta=theta.astype("float32"), wt_depth_m=wt.astype("float32"),
-                       recharge_mm=rech_o.astype("float32"), runoff_mm=run_o.astype("float32"),
-                       interflow_mm=int_o.astype("float32"), baseflow_mm=bf_o.astype("float32"),
-                       aet_mm=aet_o.astype("float32"), cap_rise_mm=cap_o.astype("float32"))
+    theta = S / c.z
+
+    # --- water table: recharge raises it, the RIVERS drain it ---------------------------------
+    # Recharge (m of water) lifts the table by R/S_y. The sink is discharge to the stream
+    # network: groundwater sitting ABOVE the local drainage flows to it (Dupuit). HAND is
+    # literally the Height Above Nearest Drainage, so the head driving that discharge is
+    # (HAND - wt_depth), and the table relaxes TOWARD the drainage elevation.
+    #
+    # This is self-limiting, which the old spatially-uniform h/tau recession was not: the higher
+    # the table climbs above the river, the harder it drains, so recharge cannot pile up without
+    # bound. Valley floors (HAND ~ 0) cannot rise at all; ridges can. Without it the water table
+    # ran away (issue #88). hand_m=None keeps the legacy recession.
+    h = h + rech / 1000.0 / max(specific_yield, 1e-6)
+    if hand is None:
+        drop = h * c.recess                                 # legacy: relax to the baseline
+    else:
+        d_now = wt0 - h                                   # current depth below surface (m)
+        to_river = np.clip(hand - d_now, 0.0, None)       # head above the nearest drainage (m)
+        drop = to_river * c.gw_recess                       # relax toward the drainage
+    h = h - drop
+    # RECORD the discharge as a flux. It was previously applied to the head but never reported,
+    # so every budget comparison scored the model's baseflow as ZERO against an observed BFI of
+    # ~0.5 -- an accounting artefact, not (only) a physics failure. A head drop of `drop` metres
+    # releases S_y * drop of water to the stream.
+    baseflow = np.clip(drop, 0.0, None) * max(specific_yield, 1e-6) * 1000.0
+    return S, h, dict(theta=theta, recharge=rech, runoff=runoff, interflow=inter,
+                      baseflow=baseflow, aet=aet, cap_rise=cap_eff)
 
 
 def topmodel_watertable(mean_depth_m, twi, m_param=TOPMODEL_M):

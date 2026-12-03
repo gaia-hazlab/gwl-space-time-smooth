@@ -116,19 +116,32 @@ def liquid_input(forcing, ddf_mm_c_day=DDF_MM_C_DAY, t_snow_hi=T_SNOW_HI,
         return p
     t = np.asarray(forcing.tmean_c, dtype="float64")
     # snow fraction ramps linearly from all-snow below t_snow_lo to all-rain above t_snow_hi
-    rain_frac = np.clip((t - t_snow_lo) / max(t_snow_hi - t_snow_lo, 1e-6), 0.0, 1.0)
-    rain, snow = p * rain_frac, p * (1.0 - rain_frac)
-
+    # (inside snow_step)
     out = np.empty_like(p)
     swe = np.zeros(p.shape[1:], dtype="float64")
-    melt_cap = ddf_mm_c_day * forcing.dt_days                 # mm per degC per STEP
     for i in range(p.shape[0]):
-        swe = swe + snow[i]
-        melt = np.clip(melt_cap * (t[i] - t_melt), 0.0, None)
-        melt = np.minimum(melt, swe)                          # cannot melt more snow than exists
-        swe = swe - melt
-        out[i] = rain[i] + melt
+        out[i], swe = snow_step(swe, p[i], t[i], forcing.dt_days, ddf_mm_c_day=ddf_mm_c_day,
+                                t_snow_hi=t_snow_hi, t_snow_lo=t_snow_lo, t_melt=t_melt)
     return out
+
+
+def snow_step(swe, precip_mm, tmean_c, dt_days, ddf_mm_c_day=DDF_MM_C_DAY, t_snow_hi=T_SNOW_HI,
+              t_snow_lo=T_SNOW_LO, t_melt=T_MELT):
+    """One step of the degree-day snow model in :func:`liquid_input`: returns ``(liquid, swe)``.
+
+    ``liquid_input`` calls this, so stepping it by hand reproduces a whole-series run exactly. It
+    exists so a cycling filter can carry SWE as state and perturb precipitation per member.
+    """
+    p = np.asarray(precip_mm, dtype="float64")
+    t = np.asarray(tmean_c, dtype="float64")
+    rain_frac = np.clip((t - t_snow_lo) / max(t_snow_hi - t_snow_lo, 1e-6), 0.0, 1.0)
+    rain, snow = p * rain_frac, p * (1.0 - rain_frac)
+    melt_cap = ddf_mm_c_day * dt_days                         # mm per degC per STEP
+    swe = swe + snow
+    melt = np.clip(melt_cap * (t - t_melt), 0.0, None)
+    melt = np.minimum(melt, swe)                              # cannot melt more snow than exists
+    swe = swe - melt
+    return rain + melt, swe
 
 
 def forecast_soil_state(forcing, theta_wp, theta_fc, theta_sat, vs30_base, wt_depth0_m,
