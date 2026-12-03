@@ -41,6 +41,10 @@ h5netcdf = ">=1.8.1,<2"
 obspy = ">=1.5.0,<2"
 pytest = ">=8,<9"
 pygmt = "*"
+modflow6 = ">=6.7.0,<6.8"
+flopy = ">=3.11.0,<3.12"
+modflowapi = ">=1.0.1,<1.1"
+xmipy = ">=1.5.0,<2"
 
 [pypi-dependencies]
 dataretrieval = "*"

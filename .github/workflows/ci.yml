@@ -16,6 +16,15 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The test step takes about 90 s on this runner (399 tests in 86.92 s before #275) and the
+    # MODFLOW 6 smoke module adds about 11 s of CPU. On a 48-core Linux host its wall time was 9 to
+    # 10 s at load average 33 to 100 and 25 to 52 s at load average 350 to 380; it has not yet been
+    # measured on a CI runner. Nothing in the suite touches the network. The rest of the cap is
+    # headroom for checkout and a cold-cache install of the pixi environment, so a hung solve cannot
+    # hold a runner for six hours.
+    # 30 matches check-dois below, which does the same install; it is an estimate, to be revisited
+    # from the setup-pixi duration of the first CI run.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +37,7 @@ jobs:
       # The whole test suite is offline (every test builds synthetic inputs); codameter/disba-dependent
       # tests SKIP visibly rather than passing silently. This is the regression gate for the assimilation,
       # water budget, hysteresis, and domain invariants.
+      # tests/test_mf6_smoke.py fails, never skips, if the locked mf6 binary is missing.
       - name: Run tests
         run: pixi run test
 

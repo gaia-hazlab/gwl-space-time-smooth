@@ -1,0 +1,344 @@
+{
+ "ai_assistance": "Model, tests and this table were written with Claude (Anthropic) under human direction.",
+ "closure_table": [
+  {
+   "closure_scale": 10.0,
+   "converged_periods": 11,
+   "gwf": {
+    "max_mm": 0.001562233898714651,
+    "max_percent": 0.04766754682914297,
+    "max_residual_m3_per_d": 5.061637831835469,
+    "max_roundoff_floor_m3_per_d": 8.722261474148326e-12,
+    "residual_m3_per_d_per_period": [
+     0.009573021611686272,
+     0.0004986661901966727,
+     0.0005889847243452095,
+     0.0005701348268303263,
+     0.3811036611095915,
+     1.354377393348841,
+     2.211326991637179,
+     5.061637831835469,
+     3.8645781287705177,
+     2.032946551027635,
+     4.139309528889498
+    ]
+   },
+   "inner_dvclose": 1e-05,
+   "inner_rclose": 0.01,
+   "mf6_run_seconds": 0.163,
+   "outer_dvclose": 0.0001,
+   "outer_iterations_per_period": [
+    4,
+    2,
+    2,
+    2,
+    6,
+    8,
+    7,
+    6,
+    6,
+    6,
+    5
+   ],
+   "outer_iterations_total": 54,
+   "sfr": {
+    "max_mm": 2.807082412879408e-16,
+    "max_percent": 1.8189894035458565e-14,
+    "max_residual_m3_per_d": 9.094947017729282e-13,
+    "max_roundoff_floor_m3_per_d": 2.220446049250313e-12,
+    "residual_m3_per_d_per_period": [
+     9.094947017729282e-13,
+     0.0,
+     9.094947017729282e-13,
+     0.0,
+     9.094947017729282e-13,
+     0.0,
+     0.0,
+     9.094947017729282e-13,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "uzf": {
+    "max_mm": 4.051954153319569e-07,
+    "max_percent": 4.05195137015116e-05,
+    "max_residual_m3_per_d": 0.0013128331456755404,
+    "max_roundoff_floor_m3_per_d": 2.8776980798284058e-11,
+    "residual_m3_per_d_per_period": [
+     0.0,
+     0.00016473843288622447,
+     7.275957614183426e-12,
+     0.0013128331456755404,
+     0.0003064202492168988,
+     0.0003064202319364995,
+     0.00030642026467830874,
+     0.00030642025922134053,
+     0.0003064202501263935,
+     0.0003064202519453829,
+     0.0003064202483074041
+    ]
+   }
+  },
+  {
+   "closure_scale": 1.0,
+   "converged_periods": 11,
+   "gwf": {
+    "max_mm": 0.0001364871107100807,
+    "max_percent": 0.0034141925866227277,
+    "max_residual_m3_per_d": 0.44221823870066146,
+    "max_roundoff_floor_m3_per_d": 8.722806638954211e-12,
+    "residual_m3_per_d_per_period": [
+     0.005362448914638662,
+     0.0003214799248780764,
+     0.0003895156050930382,
+     0.0003933043199140229,
+     0.04106421689539275,
+     0.1431593565030198,
+     0.2015289143382688,
+     0.44221823870066146,
+     0.3312365048150241,
+     0.15853532204710064,
+     0.29658324204319797
+    ]
+   },
+   "inner_dvclose": 1e-06,
+   "inner_rclose": 0.001,
+   "mf6_run_seconds": 0.547,
+   "outer_dvclose": 1e-05,
+   "outer_iterations_per_period": [
+    4,
+    2,
+    2,
+    2,
+    8,
+    10,
+    9,
+    8,
+    8,
+    8,
+    7
+   ],
+   "outer_iterations_total": 68,
+   "sfr": {
+    "max_mm": 2.807082412879408e-16,
+    "max_percent": 1.8189894035458565e-14,
+    "max_residual_m3_per_d": 9.094947017729282e-13,
+    "max_roundoff_floor_m3_per_d": 2.220446049250313e-12,
+    "residual_m3_per_d_per_period": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     9.094947017729282e-13,
+     9.094947017729282e-13,
+     0.0,
+     0.0,
+     9.094947017729282e-13,
+     9.094947017729282e-13,
+     0.0
+    ]
+   },
+   "uzf": {
+    "max_mm": 4.0519541575301927e-07,
+    "max_percent": 4.051953897644169e-05,
+    "max_residual_m3_per_d": 0.0013128331470397825,
+    "max_roundoff_floor_m3_per_d": 2.877698079828406e-11,
+    "residual_m3_per_d_per_period": [
+     0.0,
+     0.00016473842924824567,
+     1.4551915228366852e-11,
+     0.0013128331470397825,
+     0.00030642025058114086,
+     0.0003064202464884147,
+     0.0003064202501263935,
+     0.00030642026467830874,
+     0.0003064202428504359,
+     0.0003064202519453829,
+     0.0003064202574023511
+    ]
+   }
+  },
+  {
+   "closure_scale": 0.1,
+   "converged_periods": 11,
+   "gwf": {
+    "max_mm": 1.3706388650731512e-05,
+    "max_percent": 0.00041490504444394134,
+    "max_residual_m3_per_d": 0.0444086992283701,
+    "max_roundoff_floor_m3_per_d": 8.722805759922152e-12,
+    "residual_m3_per_d_per_period": [
+     0.0001697864981906605,
+     6.6527154558571056e-06,
+     6.204101282492047e-06,
+     5.970366146357264e-06,
+     0.004424434002885391,
+     0.015153287014982197,
+     0.018435151330777444,
+     0.03901391394174425,
+     0.028688221056654584,
+     0.0444086992283701,
+     0.021352590767492075
+    ]
+   },
+   "inner_dvclose": 1e-07,
+   "inner_rclose": 0.0001,
+   "mf6_run_seconds": 0.509,
+   "outer_dvclose": 1e-06,
+   "outer_iterations_per_period": [
+    4,
+    2,
+    2,
+    2,
+    10,
+    12,
+    11,
+    10,
+    10,
+    9,
+    9
+   ],
+   "outer_iterations_total": 81,
+   "sfr": {
+    "max_mm": 2.807082412879408e-16,
+    "max_percent": 1.8189894035458565e-14,
+    "max_residual_m3_per_d": 9.094947017729282e-13,
+    "max_roundoff_floor_m3_per_d": 2.220446049250313e-12,
+    "residual_m3_per_d_per_period": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     9.094947017729282e-13,
+     0.0,
+     0.0,
+     9.094947017729282e-13,
+     9.094947017729282e-13,
+     0.0
+    ]
+   },
+   "uzf": {
+    "max_mm": 4.0519541406876985e-07,
+    "max_percent": 4.051953488741505e-05,
+    "max_residual_m3_per_d": 0.0013128331415828143,
+    "max_roundoff_floor_m3_per_d": 2.8776980798284077e-11,
+    "residual_m3_per_d_per_period": [
+     0.0,
+     0.0001647384278840036,
+     8.003553375601768e-11,
+     0.0013128331415828143,
+     0.0003064202383029624,
+     0.0003064202392124571,
+     0.0003064202392124571,
+     0.00030642025922134053,
+     0.0003064202464884147,
+     0.0003064202574023511,
+     0.0003064202446694253
+    ]
+   }
+  }
+ ],
+ "closure_table_source": "closure values parsed from each level's written .ims file",
+ "head_difference_vs_tightest_m": {
+  "x1": 5.5697859693282226e-06,
+  "x10": 8.142132968913529e-05,
+  "x1_over_outer_dvclose": 0.5569785969328223
+ },
+ "issue": "gaia-hazlab/gwl-space-time-smooth#275",
+ "limitations": [
+  "Executed on linux-64 only. osx-64 and osx-arm64 were solved, never run.",
+  "The T margin at base closure is 2.9x in percent and 7.3x in mm, roughly one outer iteration.",
+  "The UZF rejected-infiltration path is not exercised: rejected infiltration is 0 in every period.",
+  "The modflowapi run only steps; no value is read through the API.",
+  "The UZF residual mechanism is unconfirmed.",
+  "Byte-identity of repeat runs is same-machine, plus the Debugger's glibc 2.39 container run (byte-identical .hds)."
+ ],
+ "lock": "Every pixi tried from 0.69.0 to 0.82.0 rewrites pixi.lock from format v6 to v7 (a 26213-line diff: 13235 insertions, 12978 deletions). Instead, the 13 package records and 27 environment lines that a v7 solve added were copied by script into the v6 file. The records cover nine package names per platform: modflow6, flopy, modflowapi, xmipy, bmipy, then black, which bmipy depends on, and mypy_extensions, pathspec and pytokens, which black depends on. modflow6 and pytokens have one record per platform and the other seven have one record each, which makes 13; nine names on three platforms make the 27 environment lines. (pixi 0.82.0 is what this host has; the solve log does not record the version.) The v7-only key 'run_exports: {}' was dropped; the flopy record carries a v7-era 'extra_depends' block. 'pixi install --locked' and '--frozen' accept the file and leave it byte-unchanged under pixi 0.82.0; the Debugger reports a clean frozen install under 0.68.1. Script: splice_lock.py, sha256 f15167d0f822544e7d45e68a4718dbd805de68c43bf6b8f6ba94fea587f4a341 (scratch, not in the repository); rerun on the original lock and that solve, it gives the repository's pixi.lock byte for byte. pixi 0.68.1 failed to solve with 'failed to fetch conda-pypi mapping from remote source'; one retry on 2026-11-27 failed the same way, after the warning 'the lock file is up-to-date but uses an older format (v6), re-solving all environments using locked content to upgrade to v7'.",
+ "loose_control": {
+  "closure_scale": 10000.0,
+  "gwf_max_mm": 0.3186949836337724,
+  "gwf_max_percent": 8.961681314165316
+ },
+ "model": {
+  "area_m2": 3240000.0,
+  "base_closure": {
+   "inner_dvclose": 1e-06,
+   "inner_rclose": 0.001,
+   "outer_dvclose": 1e-05
+  },
+  "cell_m": 90.0,
+  "ncol": 20,
+  "nlay": 2,
+  "nper": 11,
+  "nrow": 20,
+  "perlen_d": 1.0
+ },
+ "modflowapi_vs_executable_max_m": 0.0,
+ "modflowapi_vs_x10_closure_max_m": 8.06872177250284e-05,
+ "module_seconds_at_write": 28.7,
+ "n60": {
+  "gwf": {
+   "T_mm_over_max": 5.322582981617101,
+   "T_percent_over_max": 2.5921711760400274,
+   "max_mm": 0.00018787870540558132,
+   "max_percent": 0.003857769923696422
+  },
+  "sfr": {
+   "T_mm_over_max": 3562417673994.24,
+   "T_percent_over_max": 549755813888.0,
+   "max_mm": 2.807082412879408e-16,
+   "max_percent": 1.8189894035458565e-14
+  },
+  "uzf": {
+   "T_mm_over_max": 2467.9449726834055,
+   "T_percent_over_max": 246.794515747429,
+   "max_mm": 4.051954201039971e-07,
+   "max_percent": 4.051953897644169e-05
+  }
+ },
+ "obs_vs_head_file_max_m": 7.105427357601002e-15,
+ "regenerate": "GAIA_MF6_WRITE_RESULTS=<this file> pixi run pytest tests/test_mf6_smoke.py -p no:cacheprovider",
+ "repeat_run_byte_identical": true,
+ "run_history": [
+  "Run 1, 14:05:23, closure 1e-4 m, 1e-5 m, 1e-2 m3/d. SFR lost all inflow (5011.87 m3/d to the aquifer, no outflow). Layer-1 heads reached 47.68 m, 2.26 m above land surface. Rejected infiltration 472 m3/d in period 1 and 10669 m3/d in the pulse period. UZF residual 0.2503 percent and 0.05 mm, over the plan's 0.1 percent stop. GWF 0.0286 percent, 2.33e-3 mm.",
+  "Run 2, 14:05:43, same closure, SFR TIME_CONVERSION 86400 added. Heads 43.60 to 45.13 m, unsaturated zone 1.09 to 2.14 m thick, no rejected infiltration, SFR leakage 236.77 m3/d. UZF residual still 0.2503 percent: 8.1 of 3240 m3/d and 162 of 64800 m3/d, infiltration / 400 in every period. GWF 0.0475 percent, 1.556e-3 mm.",
+  "Run 3, 14:06:25, same closure, UZF ivertcon written as 0. UZF 4.05e-5 percent. GWF 0.0477 percent and 1.562e-3 mm, over T. Base closure tightened tenfold with T held; the x10 row of the closure table is this run, the x1 row the fourth.",
+  "Evidence for the two causes. The run-1 inputs were not kept. The current model at closure x10, with the TIME_CONVERSION line deleted from the written SFR file and ivertcon set to 1 in the written UZF file, reproduces the run-1 log to every printed digit (outer iterations 8 3 7 7 7 6 5 5 4 4 4, GWF 0.002329409153684043 mm, head maximum 47.681053181448604 m). With the ivertcon edit alone it reproduces the run-2 log the same way (GWF 0.001555726884981472 mm). Input files kept from 14:06:10 carry TIME_CONVERSION 86400 and ivertcon 1 on all 400 cells. So no geometry or parameter change separates the runs. A written ivertcon of 1 names UZF cell 1 as the cell below every cell; how MF6 then loses infiltration / 400 was not traced."
+ ],
+ "scope": "synthetic 2 x 20 x 20 MODFLOW 6 smoke model; executed on one platform, locked on three",
+ "stopping_conditions_hit": [
+  "UZF refinement rule. The pre-registered rule 'shrinks between x10 and x0.1 or sits at the round-off floor' is NOT met by the UZF budget. Worst UZF residual 1.3128e-3 m3/d (4.05e-7 mm, 4.05e-5 percent) at every closure level; floor 2.9e-11 m3/d. It does not respond to IMS closure (unchanged at x0.01, and at x0.001 per the Debugger). It grows with ntrailwaves (8.9e-4 at 7, 1.31e-3 at 15, 2.08e-3 at 30, 5.65e-3 at 100 m3/d) and with nstp (1.04e-2 m3/d at nstp=10), and does not respond to nwavesets. It is identical in all 400 cells (7.661e-7 m3/d per cell) in periods 5 to 11. The ntrailwaves=100, nstp and per-cell numbers are the Debugger's. Mechanism unconfirmed without the MF6 source. The replacement assertion (UZF within T, and the same residual at every closure level to 1e-6 relative) is a amendment, accepted on 2026-11-30 by Claude at the PI's request.",
+  "Lock diff over 4000 lines. See 'lock'. The splice routed around this condition; keeping it was decided on 2026-11-30 by Claude at the PI's request (scripts/splice_lock.py)."
+ ],
+ "t_predeclaration_self_reported": "PRE-DECLARATION for issue #275 smoke model -- written BEFORE any mf6 run (mf6 not yet installed in any env)\ntimestamp_utc: 2026-11-27T21:47:26Z\n\nTHRESHOLD T (applies at BASE closure, to EACH of the GWF, UZF and SFR budgets separately, per stress period,\nincremental not cumulative, read at full precision from BUDGETCSV):\n  T_PERCENT = 0.01 percent   where percent = 100*|IN-OUT| / ((IN+OUT)/2)   (the MF6 definition)\n  T_MM      = 1e-3 mm per stress period = |IN-OUT| [m3/d] * perlen [d] / model area (20*20*90*90 = 3.24e6 m2) * 1000\nBoth must hold. Not to be tuned after the first run; a failure is a finding.\n\nROUND-OFF FLOOR: a residual counts as \"at the floor\" when |IN-OUT| <= eps * (IN+OUT),\n  eps = numpy.finfo(float).eps = 2.220446049250313e-16, IN and OUT the budget's total in/out rates.\nREFINEMENT RULE: per budget, max-over-periods |IN-OUT| at closure x0.1 <= that at x10 (strictly smaller),\n  OR the x0.1 value sits at the floor. closure_scale multiplies outer_dvclose, inner_dvclose, inner_rclose together.\n\nEXPECTED SIGNS (MF6 budget convention: positive = into the budget's own control volume):\n  UZF budget INFILTRATION > 0; GWF budget UZF-GWRCH > 0 in >=1 transient period; UZF STORAGE nonzero;\n  REJ-INF magnitude < INFILTRATION.\n  GHB: boundary head below aquifer head at design -> net GHB term in GWF budget < 0 (water leaves);\n       per cell q = cond*(bhead - h), 1e-9 relative.\n  SFR: stream bed set above the water table -> LOSING stream: SFR term in GWF budget > 0, GWF term in SFR budget < 0;\n       |leakage| >= 1000*inner_rclose on >=1 reach.\n  SFR EXT-OUTFLOW at reach 3 < 0 in the SFR budget (water leaving the reach);\n       |ext-outflow| = inflow + net leakage + runoff + rainfall (- evaporation) to 1e-6 relative.\n  WEL: extraction, budget q == specified rate (negative) exactly to 1e-12 relative, every period.\n  UZF infiltration volume = rate * area * perlen to 1e-9 relative.\n  modflowapi vs executable heads: 1e-9 m. Repeat run: byte-identical .hds.\n",
+ "threshold": {
+  "T_mm": 0.001,
+  "T_percent": 0.01,
+  "roundoff_floor": "eps * (IN + OUT), eps = 2.220446049250313e-16",
+  "timing_evidence": "The pre-declaration file's mtime is 13:47:26 PST; the modflow6 package record in the environment was written at 13:52:55; the earliest run log is 14:05:23. Consistent with pre-declaration, not proof.",
+  "written_before_any_run_self_reported": "2026-11-27T21:47:26Z"
+ },
+ "uzf_residual_closure_independent": {
+  "finding": "The pre-registered rule 'shrinks between x10 and x0.1 or sits at the round-off floor' is NOT met by the UZF budget. Worst UZF residual 1.3128e-3 m3/d (4.05e-7 mm, 4.05e-5 percent) at every closure level; floor 2.9e-11 m3/d. It does not respond to IMS closure (unchanged at x0.01, and at x0.001 per the Debugger). It grows with ntrailwaves (8.9e-4 at 7, 1.31e-3 at 15, 2.08e-3 at 30, 5.65e-3 at 100 m3/d) and with nstp (1.04e-2 m3/d at nstp=10), and does not respond to nwavesets. It is identical in all 400 cells (7.661e-7 m3/d per cell) in periods 5 to 11. The ntrailwaves=100, nstp and per-cell numbers are the Debugger's. Mechanism unconfirmed without the MF6 source.",
+  "max_residual_m3_per_d_by_level": [
+   0.0013128331456755404,
+   0.0013128331470397825,
+   0.0013128331415828143
+  ],
+  "max_roundoff_floor_m3_per_d": 2.8776980798284077e-11,
+  "relative_spread": 4.156635001898081e-09
+ },
+ "versions": {
+  "bmipy": "2.0.1",
+  "flopy": "3.11.0",
+  "libmf6": "libmf6.so",
+  "modflow6": "6.7.0",
+  "modflowapi": "1.0.1",
+  "numpy": "2.4.3",
+  "pandas": "3.0.2",
+  "platform": "linux-x86_64",
+  "python": "3.11.15",
+  "xmipy": "1.5.0"
+ }
+}

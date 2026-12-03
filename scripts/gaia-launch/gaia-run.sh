@@ -64,6 +64,17 @@ PROMPT="Use the gaia orchestrator to resolve GitHub issue #${ISSUE_NUM} \
 Follow /gaia:ground-rules. Minimal correct change for THIS issue only. \
 Do not commit — leave the working tree dirty.${THINK_CLAUSE}"
 
+# The queue's standing rules (commit check, test policy, pixi lock policy), when this repo has
+# them. Same text the queue pastes, so a manual run is held to the same rules as a queued one.
+STANDING=""
+[[ -f "$HERE/gaia_gate_integrity.py" ]] && \
+  STANDING+=$'\n\n## What the commit check blocks\n'"$(python3 "$HERE/gaia_gate_integrity.py" --rules 2>/dev/null)"
+for policy in "$HERE/policy/tests.md" "$HERE/policy/environment.md"; do
+  [[ -f "$policy" ]] && STANDING+=$'\n\n'"$(cat "$policy")"
+done
+[[ -n "$STANDING" ]] && \
+  PROMPT+=$'\n\nThese rules are binding on you and on every agent you dispatch:'"$STANDING"
+
 printf '%s\n' "$PROMPT" > "$DIR/prompt.txt"
 
 echo "run    $DIR"

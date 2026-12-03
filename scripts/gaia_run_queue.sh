@@ -50,6 +50,20 @@
 set -euo pipefail
 
 REPO_DIR="${REPO_DIR:-$HOME/gwl-space-time-smooth}"
+
+# Standing rules pasted into the planner, panel and implementation prompts, each from the one
+# place it is defined. The gate-integrity rules come from the checker itself, so a panel cannot
+# approve a plan the checker will block (#275 lost 2.5 h that way on 2026-11-27). The test and
+# environment policies stop each agent from rediscovering a slow suite or the pixi lock format
+# on its own (85 min of full-suite waits and three separate lock-format investigations, same run).
+gaia_standing_rules() {
+  python3 "$REPO_DIR/scripts/gaia-launch/gaia_gate_integrity.py" --rules 2>/dev/null \
+    | sed '1i ## What the commit check blocks\n'
+  echo
+  cat "$REPO_DIR/scripts/gaia-launch/policy/tests.md" 2>/dev/null
+  echo
+  cat "$REPO_DIR/scripts/gaia-launch/policy/environment.md" 2>/dev/null
+}
 LOG_DIR="$REPO_DIR/.gaia-runs"
 GAIA_RUN_TS="$(date -u +%Y%m%dT%H%M%SZ)"   # identifies THIS invocation, across all its batches
 COPILOT_REVIEWER="copilot-pull-request-reviewer[bot]"   # verify this login on your org once by hand
@@ -245,7 +259,8 @@ preflight() {
   for helper in scripts/gaia_group_issues.py scripts/gaia-launch/gaia_ticker.py \
                 scripts/gaia-launch/gaia_trace.py scripts/gaia-launch/gaia_plan.py \
                 scripts/gaia-launch/gaia_panel.py scripts/gaia-launch/gaia_brief.py \
-                scripts/gaia-launch/gaia_gate_integrity.py scripts/gaia-launch/gaia_failsig.py; do
+                scripts/gaia-launch/gaia_gate_integrity.py scripts/gaia-launch/gaia_failsig.py \
+                scripts/gaia-launch/policy/tests.md scripts/gaia-launch/policy/environment.md; do
     [ -f "$REPO_DIR/$helper" ] || { echo "  !!! preflight: missing $helper" >&2; fatal=1; }
   done
   # The guardrails are only real if this claude build honours the flags they are expressed
@@ -595,6 +610,10 @@ $(cat "$BRIEF_FILE")
 ${GAIA_LANDED_CONTEXT:-}
 ${PANEL_FEEDBACK:-}
 
+STANDING RULES the implementation will run under. A plan that breaks one is blocked after the
+work is done, so plan within them, or name the conflict in stopping_conditions:
+$(gaia_standing_rules)
+
 Read the issue and the code you would touch, then emit the plan. Closure does NOT require a
 positive result: a reproducible negative result that localizes the obstruction and names a
 narrower follow-up is an equally valid outcome, and you must say what one would look like here.
@@ -688,6 +707,14 @@ ${GAIA_LANDED_CONTEXT:-}
 
 Already on the record as known and accepted -- restating one of these is not a finding:
 $(sed -n '1,60p' "$REPO_DIR/docs/limitations.md" 2>/dev/null | sed 's/^/  /')
+
+STANDING RULES the implementation will run under. These are fixed, and they are not yours to
+relax. If the plan cannot be carried out without breaking one (for example it needs a skip, a
+looser tolerance, a changed gate definition, or a different lock format), vote \"block\" and
+raise it as a critical concern scoped in-milestone (do not inflate the scope; the block verdict
+is what sends the plan back). Its decisive test is reading the plan against this list.
+Approving such a plan only moves the block to the end of a long run:
+$(gaia_standing_rules)
 
 Judge it on the merits of YOUR discipline only; another persona covers the rest. Ground the
 science over the implementation: if the plan would produce a green test suite while answering
@@ -1670,9 +1697,11 @@ would widen it, say so in your final report and name the follow-up issue it need
 silently drop one, and do not silently expand the plan to chase one:
 $(cat "$DEFERRED_FILE" 2>/dev/null)
 
-Do not weaken the gate to pass it. Loosening a numeric tolerance, disabling a test, or
-editing what \`pixi run test\` runs is detected mechanically and blocks the commit. If the
-honest outcome is a negative result, report it as one -- that closes an issue here." \
+Do not weaken the gate to pass it. If the honest outcome is a negative result, report it as
+one -- that closes an issue here. The rules below are binding on you and on every agent you
+dispatch:
+
+$(gaia_standing_rules)" \
         --permission-mode acceptEdits \
         --dangerously-skip-permissions \
         --max-turns "$GAIA_MAX_TURNS" \
