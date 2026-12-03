@@ -5,10 +5,11 @@ panel passed on 2026-12-03. Tree at `7c0ba9693a8917a86917f204f4bb98771cf9974a`. 
 was a read. No issue, label, comment or PR was changed.
 
 Short answer: the live #265 body matches the in-repo copy byte for byte, and section A carries the
-PI's approval of 2026-11-21. The plan text does not reduce to sections A, B and C. Four statements
-that open issues build on have no owner anywhere, and nine more have an A row that names the
-element but not the value. The recommendation at the end is to close with an amendment, not a
-plain close.
+PI's approval of 2026-11-21. The plan text does not reduce to sections A, B and C. Three statements
+that open issues build on have no owner anywhere (section 6, items 1 to 3). A fourth, the 12 km
+correlation, sits under B7 (#322) but the plan quotes it as a forecast-error fact. Fifteen lines of the section 3
+table are A-v: an A row names the element but not the value. The recommendation at the end is to
+close with an amendment, not a plain close.
 
 ## Rules used to fill the tables
 
@@ -177,9 +178,13 @@ check on held-out wells.
 The eight issues in the plan are a biased sample. Only #10, #127 and #139 are named in lines 1-67;
 #130, #131, #133, #171 and #172 appear only in the archived `<details>` blocks. Section A and the
 rest of lines 1-67 name 61 numbers. One is PR #273. The other 60 are all open, 12 of them carry
-`needs-human-decision`, and 15 cite #265 above their first `<details>`. The snapshot holds state, labels and whether each body cites #265 for all
-60. Of these 60 bodies I read only those of #187, #276, #281, #282, #283 and #284, plus #9 from
-outside the set. For the rest, "no contradiction" is not claimed.
+`needs-human-decision`, and 15 cite #265 above their first `<details>`. The snapshot holds state,
+labels and whether each body cites #265 for all 60. I read six of the 60 bodies in full: #10, #127
+and #139, which are also among the plan's eight, and #276, #283 and #284. I also read #9, #187, #281
+and #282, which are outside the set. The section 3 rows that cite #277, #286, #287 and #293 (in the
+set) and #280 (outside it) rest on keyword searches of those bodies, read with the text around each
+match, not on a full reading, and those bodies are not in the snapshot. For the 54 bodies not read
+in full, "no contradiction" is not claimed.
 
 "Superseded" below is a separate outcome from "contradicts": the issue is held by the `superseded`
 label and its replacement is named.
@@ -219,7 +224,8 @@ dewatered cell, run with and without NEWTON, with the leakage compared to the un
 
 ## 6. Orphans and unapproved values that open issues build on
 
-Unowned, depended on by open issues:
+Unowned, depended on by open issues (items 1 to 3), and one value that is owned but carried with
+the wrong standing (item 4):
 
 1. Underflow beneath the bounding rivers (Green, White) of the pilot. #281 builds the domain, and
    #286 scores it. Test: a deep-layer GHB or an extended domain against no-flow, compared at deep
@@ -243,8 +249,8 @@ bucket with no profile"). B1 and B4 decide which reading survives.
 
 ## Recommendation
 
-Section A matches the repository, so not "hold". Section 6 lists four unowned items that open issues
-depend on, so not a plain "close". Under the rule above the recommendation is **close with an
+Section A matches the repository, so not "hold". Section 6 lists three unowned items that open
+issues depend on, so not a plain "close". Under the rule above the recommendation is **close with an
 amendment**: the PI adds to #265, or to the owning issues, a B row with a deciding test for each of
 items 1 to 3, a note on item 4 against B7, and a line on #133 naming B1 and B10. Whether that
 amendment goes on #265 before or after it closes is the PI's choice.
@@ -258,6 +264,7 @@ after.
 
 It did not edit #265, the eight issues or any other issue, and did not decide any B row or orphan.
 It did not touch code, tests, `pixi.toml`, `pixi.lock` or `docs/references.bib`. The label timeline
-and body edit history were not captured (section 1). For 51 of the 60 issues named in lines 1-67, only state, labels
-and the #265 citation were checked. `plan.md` changed only in its status line, and `ROADMAP.md`
+and body edit history were not captured (section 1). For 54 of the 60 issues named in lines 1-67, the body was
+not read in full: state, labels and the #265 citation were checked, and four of them (#277, #286,
+#287, #293) were searched by keyword for the section 3 rows that cite them. `plan.md` changed only in its status line, and `ROADMAP.md`
 gained one link.
