@@ -2,9 +2,9 @@
 
 **Date:** 2026-10-18. **Branch:** `plan/modflow-groundwater-core`, stacked on PR #272
 (`gaia/queue-holds-and-blockers`, head `618fea9`). **Base of record:** `main` at `435445f`.
-**Status:** proposed, for PI approval. Approval of this plan is the approval of the design
-record in issue #265. **Revision 1** (same day) folds in review round 1
-(`plan-review-round1.md`: hydrogeologist and DA methodologist, both approve-with-edits).
+**Status:** the PI approved section A of #265 on 2026-11-21, not this plan; its text stays advisory and
+section B stays open (`docs/reviews/2026-12-03-issue-265-closure/`). **Revision 1** (same day): review
+round 1 (`plan-review-round1.md`: hydrogeologist and DA methodologist, both approve-with-edits).
 
 **Read with issue #265 as restated on 2026-11-11.** Two later reviews (epics #296 and #319) turned
 several statements of this plan into open questions, each with a deciding test or decision. Where
