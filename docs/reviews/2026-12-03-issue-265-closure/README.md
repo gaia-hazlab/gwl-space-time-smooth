@@ -243,7 +243,7 @@ bucket with no profile"). B1 and B4 decide which reading survives.
 
 ## Recommendation
 
-Section A matches the repository, so not "hold". Items 1 to 3 above are orphans that open issues
+Section A matches the repository, so not "hold". Section 6 lists four unowned items that open issues
 depend on, so not a plain "close". Under the rule above the recommendation is **close with an
 amendment**: the PI adds to #265, or to the owning issues, a B row with a deciding test for each of
 items 1 to 3, a note on item 4 against B7, and a line on #133 naming B1 and B10. Whether that
