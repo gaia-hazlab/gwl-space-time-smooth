@@ -162,6 +162,11 @@ GAIA_VCS_DENY=(
 # so without this the sandbox stops at the subagent boundary and never covers the wrapper.
 GAIA_READONLY_DENY=( "Edit" "Write" "NotebookEdit" "${GAIA_VCS_DENY[@]}" )
 
+# Text the queue posts to GitHub (PR body, closing comment) comes back between marker lines,
+# and only the marked text is posted. gaia_marked.py owns the markers and this paragraph.
+GAIA_MARKED_INSTRUCTION="$(python3 "$REPO_DIR/scripts/gaia-launch/gaia_marked.py" --instruction)" || {
+  echo "gaia: cannot run $REPO_DIR/scripts/gaia-launch/gaia_marked.py; is the checkout on main?" >&2; exit 1; }
+
 # Who pays. `claude -p` bills ANTHROPIC_API_KEY whenever it is set, even when the CLI is also
 # logged in to a claude.ai subscription, so the choice has to be made here, not left to
 # whatever the launching shell happens to export.
@@ -1371,7 +1376,7 @@ arbitrate_collisions() {
   conflicts="$(find_conflicting_prs "$branch" "$logfile")" || conflicts=""
   [ -n "$conflicts" ] || { echo "  no competing open gaia PR conflicts with ${branch}" | tee -a "$logfile"; return 0; }
 
-  while IFS=$'\t' read -r rival_num rival_branch files; do
+  while IFS=$'\t' read -r rival_num rival_branch files <&5; do
     [ -z "${rival_num:-}" ] && continue
     echo "  !!! PR #${pr_number} conflicts with open PR #${rival_num} on: ${files}" | tee -a "$logfile"
     echo "  calling an independent gaia-auditor to arbitrate (logged to $logfile)..." | tee -a "$logfile"
@@ -1426,7 +1431,7 @@ This verdict is advisory and was produced by an autonomous agent. **A human deci
          add_label "$rival_num" needs-human-decision "$logfile"
          proceed=1 ;;
     esac
-  done <<< "$conflicts"
+  done 5<<< "$conflicts"
   return "$proceed"
 }
 
@@ -1521,7 +1526,10 @@ git checkout main
 git pull --ff-only origin main
 
 batch_count=0
-while IFS= read -r batch_json; do
+# The batch, issue and conflict loops read their lists on fds 3, 4 and 5, never stdin.
+# `claude -p` reads piped stdin into its prompt, so a loop fed on stdin lost the rest of its
+# list to the first agent call inside it: the 2026-12-03 run stopped after 2 of 3 batches.
+while IFS= read -r batch_json <&3; do
   [ -z "$batch_json" ] && continue
   if [ "$GAIA_STOP" -ne 0 ]; then
     echo "=== stop requested; halting the queue before the next batch ==="
@@ -1605,7 +1613,7 @@ while IFS= read -r batch_json; do
   # plan was missing, and on the first pass it does not exist yet at any price.
   while [ -n "${work//[[:space:]]/}" ]; do
   pending=()                # parked during THIS pass; candidates for the revisit
-  while IFS= read -r number; do
+  while IFS= read -r number <&4; do
     [ -z "$number" ] && continue
     if [ "$GAIA_STOP" -ne 0 ]; then
       echo "  stop requested; not starting #${number}. Work so far stays on ${branch}." | tee -a "$logfile"
@@ -1836,7 +1844,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>" >> "$logfile" 2>&1 && commit_rc=
       gh pr edit "$pr_number" --body "$(draft_pr_body)" >> "$logfile" 2>&1 \
         || echo "  could not refresh the draft body of PR #${pr_number} after #${number}; it will be rewritten at ready-for-review" | tee -a "$logfile"
     fi
-  done <<< "$work"
+  done 4<<< "$work"
 
   # ── The revisit pass ───────────────────────────────────────────────────────
   # Parked issues get exactly one more plan, with what this batch just landed in front of
@@ -1944,7 +1952,8 @@ $(for n in "${resolved[@]}"; do
   # Guard it, and fall back to a minimal body/message (still carrying the Closes lines) so a
   # lab-notebook drafting failure never blocks the actual PR from opening or merging.
   echo "  drafting PR description via gaia-lab-notebook (logged to $logfile)..." | tee -a "$logfile"
-  pr_body="$(timeout --signal=TERM --kill-after=60 "$GAIA_AUX_TIMEOUT" claude -p "Use the gaia-lab-notebook agent to write a clear, scientist-facing pull
+  pr_body=""
+  pr_raw="$(timeout --signal=TERM --kill-after=60 "$GAIA_AUX_TIMEOUT" claude -p "Use the gaia-lab-notebook agent to write a clear, scientist-facing pull
 request description for the change on branch ${branch} in ${REPO_DIR}, which together
 resolves this batch of related issues (grouped under '${readable_key}'):
 
@@ -1954,10 +1963,18 @@ Read the actual diff (git diff main...${branch}) -- don't guess. Explain in plai
 language: what was wrong across these issues, what changed, and what it means
 scientifically. No filler, no restating the diff line by line. End the body with
 these literal lines, one per issue:
-${closes_lines}" --permission-mode acceptEdits --dangerously-skip-permissions \
+${closes_lines}
+
+${GAIA_MARKED_INSTRUCTION}" --permission-mode acceptEdits --dangerously-skip-permissions \
     --max-turns "$GAIA_AUX_MAX_TURNS" \
     --disallowed-tools "${GAIA_READONLY_DENY[@]}" 2>>"$logfile")" \
     && pr_body_rc=0 || pr_body_rc=$?
+  # Post only the marked text. The whole reply once went up as the body: a report about a
+  # description the subagent had saved to /tmp (PR #362). No markers is a drafting failure.
+  printf '%s\n' "--- lab-notebook reply (PR body) ---" "$pr_raw" "--- end reply ---" >> "$logfile"
+  if [ "$pr_body_rc" -eq 0 ]; then
+    pr_body="$(python3 "$REPO_DIR/scripts/gaia-launch/gaia_marked.py" <<<"$pr_raw")" || pr_body_rc=65
+  fi
   if [ "$pr_body_rc" -ne 0 ] || [ -z "$pr_body" ]; then
     report_failure "gaia-lab-notebook failed to draft the PR body for ${numbers_csv}; using a minimal body" "$logfile" "$pr_body_rc"
     pr_body="Automated change resolving ${numbers_csv} (${readable_key}). PR description drafting failed; see ${logfile}.
@@ -2183,7 +2200,8 @@ Co-Authored-By: Claude <noreply@anthropic.com>"
     continue
   fi
 
-  close_message="$(timeout --signal=TERM --kill-after=60 "$GAIA_AUX_TIMEOUT" claude -p "Use the gaia-lab-notebook agent to write a short, clear message for a
+  close_message=""
+  close_raw="$(timeout --signal=TERM --kill-after=60 "$GAIA_AUX_TIMEOUT" claude -p "Use the gaia-lab-notebook agent to write a short, clear message for a
 research scientist explaining that this batch of related issues has just been resolved
 and merged via PR #${pr_number} in ${REPO_DIR} (grouped under '${readable_key}'):
 
@@ -2191,11 +2209,17 @@ ${resolved_bullets}
 
 Read the actual diff on that branch -- don't guess. Plain language: what was wrong,
 what changed, what it means for the science/results. This will be posted as the
-closing comment on each issue in the batch." \
+closing comment on each issue in the batch.
+
+${GAIA_MARKED_INSTRUCTION}" \
     --permission-mode acceptEdits --dangerously-skip-permissions \
     --max-turns "$GAIA_AUX_MAX_TURNS" \
     --disallowed-tools "${GAIA_READONLY_DENY[@]}" 2>>"$logfile")" \
     && close_message_rc=0 || close_message_rc=$?
+  printf '%s\n' "--- lab-notebook reply (close message) ---" "$close_raw" "--- end reply ---" >> "$logfile"
+  if [ "$close_message_rc" -eq 0 ]; then
+    close_message="$(python3 "$REPO_DIR/scripts/gaia-launch/gaia_marked.py" <<<"$close_raw")" || close_message_rc=65
+  fi
   if [ "$close_message_rc" -ne 0 ] || [ -z "$close_message" ]; then
     report_failure "gaia-lab-notebook failed to draft the close message for ${numbers_csv}; using a minimal message" "$logfile" "$close_message_rc"
     close_message="Resolved via PR #${pr_number}. Closing-message drafting failed; see ${logfile}."
@@ -2255,7 +2279,7 @@ closing comment on each issue in the batch." \
         || echo "  could not comment on epic #$epic_number" | tee -a "$logfile"
     fi
   fi
-done < <(python3 "$REPO_DIR/scripts/gaia_group_issues.py")
+done 3< <(python3 "$REPO_DIR/scripts/gaia_group_issues.py")
 
 # ── The one interruption per run ─────────────────────────────────────────────
 # Everything the queue could decide, it decided. What is left is the set of plans a panel of
