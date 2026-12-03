@@ -32,8 +32,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy import ndimage
-
 from src.models.forecast import snow_step
 from src.models.water_budget import BudgetConstants, water_budget_step
 
@@ -63,15 +61,26 @@ class CorrelatedNoise:
         self.phi = float(np.exp(-dt_days / max(tau_days, 1e-6)))
         self.rng = rng
         self.state = rng.standard_normal((n_members, *self.cshape))
+        self.Ay, self.Ax = (_hat_matrix(n, c) for n, c in zip(self.shape, self.cshape))
 
     def step(self):
         self.state = self.phi * self.state + np.sqrt(1 - self.phi ** 2) * \
             self.rng.standard_normal(self.state.shape)
-        zoom = [1.0] + [s / c for s, c in zip(self.shape, self.cshape)]
-        f = ndimage.zoom(self.state, zoom, order=1, mode="nearest", grid_mode=True)
-        f = f[:, : self.shape[0], : self.shape[1]]
-        # bilinear interpolation shrinks the variance between coarse nodes: restore unit variance
-        return f / max(float(f.std()), 1e-12)
+        # separable linear interpolation, (m, cy, cx) -> (m, ny, nx), as two matrix products
+        return self.Ay @ (self.state @ self.Ax.T)
+
+
+def _hat_matrix(n, c):
+    """(n, c) linear-interpolation weights from c evenly spaced nodes onto n points, each row scaled
+    so that independent N(0, 1) nodes give unit variance at every point (interpolation alone
+    would shrink it between nodes)."""
+    pos = np.linspace(0, c - 1, n)
+    i0 = np.clip(np.floor(pos).astype(int), 0, c - 2)
+    w1 = pos - i0
+    A = np.zeros((n, c))
+    A[np.arange(n), i0] = 1 - w1
+    A[np.arange(n), i0 + 1] += w1
+    return A / np.sqrt((A ** 2).sum(axis=1, keepdims=True))
 
 
 class ForcingPerturber:
@@ -176,15 +185,31 @@ class SoilStateEnKF:
         self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
         self.snow_params = snow_params or {}
         self.z = float(np.asarray(consts.z))
+        import os
+        self.n_threads = int(os.environ.get("SOIL_STATE_THREADS", min(16, os.cpu_count() or 1)))
         self._fill_invalid()
 
     # ---- forecast ---------------------------------------------------------------------------------
     def forecast(self, precip, tmean, pet, dt_days=1.0):
+        """Advance every member one step. Members are independent, so they run in threads (NumPy
+        releases the GIL on large arrays); the result does not depend on the thread count."""
         p, t, e = self.perturb(precip, tmean, pet)
-        liquid, self.swe = snow_step(self.swe, p, t, dt_days, **self.snow_params)
-        self.S, self.h, fl = water_budget_step(self.S, self.h, liquid, e, self.c)
+        n = self.cfg.n_members
+        k = max(1, min(self.n_threads, n))
+        chunks = np.array_split(np.arange(n), k)
+
+        def one(ix):
+            liq, swe = snow_step(self.swe[ix], p[ix], t[ix], dt_days, **self.snow_params)
+            S, h, _ = water_budget_step(self.S[ix], self.h[ix], liq, e[ix], self.c)
+            self.swe[ix], self.S[ix], self.h[ix] = swe, S, h
+
+        if k == 1:
+            one(chunks[0])
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(k) as ex:
+                list(ex.map(one, chunks))
         self._fill_invalid()
-        return fl
 
     def _fill_invalid(self):
         self.S[:, ~self.valid] = np.nan

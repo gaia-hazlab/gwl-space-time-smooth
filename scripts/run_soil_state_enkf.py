@@ -1,0 +1,251 @@
+"""Run the cycling soil-state filter over the MVP window and score it on held-out sites.
+
+Two runs with the same ensemble and the same seed:
+
+  1. open loop  -- the ensemble forecast with no assimilation. Its ensemble mean at each site sets
+                   the climatology each observation series is rescaled to (soil_state_enkf docs).
+  2. analysis   -- the same, assimilating the training sites each day they report.
+
+Sites are split once, by a seeded random draw per kind (in-situ, wells), into training and held-out
+sets. SMAP is assimilated everywhere and scored nowhere (it has no held-out truth of its own); its
+effect is measured on the held-out in-situ sites and wells.
+
+Scores per held-out site, open loop vs analysis, on the site's rescaled observations:
+RMSE, unbiased RMSE and anomaly correlation. A site counts only with >= MIN_OBS values.
+
+    pixi run python scripts/run_soil_state_enkf.py --out data/processed/soil_state_enkf
+    pixi run python scripts/run_soil_state_enkf.py --bbox -1960000 2940000 -1900000 3000000 --members 16
+
+Outputs: ``summary.json`` (config, counts, scores), ``site_series.parquet`` (daily obs and both
+runs at every site), ``state_daily.zarr`` (daily ensemble mean and spread of theta and wt_depth).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.models.soil_state_enkf import (FilterConfig, Obs, PerturbationSpec,  # noqa: E402
+                                        SoilStateEnKF, rescale_to_model)
+from src.models.water_budget import budget_constants  # noqa: E402
+from scripts.soil_state_inputs import load_inputs  # noqa: E402
+
+log = logging.getLogger("soil_state_enkf")
+MIN_OBS = 10
+SIGMA = {"insitu": 0.03, "smap": 0.04, "well": 0.25}   # after rescaling; nominal, stated in summary
+
+
+def split_sites(sites, frac_holdout, seed):
+    rng = np.random.default_rng(seed)
+    sites = np.array(sorted(sites))
+    hold = rng.random(len(sites)) < frac_holdout
+    return set(sites[~hold]), set(sites[hold])
+
+
+def site_cells(inp, df):
+    """Flat cell index for each point site; drops sites off the grid or on invalid cells."""
+    col = np.round((df["x"].to_numpy() - inp.x0) / inp.res).astype(int)
+    row = np.round((inp.y0 - df["y"].to_numpy()) / inp.res).astype(int)
+    ny, nx = inp.valid.shape
+    ok = (row >= 0) & (row < ny) & (col >= 0) & (col < nx)
+    flat = np.where(ok, row * nx + col, -1)
+    ok[ok] = inp.valid.ravel()[flat[ok]]
+    return pd.Series(np.where(ok, flat, -1), index=df.index)
+
+
+def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None):
+    """One pass over the window. Returns a long DataFrame of the ensemble mean at every site."""
+    c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
+                         root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
+                         slope_tan=inp.slope_tan)
+    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec)
+    rec, diags = [], []
+    sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
+    smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y
+    writer = out_zarr if out_zarr else None
+    B = smap_averaging_matrix(smap_blocks, inp.valid.size)
+    t0 = time.time()
+    for k, day in enumerate(inp.days):
+        p, tm, pet = inp.forcing(day)
+        f.forecast(p, tm, pet)
+        th = f.theta.reshape(cfg.n_members, -1)
+        wt = f.wt_depth.reshape(cfg.n_members, -1)
+        if assimilate:
+            obs = []
+            todays = rescaled[rescaled["date"] == day]
+            for r in todays.itertuples():
+                if r.kind != "smap" and r.site not in train:
+                    continue
+                if r.kind == "smap":
+                    b = smap_blocks.loc[r.site]
+                    obs.append(Obs("smap", "theta", r.value, SIGMA["smap"] * r.scale, b.cells,
+                                   b.x, b.y, r.site))
+                else:
+                    s = sites.loc[r.site]
+                    obs.append(Obs(r.kind, s["var"], r.value, SIGMA[r.kind] * r.scale,
+                                   np.array([s.cell]), s.x, s.y, r.site))
+            # point sites first, then SMAP: the precise observations set the structure
+            obs.sort(key=lambda o: o.kind == "smap")
+            for dgn in f.assimilate(obs):
+                dgn["date"] = day
+                diags.append(dgn)
+            th = f.theta.reshape(cfg.n_members, -1)
+            wt = f.wt_depth.reshape(cfg.n_members, -1)
+        cells = sites["cell"].to_numpy()
+        is_th = (sites["var"] == "theta").to_numpy()
+        mean = np.where(is_th, th[:, cells].mean(0), wt[:, cells].mean(0))
+        sd = np.where(is_th, th[:, cells].std(0), wt[:, cells].std(0))
+        rec.append(pd.DataFrame({"site": sites.index, "date": day, "model": mean, "spread": sd}))
+        if B is not None:
+            bt = np.asarray(B @ np.nan_to_num(th.T))                  # (n_pixels, n_members)
+            rec.append(pd.DataFrame({"site": smap_blocks.index, "date": day,
+                                     "model": bt.mean(1), "spread": bt.std(1)}))
+        if writer is not None:
+            writer(k, day, f)
+        if k % 10 == 0:
+            log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
+                     len(inp.days), day.date(), time.time() - t0)
+    return pd.concat(rec, ignore_index=True), pd.DataFrame(diags)
+
+
+def smap_averaging_matrix(blocks, n_cells):
+    """Sparse (n_pixels, n_cells) matrix whose rows average theta over each SMAP footprint."""
+    if blocks is None or len(blocks) == 0:
+        return None
+    from scipy import sparse
+    rows = np.concatenate([np.full(len(c), i) for i, c in enumerate(blocks["cells"])])
+    cols = np.concatenate(list(blocks["cells"]))
+    vals = np.concatenate([np.full(len(c), 1.0 / len(c)) for c in blocks["cells"]])
+    return sparse.csr_matrix((vals, (rows, cols)), shape=(len(blocks), n_cells))
+
+
+def rescale_all(obs, ol):
+    """Rescale every observation series to the open-loop mean at its site (point sites) or its
+    block (SMAP). Returns obs with ``value`` replaced and the anomaly ``scale`` kept."""
+    out = []
+    m = obs.merge(ol[["site", "date", "model"]], on=["site", "date"], how="left")
+    for site, g in m.groupby("site"):
+        v, k = rescale_to_model(g["value"].to_numpy(), g["model"].to_numpy())
+        if not np.isfinite(k):
+            continue
+        gg = g[["site", "kind", "date"]].copy()
+        gg["raw"] = g["value"].to_numpy()
+        gg["value"] = v
+        gg["scale"] = k if k > 0 else 1.0
+        out.append(gg[np.isfinite(gg["value"])])
+    return pd.concat(out, ignore_index=True) if out else obs.iloc[:0]
+
+
+def score(rescaled, ol, da, hold):
+    """Per held-out site: RMSE, ubRMSE and anomaly correlation for open loop and analysis."""
+    m = (rescaled[rescaled["site"].isin(hold)]
+         .merge(ol[["site", "date", "model"]].rename(columns={"model": "ol"}), on=["site", "date"])
+         .merge(da[["site", "date", "model"]].rename(columns={"model": "da"}), on=["site", "date"]))
+    rows = []
+    for site, g in m.groupby("site"):
+        if len(g) < MIN_OBS:
+            continue
+        o = g["value"].to_numpy()
+        row = {"site": site, "kind": g["kind"].iloc[0], "n": len(g)}
+        for name in ("ol", "da"):
+            x = g[name].to_numpy()
+            e = x - o
+            row[f"rmse_{name}"] = float(np.sqrt(np.mean(e ** 2)))
+            row[f"ubrmse_{name}"] = float(np.sqrt(np.mean((e - e.mean()) ** 2)))
+            row[f"r_{name}"] = float(np.corrcoef(x, o)[0, 1]) if x.std() > 0 and o.std() > 0 else np.nan
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--manifest", default="data/processed/soil_state_inputs.json")
+    ap.add_argument("--out", default="data/processed/soil_state_enkf")
+    ap.add_argument("--start", default="2025-09-01")
+    ap.add_argument("--end", default="2026-06-30")
+    ap.add_argument("--members", type=int, default=32)
+    ap.add_argument("--holdout", type=float, default=0.3)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--bbox", type=float, nargs=4, metavar=("XMIN", "YMIN", "XMAX", "YMAX"),
+                    help="EPSG:5070 subset of the domain, for a quick run")
+    ap.add_argument("--no-smap", action="store_true")
+    ap.add_argument("--no-state-zarr", action="store_true")
+    a = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=not a.no_smap)
+    inp.sites["cell"] = site_cells(inp, inp.sites)
+    inp.sites = inp.sites[inp.sites["cell"] >= 0]
+    obs = inp.obs[inp.obs["site"].isin(set(inp.sites.index) | set(inp.smap_blocks.index))]
+
+    train, hold = set(), set()
+    for kind in ("insitu", "well"):
+        s = inp.sites.index[inp.sites["kind"] == kind]
+        tr, ho = split_sites(s, a.holdout, a.seed)
+        train |= tr
+        hold |= ho
+
+    cfg = FilterConfig(n_members=a.members)
+    spec = PerturbationSpec(seed=a.seed)
+    ol, _ = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None)
+    rescaled = rescale_all(obs, ol)
+    writer = None if a.no_state_zarr else inp.state_writer(out / "state_daily.zarr")
+    da, diags = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
+                    out_zarr=writer)
+    sc = score(rescaled, ol, da, hold)
+
+    series = (rescaled.merge(ol[["site", "date", "model", "spread"]]
+                             .rename(columns={"model": "ol", "spread": "ol_spread"}),
+                             on=["site", "date"], how="left")
+              .merge(da[["site", "date", "model", "spread"]]
+                     .rename(columns={"model": "da", "spread": "da_spread"}),
+                     on=["site", "date"], how="left"))
+    series["heldout"] = series["site"].isin(hold)
+    series.to_parquet(out / "site_series.parquet")
+    sc.to_csv(out / "scores_heldout.csv", index=False)
+    if len(diags):
+        diags.to_parquet(out / "assimilation_diagnostics.parquet")
+
+    def agg(k):
+        g = sc[sc["kind"] == k] if len(sc) else sc
+        if g.empty:
+            return {"n_sites": 0}
+        return {"n_sites": int(len(g)), "n_obs": int(g["n"].sum()),
+                **{f"median_{m}": float(g[m].median()) for m in
+                   ("rmse_ol", "rmse_da", "ubrmse_ol", "ubrmse_da", "r_ol", "r_da")},
+                "sites_improved_ubrmse": int((g["ubrmse_da"] < g["ubrmse_ol"]).sum())}
+
+    used = diags[diags["used"]] if len(diags) else diags
+    summary = {
+        "window": [a.start, a.end], "bbox_5070": a.bbox, "grid_shape": list(inp.valid.shape),
+        "members": a.members, "seed": a.seed, "holdout_fraction": a.holdout,
+        "filter": asdict(cfg), "perturbations": asdict(spec), "obs_sigma_after_rescaling": SIGMA,
+        "sites": {k: {"train": int(len(set(inp.sites.index[inp.sites["kind"] == k]) & train)),
+                      "heldout": int(len(set(inp.sites.index[inp.sites["kind"] == k]) & hold))}
+                  for k in ("insitu", "well")},
+        "smap_pixels": int(len(inp.smap_blocks)),
+        "assimilated": ({k: int((used["kind"] == k).sum()) for k in ("insitu", "smap", "well")}
+                        if len(used) else {}),
+        "rejected": (diags[~diags["used"]]["reason"].value_counts().to_dict() if len(diags) else {}),
+        "heldout_scores": {"insitu_theta": agg("insitu"), "well_dtw": agg("well")},
+        "inputs": inp.provenance,
+        "notes": "Scores are against observations rescaled to the open-loop climatology at each site, "
+                 "so they measure anomaly skill, not bias. Observation sigmas are nominal.",
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+    log.info("done: %s", json.dumps(summary["heldout_scores"], indent=1))
+
+
+if __name__ == "__main__":
+    main()
