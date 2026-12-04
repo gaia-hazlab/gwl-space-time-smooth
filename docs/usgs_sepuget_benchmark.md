@@ -140,6 +140,32 @@ MODFLOW 6 cell heads have a median absolute difference of 1.1 ft. The archived c
 themselves differ from the table by 0.85 ft in the median, because the table values are
 interpolated to the well positions.
 
+## Check 3: thin cells as vertical pass-through (2026-12-04)
+
+To test whether the thin cells keep the solve from settling, `--thin-passthrough-ft T` sets
+IDOMAIN = −1 on active cells thinner than T ft that have an active cell above and below and hold no
+boundary record (WEL, DRN, GHB, SFR, or recharge on the uppermost active cell). MODFLOW 6 then
+connects the cells above and below directly. With T = 1 ft this removes 232,946 of the 879,476
+active cells; T = 3 ft removes 233,098. Each run starts from the archived heads, with a target of
+0.01 ft and a cap of 500 outer iterations.
+
+| Run | Outer iterations | Max head change, last iteration | Saturated corridor cells: median abs. diff. | 95th pct. | Within 1 ft |
+|---|---|---|---|---|---|
+| Check 2 (no pass-through) | 500 | 2.3 ft | 0.20 ft | 5.0 ft | 79% |
+| T = 1 ft | 500 | 0.33 ft | 1.11 ft | 36 ft | 48% |
+| T = 1 ft, residual backtracking | 500 | 9.7 ft | 1.11 ft | 36 ft | 48% |
+| T = 3 ft, residual backtracking | 500 | 6.2 ft | 1.13 ft | 36 ft | 48% |
+
+None converged. Pass-through cuts the last head change sevenfold, so the thin cells are part of
+why the solve does not settle. It also moves the heads away from the archived ones: the mean
+difference in the corridor is +5.2 ft and the 95th percentile rises from 5.0 to 36 ft. The
+sub-foot cells carry horizontal flow in the published model, and removing them makes a different
+model, not a faithful conversion. Backtracking made the solve worse. (The head statistics of the
+two T = 1 ft runs agree to three decimals in the corridor; their head files differ outside it.)
+
+Run with `scripts/convert_sepuget_to_mf6.py --sim ss --thin-passthrough-ft 1 --tag _pt1` (and
+`--backtracking`, `--tag`), produced with AI assistance (Claude Code).
+
 ## What this does and does not establish
 
 Established: the archive's inputs load, the corridor lowland is inside the model, and the
