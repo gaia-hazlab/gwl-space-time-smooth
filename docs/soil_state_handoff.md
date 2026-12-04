@@ -138,14 +138,22 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
      or HRRR.
    - Settle what the mudflow run reads; the stock LandLab `LandslideProbability` does not read
      `water_table__depth`.
-2. **Week of 7 December.**
+2. **MODFLOW, started 2026-12-03 night.** The plan already exists: `docs/reviews/2026-10-18-modflow-groundwater-core/plan.md`,
+   epic #274, issues #275–#295 (only #275, the toolchain, is done). Its pilot (Newaukum Creek, Enumclaw
+   plateau) lies inside our corridor, as do Orting and the Puyallup valley fill. So MODFLOW goes on the
+   lowland part of the corridor first; the Rainier flanks stay bedrock with heads labelled
+   unconstrained. First step running: #295, ingest the USGS SE Puget Sound model (SIR 2024-5026),
+   check its footprint against the corridor, convert it to MF6 and rerun it. A background agent is doing
+   it and commits locally. Next: #276 framework, #278 SFR, #281 pilot builder, #280 exchange, #282
+   transient.
+3. **Week of 7 December.**
    - A MODFLOW 6 corridor model (aquifer units from DNR geology, UZF, SFR rivers, recharge from the
      root zone).
    - A 1-D Richards slope column at sub-hourly steps for the debris-flow source areas.
-3. **Then.** dv/v assimilation, once each band's depth kernel is set (`data/processed/dvv_summary.json`
+4. **Then.** dv/v assimilation, once each band's depth kernel is set (`data/processed/dvv_summary.json`
    has sensitivity peaks from 45 m to 2.5 km). Wells go in as absolute depth, split into confined
    and unconfined.
-4. **After the subsurface plan.** SMAP L4 brightness-temperature assimilation; a root-zone benchmark
+5. **After the subsurface plan.** SMAP L4 brightness-temperature assimilation; a root-zone benchmark
    against SMAP L4 (SPL4SMGP).
 
 ## Needs the user
