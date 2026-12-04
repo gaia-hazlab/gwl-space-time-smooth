@@ -108,6 +108,24 @@ Record of all downloaded datasets with provenance. Update after each download.
 | Compute script | `src/data/fetch_climate.py spi3` |
 | Output | `data/processed/spi3_monthly_pnw.zarr` — (time, y, x) 1 km EPSG:5070 |
 
+## Geology
+
+### WA DNR 1:100,000 surface geology (lithology layer)
+
+| Field | Value |
+|-------|-------|
+| Source | Washington Geological Survey (WA DNR), 1:100,000 surface geology, GeMS-style geodatabase `WGS_100K_SURFACE_GEOLOGY.gdb` |
+| URL | `https://fortress.wa.gov/dnr/geologydata/publications/data_download/ger_portal_surface_geology_100k.zip` |
+| Download date | 2026-12-03 (server Last-Modified 2026-02-19, 68,833,022 bytes) |
+| Checksum | sha256 `ec94811c50d80e8bba70a50564e98f023503065f72eaa18d4c21ed477e10a8a7` (zip) |
+| Raw location | `data/raw/geology/ger_portal_surface_geology_100k.zip`, unpacked in `data/raw/geology/extracted/` |
+| Layers used | `SURFACE_100K_MAP_UNIT` (polygons, EPSG:2927) joined to `SURFACE_100K_DMU` on `MAP_UNIT_100K_QUAD_UNIT` = `DMU_FEATURE_QUAD_UNIT`. `superceded_100k_2025.gdb` is not used. |
+| Prep script | `src/data/prepare_dnr_geology.py` writes `data/raw/geology/wa_dnr_geol.gpkg` (domain bbox + 2 km, EPSG:5070; 9,546 polygons, 448 unit codes; sha256 `a92ab5b2...6d095689`) |
+| Crosswalk | `data/processed/lithology_crosswalk.json`, keyed on `MAP_UNIT_100K`. Rule-based and provisional; needs a geologist's review. |
+| Rasterize | `python -m src.data.rasterize_geology --geology data/raw/geology/wa_dnr_geol.gpkg --crosswalk data/processed/lithology_crosswalk.json --like data/processed/domain_grid_90m.tif --output data/processed/lithology_domain_90m.tif` (pixel-centre rule) |
+| Output | `data/processed/lithology_domain_90m.tif`, uint8, classes 0 unconsolidated / 1 fractured_bedrock / 2 young_volcanic / 3 crbg, nodata 255, grid western-cascades-v0.4 |
+| Notes | This release has no `LITHOLOGY` field, so the starter crosswalk did not apply. The legend text `MAP_UNIT_100K_SYMBOL` is wrong for some units (457 of 478 `Qgo` outwash polygons in the domain read "Mesozoic metavolcanic rocks"); the crosswalk ignores it. Water (`wtr`) and glacier ice (`ice`) stay nodata on purpose: 8.07% of the grid. One Port Townsend polygon (`Qc(o)?`) has no DMU row. The GAIA lithology STAC catalog returned HTTP 404 on 2026-12-03. Downloaded, staged and documented with AI assistance (Claude, acting as the gaia Data Engineer agent). |
+
 ## Covariates (deferred)
 
 | Dataset | Source | Resolution | Status | Notes |

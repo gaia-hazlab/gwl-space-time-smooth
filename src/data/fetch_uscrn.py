@@ -114,6 +114,50 @@ def fetch_uscrn(bbox=PUGET_CASCADES_BBOX, start_year=2015, end_year=2025, cache=
         ["network", "station", "name", "lat", "lon", "elev_m", "year", "month", "date", "theta_obs"]]
 
 
+def fetch_uscrn_daily_per_depth(bbox, start, end, cache=CACHE):
+    """DAILY per-depth USCRN theta in the in-situ long-table schema (fetch_insitu_sm.PER_DEPTH_COLUMNS).
+
+    CRND0103 soil moisture is already volumetric m3/m3; -99 = missing. Soil temperature at the same
+    depths is columns 24-28 (1-based); used for the frozen flag.
+    """
+    from pyproj import Transformer
+
+    from src.config.domain import DOMAIN
+    from src.data.fetch_insitu_sm import qc_flags
+
+    stn = _stations(bbox)
+    logger.info("USCRN stations in %s: %d", bbox, len(stn))
+    if stn.empty:
+        return pd.DataFrame()
+    days = pd.date_range(start, end, freq="D")
+    tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
+    st_cols = {23: 5.0, 24: 10.0, 25: 20.0, 26: 50.0, 27: 100.0}
+    rows = []
+    for _, s in stn.iterrows():
+        key = _file_key(s)
+        recs = [pd.read_csv(f, sep=r"\s+", header=None)
+                for yr in range(days[0].year, days[-1].year + 1)
+                if (f := _fetch_daily(key, yr, cache)) is not None]
+        if not recs:
+            continue
+        d = pd.concat(recs)
+        d.index = pd.to_datetime(d[1].astype(int).astype(str), format="%Y%m%d")
+        d = d.reindex(days)
+        x, y = tf.transform(float(s.LONGITUDE), float(s.LATITUDE))
+        for (cm_col, cm), t_col in zip(_SM_COLS.items(), st_cols):
+            theta = d[cm_col].where(d[cm_col] > -90)
+            temp = d[t_col].where(d[t_col] > -900)
+            rows.append(pd.DataFrame({
+                "network": "USCRN", "station": key, "name": str(s.NAME),
+                "lon": float(s.LONGITUDE), "lat": float(s.LATITUDE), "x_5070": x, "y_5070": y,
+                "elev_m": float(s.ELEVATION) * 0.3048 if pd.notna(s.ELEVATION) else np.nan,  # ft
+                "date": days, "depth_in": -cm / 2.54, "depth_m": cm / 100.0,
+                "theta_m3m3": theta.values, "theta_source": "CRND0103_daily_mean",
+                "theta_inst_m3m3": np.nan, "soil_temp_c": temp.values,
+                "qc_flag": qc_flags(theta, temp).values}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(description="Fetch USCRN monthly soil moisture (SNOTEL-compatible).")

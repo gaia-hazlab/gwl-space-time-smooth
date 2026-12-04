@@ -85,3 +85,9 @@ docs/twin-pdf/_freeze/
 # gaia_run_queue.sh scratch: batch logs and raw stream-json per issue, never committed
 # (only the rendered docs/gaia-runs/**/dashboard.html is)
 .gaia-runs/
+
+# WA DNR geology download, unpacked geodatabase and derived GeoPackage (large; provenance in data/raw/MANIFEST.md)
+data/raw/geology/
+
+# PRISM daily GeoTIFF downloads (GBs; the derived zarr is the product, provenance in data/raw/MANIFEST.md)
+data/raw/prism_daily/

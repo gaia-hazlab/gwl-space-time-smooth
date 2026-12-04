@@ -72,15 +72,14 @@ class Inputs:
         arrs = {}
         for name in ("theta_mean", "theta_sd", "wt_depth_mean", "wt_depth_sd"):
             arrs[name] = root.create_array(name, shape=(nt, ny, nx), chunks=(1, ny, nx),
-                                           dtype="float32", fill_value=np.nan)
-            arrs[name].attrs["_ARRAY_DIMENSIONS"] = ["time", "y", "x"]
+                                           dtype="float32", fill_value=np.nan,
+                                           dimension_names=["time", "y", "x"])
         for name, vals in (("x", self.xs), ("y", self.ys)):
-            a = root.create_array(name, shape=vals.shape, dtype="float64")
+            a = root.create_array(name, shape=vals.shape, dtype="float64", dimension_names=[name])
             a[:] = vals
-            a.attrs["_ARRAY_DIMENSIONS"] = [name]
-        t = root.create_array("time", shape=(nt,), dtype="int64")
+        t = root.create_array("time", shape=(nt,), dtype="int64", dimension_names=["time"])
         t[:] = (self.days - pd.Timestamp("1970-01-01")).days.to_numpy()
-        t.attrs.update(_ARRAY_DIMENSIONS=["time"], units="days since 1970-01-01", calendar="standard")
+        t.attrs.update(units="days since 1970-01-01", calendar="standard")
         root.attrs.update(crs="EPSG:5070", res_m=self.res,
                           note="daily analysis ensemble mean and spread; theta in m3/m3 over the 1 m "
                                "root zone; wt_depth in m below land surface")
@@ -150,8 +149,11 @@ def _wells(path):
     pick = lambda *names: next(cols[n] for n in names if n in cols)
     site, x, y = pick("site", "site_no", "site_id"), pick("x", "x_5070"), pick("y", "y_5070")
     t, v = pick("datetime", "date", "time"), pick("dtw_m", "depth_to_water_m")
+    if "qc_ok" in d.columns:
+        d = d[d["qc_ok"].astype(bool)]
     d = d[[site, x, y, t, v]].dropna()
-    d["date"] = pd.to_datetime(d[t]).dt.tz_localize(None).dt.normalize()
+    tt = pd.to_datetime(d[t])
+    d["date"] = (tt.dt.tz_localize(None) if tt.dt.tz is not None else tt).dt.normalize()
     daily = d.groupby([site, "date"]).agg(value=(v, "mean"), x=(x, "first"), y=(y, "first")).reset_index()
     obs = pd.DataFrame({"site": "well:" + daily[site].astype(str), "kind": "well",
                         "date": daily["date"], "value": daily["value"]})

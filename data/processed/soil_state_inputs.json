@@ -1,0 +1,335 @@
+{
+  "window": [
+    "2025-09-01",
+    "2026-06-30"
+  ],
+  "grid": {
+    "name": "western-cascades-v0.4",
+    "crs": "EPSG:5070",
+    "res_m": 90.0,
+    "shape_rows_cols": [
+      1890,
+      1567
+    ],
+    "bounds_5070": [
+      -2005020.0,
+      2891970.0,
+      -1863990.0,
+      3062070.0
+    ],
+    "bbox_4326": [
+      -122.998,
+      46.496,
+      -120.608,
+      48.321
+    ]
+  },
+  "generated_utc": "2026-12-03T23:35:15+00:00",
+  "generated_by": "src/data/soil_state_manifest.py (staging done with AI assistance: Claude, acting as the gaia Data Engineer agent)",
+  "products": {
+    "domain_grid": {
+      "path": "data/processed/domain_grid_90m.tif",
+      "status": "staged",
+      "size_mb": 11.86,
+      "variables": [
+        "domain (all-NaN template)"
+      ],
+      "source": "src.config.domain.DOMAIN",
+      "rerun": "pixi run domain-grid",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "finite_fraction": 0.0
+    },
+    "terrain_hand": {
+      "path": "data/processed/terrain_hand_domain_90m.tif",
+      "status": "staged",
+      "size_mb": 13.3,
+      "variables": [
+        "hand_m"
+      ],
+      "units": "m",
+      "rerun": "pixi run 3dep-domain && pixi run terrain-domain",
+      "source": "USGS 3DEP 10 m (py3dep.get_dem) -> global D8 routing at 10 m -> 90 m",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "finite_fraction": 0.9346,
+      "problems": [
+        "NaN where the D8 path ends in a pit rather than a stream (by design, not filled).",
+        "HAND/slope are finite over open water (Puget Sound, lakes: DEM ~0 m, HAND 0, slope 0); a finite-HAND mask is NOT a land mask -- use the soil layers (NaN over water) for that."
+      ]
+    },
+    "terrain_slope": {
+      "path": "data/processed/terrain_slope_domain_90m.tif",
+      "status": "staged",
+      "size_mb": 12.95,
+      "variables": [
+        "slope_deg"
+      ],
+      "units": "degree",
+      "rerun": "pixi run terrain-domain",
+      "source": "USGS 3DEP 10 m (py3dep.get_dem) -> global D8 routing at 10 m -> 90 m",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "finite_fraction": 1.0
+    },
+    "terrain_twi": {
+      "path": "data/processed/terrain_twi_domain_90m.tif",
+      "status": "staged",
+      "size_mb": 12.81,
+      "variables": [
+        "twi"
+      ],
+      "units": "ln(m)",
+      "rerun": "pixi run terrain-domain",
+      "source": "USGS 3DEP 10 m (py3dep.get_dem) -> global D8 routing at 10 m -> 90 m",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "finite_fraction": 1.0
+    },
+    "terrain_contrib_area": {
+      "path": "data/processed/terrain_contrib_area_domain_90m.tif",
+      "status": "staged",
+      "size_mb": 8.78,
+      "variables": [
+        "contrib_area"
+      ],
+      "units": "m2",
+      "rerun": "pixi run terrain-domain",
+      "source": "USGS 3DEP 10 m (py3dep.get_dem) -> global D8 routing at 10 m -> 90 m",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "finite_fraction": 1.0
+    },
+    "soil": {
+      "path": "data/processed/soil_domain_90m.zarr",
+      "status": "staged",
+      "size_mb": 71.31,
+      "variables": [
+        "bulk_density_g_cm3",
+        "clay_pct",
+        "ksat",
+        "lithic_depth_cm",
+        "om_pct",
+        "root_depth_m",
+        "sand_pct",
+        "silt_pct",
+        "soc_pct",
+        "soil_thickness_cm",
+        "spatial_ref",
+        "theta_fc",
+        "theta_sat",
+        "theta_wp"
+      ],
+      "units": {
+        "theta_wp": "m3/m3",
+        "theta_fc": "m3/m3",
+        "theta_sat": "m3/m3",
+        "ksat": "mm/h",
+        "root_depth_m": "m",
+        "clay_pct": "%",
+        "sand_pct": "%",
+        "silt_pct": "%",
+        "om_pct": "%",
+        "soc_pct": "%",
+        "bulk_density_g_cm3": "g/cm3",
+        "soil_thickness_cm": "cm",
+        "lithic_depth_cm": "cm"
+      },
+      "shape": [
+        1890,
+        1567
+      ],
+      "finite_fraction": 0.9187,
+      "envelope_order_violations": 0,
+      "source": "USDA-NRCS SOLUS100 COGs (storage.googleapis.com/solus100pub), 0-100 cm trapezoid mean, Saxton & Rawls (2006) with OM = 1.724 x SOC",
+      "rerun": "pixi run solus-domain",
+      "problems": [
+        "Zarr variables carry no units attrs; units listed here are from src/models/soil_moisture.saxton_rawls_envelope.",
+        "NaN on ~8% of cells: mostly open water (62% of the NaN cells with finite HAND lie below 150 m with slope 0) and glacier/rock above 1800 m (12%).",
+        "root_depth_m is clipped to [0.10, 2.0] m; where SOLUS thickness is missing it falls back to 2.0 m (nan -> 200 cm before the min)."
+      ]
+    },
+    "baseline_water_table": {
+      "path": "data/processed/baseline_wt_domain_90m.zarr",
+      "status": "pending",
+      "rerun": "pixi run baseline-wt-domain",
+      "problems": [
+        "NOT built: its input data/processed/nwis_sites_clean.parquet does not exist. That file comes from the CONUS chain `pixi run data && pixi run qc` (or `python -m src.data.download_nwis --states WA` then `python -m src.data.qc_nwis --states WA`), which pulls per-site field measurements statewide from api.waterdata.usgs.gov. Anonymous access was rate-limited (429, Retry-After 1963 s) after ~110 requests on 2026-12-03; set USGS_API_KEY first. The last CONUS log records 77 WA level records over 76,060 WA sites, so that pull should be checked before it is trusted."
+      ]
+    },
+    "forcing_prism_daily": {
+      "path": "data/processed/prism_daily_2025-09_2026-06.zarr",
+      "status": "staged",
+      "size_mb": 12.4,
+      "variables": [
+        "pet_mm",
+        "precip_mm",
+        "tmax_c",
+        "tmean_c",
+        "tmin_c"
+      ],
+      "units": {
+        "tmean_c": "degC",
+        "tmin_c": "degC",
+        "pet_mm": "mm/day",
+        "tmax_c": "degC",
+        "precip_mm": "mm/day"
+      },
+      "time_span": [
+        "2025-09-01",
+        "2026-06-30"
+      ],
+      "n_days": 303,
+      "n_missing_days": 0,
+      "grid": "native PRISM 2.5 arc-min (~4 km), NAD83 lon/lat, 45 x 58",
+      "source": "PRISM web service (services.nacse.org), 4 km daily",
+      "rerun": "pixi run python -m src.data.fetch_prism_daily --start 2025-09-01 --end 2026-06-30 --out data/processed/prism_daily_2025-09_2026-06.zarr",
+      "problems": [
+        "25 PRISM no-data cells per day (fixed mask, same every day).",
+        "PET is Hargreaves-Samani (FAO-56 Eq. 52) from tmax/tmin/tmean, NOT Hamon: no Hamon implementation exists in src/ or old/; the repo replaced Hamon with HS (src/data/fetch_prism_monthly.py docstring) and the twin consumes this pet_mm.",
+        "NOT regridded to 90 m: consumers call reproject_match on the 4 km field (as notebooks/make_twin_gif.py does). A 90 m daily cube is 303 x 1890 x 1567 float32 = 3.6 GB per variable (~18 GB for 5), over the 15 GB per-product limit.",
+        "Recent months may still be PRISM provisional and can be revised (spring 2026 files show release numbers 7-8)."
+      ]
+    },
+    "insitu_soil_moisture_daily": {
+      "path": "data/processed/insitu_sm_daily_per_depth.parquet",
+      "status": "staged",
+      "size_mb": 0.04,
+      "variables": [
+        "network",
+        "station",
+        "name",
+        "lon",
+        "lat",
+        "x_5070",
+        "y_5070",
+        "in_grid",
+        "elev_m",
+        "date",
+        "depth_in",
+        "depth_m",
+        "theta_m3m3",
+        "theta_source",
+        "theta_inst_m3m3",
+        "soil_temp_c",
+        "qc_flag",
+        "qc_ok"
+      ],
+      "units": {
+        "theta_m3m3": "m3/m3",
+        "theta_inst_m3m3": "m3/m3",
+        "depth_m": "m (positive down)",
+        "depth_in": "inch (negative down, AWDB convention)",
+        "soil_temp_c": "degC",
+        "x_5070": "m EPSG:5070",
+        "y_5070": "m EPSG:5070",
+        "elev_m": "m"
+      },
+      "time_span": [
+        "2025-09-01",
+        "2026-06-30"
+      ],
+      "n_rows": 6363,
+      "n_stations": 5,
+      "n_stations_with_qc_ok_data": 3,
+      "n_station_depths": 21,
+      "n_qc_ok_station_depth_days": 3357,
+      "networks": {
+        "SNTL": 5
+      },
+      "qc_flag_counts": {
+        "ok": 3357,
+        "missing": 2727,
+        "frozen": 205,
+        "flatline": 74
+      },
+      "per_station_qc_ok_days": {
+        "1085:WA:SNTL": 1454,
+        "679:WA:SNTL": 1068,
+        "942:WA:SNTL": 835
+      },
+      "source": "USDA NRCS AWDB REST (SMV daily mean; SMS instantaneous fallback; STV soil temp) + NOAA USCRN CRND0103",
+      "rerun": "pixi run python -m src.data.fetch_insitu_sm --per-depth --start 2025-09-01 --end 2026-06-30",
+      "problems": [
+        "No SCAN or SNOWLITE station with soil moisture lies in DOMAIN.bbox_4326; only SNOTEL.",
+        "No USCRN station lies in the bbox (nearest: Darrington 21 NNE at 48.54 N, north of the 48.321 N edge).",
+        "Meadows Pass (897:WA:SNTL) has soil-moisture data only from 2026-07-28, after the window; Sasse Ridge (734:WA:SNTL) returned no SMS/SMV values in 2025-2026.",
+        "QC is flagged, not applied: use qc_ok. frozen = daily mean soil temperature <= 0 C at that depth; flatline = >= 14 identical consecutive daily values.",
+        "AWDB returns soil temperature in degF regardless of unitSystem; converted here. src/data/fetch_snotel.py compares STO to 0.0 as if degC, so its frozen mask fires only below about -18 C (not fixed there; monthly path not used by this staging).",
+        "fetch_snotel.CANDIDATE_DEPTHS_IN misses real sensors (-24 in Sasse Ridge, -32 in Cayuse Pass); the per-depth path reads depths from station metadata instead.",
+        "Point sensors at 1,268-1,603 m elevation; none in the lowland."
+      ]
+    },
+    "wells_dtw": {
+      "path": "data/processed/nwis_dtw_domain_2025-09-01_2026-06-30.parquet",
+      "status": "pending",
+      "rerun": "pixi run python -m src.data.download_nwis_domain --window 2025-09-01 2026-06-30"
+    },
+    "smap_l3e_daily": {
+      "path": "data/processed/smap_l3e_daily_2025-09_2026-06.zarr",
+      "status": "pending",
+      "rerun": "pixi run python -m src.data.fetch_smap --daily --start 2025-09-01 --end 2026-06-30 --output data/processed/smap_l3e_daily_2025-09_2026-06.zarr",
+      "source": "NASA NSIDC SPL3SMP_E v006 via earthaccess",
+      "problems": [
+        "NOT fetched: ~/.netrc exists but has no 'machine urs.earthdata.nasa.gov' entry (checked by src.data.preconditions.require_netrc on 2026-12-03). Code is ready; a credential-free CMR dry run found 303 granules covering 303/303 days (`... fetch_smap --daily --dry-run --start 2025-09-01 --end 2026-06-30`)."
+      ]
+    },
+    "lithology": {
+      "path": "data/processed/lithology_domain_90m.tif",
+      "status": "staged",
+      "source": "WA DNR 1:100,000 surface geology (ger_portal_surface_geology_100k.zip, Last-Modified 2026-02-19, sha256 ec94811c...a8a7), SURFACE_100K_MAP_UNIT joined to SURFACE_100K_DMU",
+      "crosswalk": "data/processed/lithology_crosswalk.json",
+      "grid": "western-cascades-v0.4",
+      "shape": [
+        1890,
+        1567
+      ],
+      "crs": "EPSG:5070",
+      "dtype": "uint8",
+      "classes": {
+        "0": "unconsolidated",
+        "1": "fractured_bedrock",
+        "2": "young_volcanic",
+        "3": "crbg"
+      },
+      "nodata": 255,
+      "class_fraction_of_grid": {
+        "0": 0.4198,
+        "1": 0.4548,
+        "2": 0.0134,
+        "3": 0.0314,
+        "255": 0.0807
+      },
+      "rerun": "pixi run python -m src.data.prepare_dnr_geology --gdb data/raw/geology/extracted/WGS_100K_SURFACE_GEOLOGY.gdb --output data/raw/geology/wa_dnr_geol.gpkg && pixi run python -m src.data.rasterize_geology --geology data/raw/geology/wa_dnr_geol.gpkg --crosswalk data/processed/lithology_crosswalk.json --like data/processed/domain_grid_90m.tif --output data/processed/lithology_domain_90m.tif",
+      "notes": [
+        "Crosswalk is rule-based on the DNR unit code and PROVISIONAL: not reviewed by a geologist. Age-split decisions are listed in the crosswalk under _age_split_decisions.",
+        "Nodata (8.07% of the grid) is water (224,667 cells) and glacier ice (14,241 cells) left unmapped on purpose, plus 1 cell with no polygon. On cells where the SOLUS soil layers are finite, 0.57% are lithology nodata.",
+        "Pixel-centre rasterization at 90 m from 1:100,000 polygons; contacts carry the map's own location error (often hundreds of metres).",
+        "Mount Rainier and Glacier Peak lahars and pyroclastic-flow deposits are class 0, not 2; Ellensburg Fm sediments are class 1, not 3; Pliocene intrusives are class 1.",
+        "Source legend text MAP_UNIT_100K_SYMBOL is wrong for some units (Qgo labelled 'Mesozoic metavolcanic rocks'); the crosswalk keys on MAP_UNIT_100K instead.",
+        "GAIA lithology STAC (fetch_gaia.fetch_lithology) returned HTTP 404 on 2026-12-03; this is the local rasterize_geology product.",
+        "Staged with AI assistance (Claude, acting as the gaia Data Engineer agent)."
+      ]
+    }
+  }
+}

@@ -62,7 +62,7 @@ def site_cells(inp, df):
     return pd.Series(np.where(ok, flat, -1), index=df.index)
 
 
-def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None):
+def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site."""
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
@@ -111,10 +111,35 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None):
                                      "model": bt.mean(1), "spread": bt.std(1)}))
         if writer is not None:
             writer(k, day, f)
+        if checkpoints is not None and day in checkpoints:
+            # full analysis ensemble at the end of this day: the start state of a forecast
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            np.savez(ckpt_dir / f"{day.date()}.npz", S=f.S.astype("float32"),
+                     h=f.h.astype("float32"), swe=f.swe.astype("float32"))
         if k % 10 == 0:
             log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
                      len(inp.days), day.date(), time.time() - t0)
     return pd.concat(rec, ignore_index=True), pd.DataFrame(diags)
+
+
+def write_site_tables(inp, obs, hold, out):
+    """sites.csv (where each observing site is, and its role) and obs_timeline.csv (how many
+    observations of each kind exist on each day), for the sensor map and timeline."""
+    from pyproj import Transformer
+    tr = Transformer.from_crs(5070, 4326, always_xy=True)
+    rows = []
+    n = obs.groupby("site").size()
+    for site, r in inp.sites.iterrows():
+        lon, lat = tr.transform(r.x, r.y)
+        rows.append(dict(site=site, kind=r.kind, x=r.x, y=r.y, lon=lon, lat=lat,
+                         role="held out" if site in hold else "assimilated", n_obs=int(n.get(site, 0))))
+    for site, b in inp.smap_blocks.iterrows():
+        lon, lat = tr.transform(b.x, b.y)
+        rows.append(dict(site=site, kind="smap", x=b.x, y=b.y, lon=lon, lat=lat,
+                         role="assimilated", n_obs=int(n.get(site, 0))))
+    pd.DataFrame(rows).to_csv(out / "sites.csv", index=False)
+    t = obs.groupby([obs["date"].dt.strftime("%Y-%m-%d"), "kind"]).size().rename("n").reset_index()
+    t.to_csv(out / "obs_timeline.csv", index=False)
 
 
 def smap_averaging_matrix(blocks, n_cells):
@@ -179,6 +204,8 @@ def main():
                     help="EPSG:5070 subset of the domain, for a quick run")
     ap.add_argument("--no-smap", action="store_true")
     ap.add_argument("--no-state-zarr", action="store_true")
+    ap.add_argument("--checkpoint-dates", nargs="*", default=[],
+                    help="save the full analysis ensemble at the end of these days (forecast starts)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     out = Path(a.out)
@@ -201,8 +228,9 @@ def main():
     ol, _ = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None)
     rescaled = rescale_all(obs, ol)
     writer = None if a.no_state_zarr else inp.state_writer(out / "state_daily.zarr")
+    ckpts = set(pd.to_datetime(a.checkpoint_dates)) if a.checkpoint_dates else None
     da, diags = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
-                    out_zarr=writer)
+                    out_zarr=writer, checkpoints=ckpts, ckpt_dir=out / "checkpoints")
     sc = score(rescaled, ol, da, hold)
 
     series = (rescaled.merge(ol[["site", "date", "model", "spread"]]
@@ -212,6 +240,7 @@ def main():
                      .rename(columns={"model": "da", "spread": "da_spread"}),
                      on=["site", "date"], how="left"))
     series["heldout"] = series["site"].isin(hold)
+    write_site_tables(inp, obs, hold, out)
     series.to_parquet(out / "site_series.parquet")
     sc.to_csv(out / "scores_heldout.csv", index=False)
     if len(diags):
@@ -237,7 +266,8 @@ def main():
         "smap_pixels": int(len(inp.smap_blocks)),
         "assimilated": ({k: int((used["kind"] == k).sum()) for k in ("insitu", "smap", "well")}
                         if len(used) else {}),
-        "rejected": (diags[~diags["used"]]["reason"].value_counts().to_dict() if len(diags) else {}),
+        "rejected": (diags[~diags["used"]]["reason"].value_counts().to_dict()
+                     if len(diags) and "reason" in diags else {}),
         "heldout_scores": {"insitu_theta": agg("insitu"), "well_dtw": agg("well")},
         "inputs": inp.provenance,
         "notes": "Scores are against observations rescaled to the open-loop climatology at each site, "
