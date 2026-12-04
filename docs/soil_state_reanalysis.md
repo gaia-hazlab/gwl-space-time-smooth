@@ -169,7 +169,7 @@ and on its own day. The ensemble's covariances spread a correction to nearby cel
 between the water table and soil moisture), and the model carries it forward to later days. Each observation of Pacific calendar day D
 is assimilated after PRISM day D: that state (04:00 PST on D) is 8 h from the observation's centre,
 against 16 h for PRISM day D + 1. A one-day shift used in trial 3 was wrong; the lag test in
-`scripts/check_day_alignment.py` showed it on the 2025 run (section 4, "Checks on the 2025 run").
+`scripts/check_day_alignment.py` showed it on the 2025 run (see "Checks on the 2025 run" below).
 The full explanation is in the twin docs: `docs/twin/04-assimilation.qmd`, section "Sensors that never sample the same place at the same
 time".
 
@@ -189,6 +189,33 @@ tracked, not absolute accuracy.
 filter is fed observations of it. Water-table error on unobserved cells fell from 0.45 m to 0.13 m
 in a wet regime. Soil moisture improved only in dry spells (by 16–25%), because in wet weather the
 bucket returns to field capacity before the information is needed.
+
+### Checks on the 2025 run
+
+`scripts/check_day_alignment.py <run>` writes `checks.json` with three tests. The numbers below are
+for the calendar-2025 corridor run (`cal2025_nosmap`: 2025-01-01 to 2026-06-30, 16 members, no SMAP,
+rescaling fitted on January–June 2026, scores on 2025 only).
+
+- **Day alignment.** The test correlates the day-to-day change in each station's observations with
+  the change in the open-loop model, with the model shifted −2 to +2 days. The best match is the
+  shift the filter should use. All three corridor stations peak at 0: 1085 0.32, 679 0.46,
+  942 0.39. With a one-day shift they score 0.27, 0.33 and 0.33.
+- **Spread.** For a well-spread ensemble, the RMSE of the ensemble mean is about equal to the
+  spread, and the observation falls below every member, or above every member, on about 1/17 of
+  days each (16 members). The results by station:
+  - Paradise (679), held out: RMSE/spread is 0.93, and the observation is above every member on 8%
+    of days.
+  - 942, held out: the observation is above every member on 55% of days. That is a level offset,
+    not missing spread. The rescaling fitted on January–June 2026 does not hold for 2025 at this
+    station.
+  - 1085, assimilated: in the open loop the ratio is 1.68.
+- **Innovations.** At 1085, E[d²]/(var_y + R) is 0.31; it would be about 1 if the spread and the
+  observation error together accounted for the misfit. Spread plus error is therefore about three
+  times the misfit, and the spread may now be too large there.
+
+Held-out skill is not measurable in this corridor. Station 942 is beyond the reach of the only
+assimilated station (taper weight 0). Paradise gets weight 0.07, and its ubRMSE moved from 0.0237
+(open loop) to 0.0241 (analysis).
 
 ## 5. From water to mechanical properties
 
