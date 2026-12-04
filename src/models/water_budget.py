@@ -261,7 +261,7 @@ def budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, shape, root_dep
         head0 = np.clip(hand - wt0, 0.0, None)                        # baseline head above the river
         r_ref = float(recharge_ref_mm_day) * dt_d / 1000.0            # m of water per step
         gw_recess = np.where(head0 > 1e-3,
-                             (r_ref / max(specific_yield, 1e-6)) / np.clip(head0, 1e-3, None), 0.0)
+                             (r_ref / np.maximum(specific_yield, 1e-6)) / np.clip(head0, 1e-3, None), 0.0)
         gw_recess = np.clip(gw_recess, 0.0, 1.0)
 
     # lateral fraction of root-zone drainage: f_lat = Ka*tan(beta) / (1 + Ka*tan(beta)).
@@ -339,7 +339,7 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     # the table climbs above the river, the harder it drains, so recharge cannot pile up without
     # bound. Valley floors (HAND ~ 0) cannot rise at all; ridges can. Without it the water table
     # ran away (issue #88). hand_m=None keeps the legacy recession.
-    h = h + rech / 1000.0 / max(specific_yield, 1e-6)
+    h = h + rech / 1000.0 / np.maximum(specific_yield, 1e-6)
     if hand is None:
         drop = h * c.recess                                 # legacy: relax to the baseline
     else:
@@ -351,7 +351,7 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     # so every budget comparison scored the model's baseflow as ZERO against an observed BFI of
     # ~0.5 -- an accounting artefact, not (only) a physics failure. A head drop of `drop` metres
     # releases S_y * drop of water to the stream.
-    baseflow = np.clip(drop, 0.0, None) * max(specific_yield, 1e-6) * 1000.0
+    baseflow = np.clip(drop, 0.0, None) * np.maximum(specific_yield, 1e-6) * 1000.0
     return S, h, dict(theta=theta, recharge=rech, runoff=runoff, interflow=inter,
                       baseflow=baseflow, aet=aet, cap_rise=cap_eff)
 

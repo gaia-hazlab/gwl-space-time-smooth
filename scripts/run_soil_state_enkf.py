@@ -11,7 +11,13 @@ sets. SMAP is assimilated everywhere and scored nowhere (it has no held-out trut
 effect is measured on the held-out in-situ sites and wells.
 
 Scores per held-out site, open loop vs analysis, on the site's rescaled observations:
-RMSE, unbiased RMSE and anomaly correlation. A site counts only with >= MIN_OBS values.
+RMSE, unbiased RMSE and anomaly correlation. A site counts only with >= MIN_OBS values. The
+correlation is unchanged by the rescaling (it is affine per site), so it is also the correlation
+with the raw observations. When the rescaling is fitted on the scored days (the default), RMSE
+equals ubRMSE for the open loop by construction; ``--rescale-start/--rescale-end`` fit it on a
+separate period, and the scores then use only days outside it. Each held-out site also carries
+``max_taper``: the largest localization weight any assimilated site of its kind puts on it. Zero
+means the analysis cannot differ from the open loop there, and the score tests nothing.
 
     pixi run python scripts/run_soil_state_enkf.py --out data/processed/soil_state_enkf
     pixi run python scripts/run_soil_state_enkf.py --bbox -1960000 2940000 -1900000 3000000 --members 16
@@ -41,7 +47,10 @@ from scripts.soil_state_inputs import load_inputs  # noqa: E402
 
 log = logging.getLogger("soil_state_enkf")
 MIN_OBS = 10
-SIGMA = {"insitu": 0.03, "smap": 0.04, "well": 0.25}   # after rescaling; nominal, stated in summary
+# Observation-error standard deviations IN OBSERVATION UNITS (m3/m3, m), nominal. The rescaling
+# multiplies anomalies by k = model std / obs std, and the error by the same k, so the error the
+# filter uses is SIGMA * k; it is written per site to summary.json ("obs_sigma_effective").
+SIGMA = {"insitu": 0.03, "smap": 0.04, "well": 0.25}
 
 
 def split_sites(sites, frac_holdout, seed):
@@ -63,12 +72,14 @@ def site_cells(inp, df):
 
 
 def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None):
-    """One pass over the window. Returns a long DataFrame of the ensemble mean at every site."""
+    """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
+    assimilation diagnostics, and a long DataFrame of every member's value at every point site
+    (for rank histograms and spread-skill)."""
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
                          slope_tan=inp.slope_tan)
     f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec)
-    rec, diags = [], []
+    rec, diags, mem = [], [], []
     sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
     smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y
     writer = out_zarr if out_zarr else None
@@ -105,6 +116,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
         mean = np.where(is_th, th[:, cells].mean(0), wt[:, cells].mean(0))
         sd = np.where(is_th, th[:, cells].std(0), wt[:, cells].std(0))
         rec.append(pd.DataFrame({"site": sites.index, "date": day, "model": mean, "spread": sd}))
+        vals = np.where(is_th[None], th[:, cells], wt[:, cells]).astype("float32")   # (n, sites)
+        mem.append(pd.DataFrame({"site": np.tile(sites.index.to_numpy(), cfg.n_members),
+                                 "date": day,
+                                 "member": np.repeat(np.arange(cfg.n_members, dtype="int16"),
+                                                     len(cells)),
+                                 "value": vals.ravel()}))
         if B is not None:
             bt = np.asarray(B @ np.nan_to_num(th.T))                  # (n_pixels, n_members)
             rec.append(pd.DataFrame({"site": smap_blocks.index, "date": day,
@@ -119,7 +136,7 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
         if k % 10 == 0:
             log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
                      len(inp.days), day.date(), time.time() - t0)
-    return pd.concat(rec, ignore_index=True), pd.DataFrame(diags)
+    return pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True)
 
 
 def write_site_tables(inp, obs, hold, out):
@@ -153,13 +170,17 @@ def smap_averaging_matrix(blocks, n_cells):
     return sparse.csr_matrix((vals, (rows, cols)), shape=(len(blocks), n_cells))
 
 
-def rescale_all(obs, ol):
+def rescale_all(obs, ol, fit_window=None):
     """Rescale every observation series to the open-loop mean at its site (point sites) or its
-    block (SMAP). Returns obs with ``value`` replaced and the anomaly ``scale`` kept."""
+    block (SMAP). Returns obs with ``value`` replaced and the anomaly ``scale`` kept.
+    ``fit_window`` (start, end) restricts the days the mean and std are estimated from."""
     out = []
     m = obs.merge(ol[["site", "date", "model"]], on=["site", "date"], how="left")
     for site, g in m.groupby("site"):
-        v, k = rescale_to_model(g["value"].to_numpy(), g["model"].to_numpy())
+        fit = None
+        if fit_window is not None:
+            fit = ((g["date"] >= fit_window[0]) & (g["date"] <= fit_window[1])).to_numpy()
+        v, k = rescale_to_model(g["value"].to_numpy(), g["model"].to_numpy(), fit=fit)
         if not np.isfinite(k):
             continue
         gg = g[["site", "kind", "date"]].copy()
@@ -170,9 +191,31 @@ def rescale_all(obs, ol):
     return pd.concat(out, ignore_index=True) if out else obs.iloc[:0]
 
 
-def score(rescaled, ol, da, hold):
-    """Per held-out site: RMSE, ubRMSE and anomaly correlation for open loop and analysis."""
-    m = (rescaled[rescaled["site"].isin(hold)]
+def max_taper(sites, train, hold, loc_c):
+    """For each held-out point site, the largest Gaspari-Cohn weight from an assimilated site of
+    the same kind, and the distance to the nearest one (km)."""
+    from src.models.soil_state_enkf import gaspari_cohn
+    out = {}
+    for s in hold:
+        if s not in sites.index:
+            continue
+        r = sites.loc[s]
+        tr = sites[(sites["kind"] == r["kind"]) & sites.index.isin(train)]
+        if tr.empty:
+            out[s] = (0.0, np.nan)
+            continue
+        d = np.hypot(tr["x"].to_numpy() - r.x, tr["y"].to_numpy() - r.y)
+        out[s] = (float(gaspari_cohn(d / loc_c[r["kind"]]).max()), float(d.min() / 1000.0))
+    return out
+
+
+def score(rescaled, ol, da, hold, exclude=None, taper=None):
+    """Per held-out site: RMSE, ubRMSE and anomaly correlation for open loop and analysis.
+    ``exclude`` (start, end) drops the days the rescaling was fitted on."""
+    r = rescaled
+    if exclude is not None:
+        r = r[(r["date"] < exclude[0]) | (r["date"] > exclude[1])]
+    m = (r[r["site"].isin(hold)]
          .merge(ol[["site", "date", "model"]].rename(columns={"model": "ol"}), on=["site", "date"])
          .merge(da[["site", "date", "model"]].rename(columns={"model": "da"}), on=["site", "date"]))
     rows = []
@@ -181,6 +224,8 @@ def score(rescaled, ol, da, hold):
             continue
         o = g["value"].to_numpy()
         row = {"site": site, "kind": g["kind"].iloc[0], "n": len(g)}
+        if taper is not None and site in taper:
+            row["max_taper"], row["nearest_train_km"] = taper[site]
         for name in ("ol", "da"):
             x = g[name].to_numpy()
             e = x - o
@@ -205,8 +250,11 @@ def main():
     ap.add_argument("--no-smap", action="store_true")
     ap.add_argument("--no-state-zarr", action="store_true")
     ap.add_argument("--smap-sigma", type=float, default=None,
-                    help="SMAP observation error after rescaling (default %.2f); raise it when "
-                         "assimilating retrievals flagged not-recommended" % SIGMA["smap"])
+                    help="SMAP observation error in m3/m3, before rescaling (default %.2f); raise it "
+                         "when assimilating retrievals flagged not-recommended" % SIGMA["smap"])
+    ap.add_argument("--rescale-start", default=None,
+                    help="fit the observation rescaling on days from here (default: whole window)")
+    ap.add_argument("--rescale-end", default=None)
     ap.add_argument("--checkpoint-dates", nargs="*", default=[],
                     help="save the full analysis ensemble at the end of these days (forecast starts)")
     a = ap.parse_args()
@@ -230,13 +278,19 @@ def main():
 
     cfg = FilterConfig(n_members=a.members)
     spec = PerturbationSpec(seed=a.seed)
-    ol, _ = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None)
-    rescaled = rescale_all(obs, ol)
+    ol, _, ol_mem = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None)
+    fit_window = None
+    if a.rescale_start or a.rescale_end:
+        fit_window = (pd.Timestamp(a.rescale_start or a.start), pd.Timestamp(a.rescale_end or a.end))
+    rescaled = rescale_all(obs, ol, fit_window)
     writer = None if a.no_state_zarr else inp.state_writer(out / "state_daily.zarr")
     ckpts = set(pd.to_datetime(a.checkpoint_dates)) if a.checkpoint_dates else None
-    da, diags = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
-                    out_zarr=writer, checkpoints=ckpts, ckpt_dir=out / "checkpoints")
-    sc = score(rescaled, ol, da, hold)
+    da, diags, da_mem = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
+                            out_zarr=writer, checkpoints=ckpts, ckpt_dir=out / "checkpoints")
+    taper = max_taper(inp.sites, train, hold, cfg.loc_c_m)
+    sc = score(rescaled, ol, da, hold, exclude=fit_window, taper=taper)
+    pd.concat([ol_mem.assign(run="ol"), da_mem.assign(run="da")],
+              ignore_index=True).to_parquet(out / "site_members.parquet")
 
     series = (rescaled.merge(ol[["site", "date", "model", "spread"]]
                              .rename(columns={"model": "ol", "spread": "ol_spread"}),
@@ -264,7 +318,11 @@ def main():
     summary = {
         "window": [a.start, a.end], "bbox_5070": a.bbox, "grid_shape": list(inp.valid.shape),
         "members": a.members, "seed": a.seed, "holdout_fraction": a.holdout,
-        "filter": asdict(cfg), "perturbations": asdict(spec), "obs_sigma_after_rescaling": SIGMA,
+        "filter": asdict(cfg), "perturbations": asdict(spec), "obs_sigma_obs_units": SIGMA,
+        "obs_sigma_effective": {s: float(SIGMA[g["kind"].iloc[0]] * g["scale"].iloc[0])
+                                for s, g in rescaled.groupby("site")},
+        "rescale_fit_window": ([str(fit_window[0].date()), str(fit_window[1].date())]
+                               if fit_window else "whole window (scores are in-sample)"),
         "sites": {k: {"train": int(len(set(inp.sites.index[inp.sites["kind"] == k]) & train)),
                       "heldout": int(len(set(inp.sites.index[inp.sites["kind"] == k]) & hold))}
                   for k in ("insitu", "well")},
@@ -276,7 +334,10 @@ def main():
         "heldout_scores": {"insitu_theta": agg("insitu"), "well_dtw": agg("well")},
         "inputs": inp.provenance,
         "notes": "Scores are against observations rescaled to the open-loop climatology at each site, "
-                 "so they measure anomaly skill, not bias. Observation sigmas are nominal.",
+                 "so they measure anomaly skill, not bias. Observation sigmas are nominal, in "
+                 "observation units, and multiplied by each site's rescaling factor. A held-out "
+                 "site with max_taper 0 is out of reach of every assimilated site: its score "
+                 "cannot change.",
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
     log.info("done: %s", json.dumps(summary["heldout_scores"], indent=1))

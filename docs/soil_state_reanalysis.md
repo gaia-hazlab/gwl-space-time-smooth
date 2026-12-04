@@ -92,16 +92,39 @@ weather, made by perturbing PRISM every day:
 
 The perturbation fields are correlated over 25 km and remember the previous day with a 3-day time
 constant. They are drawn on a coarse 25 km grid and interpolated, which is why the spread maps show
-blocky structure. The starting water-table depth also gets a 1 m spread. These values are nominal,
-not tuned.
+blocky structure. The starting water-table depth also gets a 1 m spread.
+
+Each member also gets its own model parameters, drawn once and fixed in time, correlated over about
+10 km:
+
+- field capacity shifted by a normal error with standard deviation 0.03 m³/m³;
+- drainage time multiplied by a lognormal factor with log-standard deviation 0.5;
+- specific yield multiplied by a lognormal factor with log-standard deviation 0.3, kept between 0.02
+  and 0.45. The groundwater recession is rescaled with it, so that the starting water table stays an
+  equilibrium in every member.
+
+Without the parameter spread, every member drains to the same field capacity within a few days of
+rain. The spread then falls to almost nothing: in trial 3 it was 0.0002 m³/m³ at station 1085 against
+an error of 0.011. The filter then gives the observations almost no weight. With it, the spread at
+the stations in a 46-day test (October to mid-November 2025, 8 members) was 0.02 to 0.035 m³/m³,
+larger than the error against the rescaled observations. That may now be too much. The 2025 run
+writes every member's value at every site (`site_members.parquet`), so rank histograms can settle
+it. All of these values are nominal, not tuned. The parameters are perturbed, not estimated: no
+observation updates them.
 
 **Observations and what the model predicts for them.**
 
-| Kind | Model equivalent | Error σ (after rescaling) | Localization radius |
+| Kind | Model equivalent | Error σ (observation units) | Localization radius |
 |---|---|---|---|
 | In-situ soil moisture | theta in the station's cell | 0.03 m³/m³ | 15 km |
 | SMAP | mean theta over the valid 90 m cells inside the 9 km pixel | 0.04 m³/m³ | 10 km |
 | Well depth to water | wt_depth in the well's cell | 0.25 m | 5 km |
+
+The error σ is stated in the observation's own units. The rescaling below multiplies each series'
+anomalies by a factor k (model standard deviation over observation standard deviation) and the error
+by the same k. The error the filter uses is therefore σ·k, different at each site, and the driver
+writes it per site to `summary.json` (`obs_sigma_effective`). Before 3 December 2026 the code already
+did this, but the documentation described σ as the error after rescaling.
 
 **Rescaling.** Before the filter sees an observation series, the series is rescaled to the
 open-loop model at the same place, so that its mean and standard deviation match the model's.
@@ -111,9 +134,28 @@ layer and the model's 1 m bucket all differ. It also means the filter corrects a
 drier than usual), never bias. For wells it removes datum and screen-depth problems (#9, #284), at
 the cost of not using the absolute depth.
 
+The mean and standard deviation can be fitted on a separate period (`--rescale-start`,
+`--rescale-end`). The scores then use only the days outside it. Fitted on the whole window, which is
+the default, the rescaling uses future observations, and the open-loop RMSE equals its ubRMSE by
+construction. `summary.json` records which was done.
+
 **Update.** Observations are processed one at a time with the serial ensemble square-root filter
-(Whitaker & Hamill 2002). Point observations go first, then SMAP. Each observation changes both S
-and h in nearby cells. The influence tapers to zero at twice the localization radius, using the
+(Whitaker & Hamill 2002). Point observations go first, then SMAP. Soil-moisture observations (stations
+and SMAP) change only the root-zone storage S in nearby cells. A well changes both S and the water
+table h. Soil moisture used to move the water table too, through the ensemble correlation between
+theta and h. With 16 members and a starting water-table spread that is one number per member, that
+correlation is mostly sampling noise, and the rescaled observations carry no information on the
+water-table level. The panel review of 3 December 2026 asked for the change.
+
+This has a known cost, seen in the synthetic test: with per-member field capacities, pulling S above
+a member's own field capacity drains into that member's water table. In the twin experiment
+(`tests/test_soil_state_enkf.py`) theta error on unobserved cells fell from 0.039 to 0.027 m³/m³,
+but water-table error rose from 0.43 to 0.53 m. The water table from this filter is not a result
+until it has its own model and wells (section 8).
+
+A test checks the update against the exact Kalman filter: with one observation, localization
+effectively off and no spread relaxation, the posterior mean and covariance of every state variable
+match the Kalman values to 1e-9, for a station operator and for a block-mean (SMAP-type) operator. The influence tapers to zero at twice the localization radius, using the
 Gaspari–Cohn function (Gaspari & Cohn 1999). An observation more than 5 standard deviations from
 the ensemble is rejected as a gross error.
 
@@ -123,13 +165,16 @@ few days and later observations would be ignored. States are clipped to physical
 
 **Sensors that never coincide.** The stations, wells and SMAP never sample the same place at the same
 time, and the filter never pairs them. Each observation is compared with the model at its own place
-and on its own day. The ensemble's covariances spread a correction to nearby cells and between soil
-moisture and the water table, and the model carries it forward to later days. Each observation of Pacific calendar day D
+and on its own day. The ensemble's covariances spread a correction to nearby cells (and, for wells,
+between the water table and soil moisture), and the model carries it forward to later days. Each observation of Pacific calendar day D
 is assimilated after PRISM day D + 1, whose 24 h window is the closest match (centres about 4 h apart).
 The full explanation is in the twin docs: `docs/twin/04-assimilation.qmd`, section "Sensors that never sample the same place at the same
 time".
 
-**Scoring.** About 30% of stations and wells are held out and never assimilated. On those sites we
+**Scoring.** About 30% of stations and wells are held out and never assimilated. Each held-out
+site's score row carries `max_taper`, the largest localization weight any assimilated site of the
+same kind puts on it. At zero the analysis cannot differ from the open loop, and the score tests
+nothing. In trial 3 that was station 942 (36.6 km from 1085); Paradise had 0.07. On those sites we
 compare the open loop and the analysis with the rescaled observations, using:
 
 - ubRMSE, the root-mean-square error after removing each site's mean offset;

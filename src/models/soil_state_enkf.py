@@ -3,7 +3,11 @@
 The forecast model is the single owner chosen in #309 (option a): ``forecast.snow_step`` for snow
 and ``water_budget.water_budget_step`` for the root zone and water table, stepped one day at a time.
 The ensemble comes from perturbed forcing (precipitation, temperature, PET), spatially correlated
-on a coarse grid and AR(1) in time, plus a spread in the initial water-table depth.
+on a coarse grid and AR(1) in time; from perturbed model parameters (field capacity, drainage time,
+specific yield), fixed in time and correlated over a shorter scale; and from a spread in the initial
+water-table depth. Forcing noise alone gives no spread on dry days: every member drains to the same
+field capacity within days, and the filter then ignores the data (panel review, 2026-12-03). The
+parameter fields keep members apart between storms.
 
 Each day the filter assimilates whatever observations exist that day, one at a time, with the
 serial square-root filter of Whitaker & Hamill (2002) and Gaspari-Cohn localization. Observation
@@ -13,8 +17,11 @@ operators are linear in the state:
     pixel uses every cell in its footprint.
   - ``wt_depth``: water-table depth below land surface (wt0 - h) at one cell.
 
-Both variables sit in one state vector, so a well can move theta and a soil-moisture sensor can
-move the water table, through the ensemble cross-covariance. ``update_vars`` restricts that.
+Both variables sit in one state vector, so a well can move theta and a soil-moisture sensor could
+move the water table, through the ensemble cross-covariance. ``update_vars`` restricts that. By
+default soil-moisture observations (in situ, SMAP) update the root zone only: with 16-32 members the
+theta-h correlation is mostly sampling noise, and the observations are rescaled anomalies that carry
+no information on the water-table level. Wells update both.
 
 What this filter does NOT solve, stated so it is not mistaken for solved:
   - Observation bias. Point sensors, SMAP (0-5 cm) and wells each see a different quantity from the
@@ -25,7 +32,9 @@ What this filter does NOT solve, stated so it is not mistaken for solved:
   - SMAP sees the top 5 cm; the state is a 1 m bucket. The mismatch is absorbed in R, not modelled.
   - The well datum and screen depth (#9, #284) are bypassed by assimilating depth-to-water
     anomalies, not heads.
-  - No parameter estimation. Specific yield, drainage time and the rest stay at their D7 values.
+  - No parameter estimation. Field capacity, drainage time and specific yield are perturbed per
+    member to carry their uncertainty, but they are not in the state vector and observations do not
+    update them.
 """
 from __future__ import annotations
 
@@ -49,6 +58,13 @@ class PerturbationSpec:
     tau_days: float = 3.0              # AR(1) memory of every perturbation field
     coarse_m: float = 25_000.0         # spatial correlation scale of the perturbation fields
     wt0_sigma_m: float = 1.0           # initial spread of the water-table depth
+    # Parameter perturbations: drawn once per member, fixed in time, correlated over param_coarse_m.
+    # Nominal, not calibrated. Zero turns one off. They use their own random stream, so the forcing
+    # noise is the same with or without them.
+    theta_fc_sigma: float = 0.03       # additive, field capacity in m3/m3
+    drain_tau_log_sigma: float = 0.5   # multiplicative, lognormal, drainage e-folding time
+    sy_log_sigma: float = 0.3          # multiplicative, lognormal, specific yield
+    param_coarse_m: float = 10_000.0
     seed: int = 0
 
 
@@ -62,6 +78,10 @@ class CorrelatedNoise:
         self.rng = rng
         self.state = rng.standard_normal((n_members, *self.cshape))
         self.Ay, self.Ax = (_hat_matrix(n, c) for n, c in zip(self.shape, self.cshape))
+
+    def field(self):
+        """The current nodes interpolated to the grid, without advancing in time."""
+        return self.Ay @ (self.state @ self.Ax.T)
 
     def step(self):
         self.state = self.phi * self.state + np.sqrt(1 - self.phi ** 2) * \
@@ -130,16 +150,20 @@ def gaspari_cohn(r_over_c):
     return w
 
 
-def rescale_to_model(obs, model):
+def rescale_to_model(obs, model, fit=None):
     """Match an observation series' mean and std to the model's at the same site and times.
 
     ``obs`` and ``model`` are aligned 1-D arrays (NaN where missing). Returns the rescaled
     observations and the scale factor applied to anomalies (model std / obs std), which also
-    scales the observation-error sigma. Fewer than 5 overlapping values: returns NaNs.
+    scales the observation-error sigma. ``fit`` (boolean, same length) restricts the values the
+    mean and std are estimated from; the result is applied to every value. Fewer than 5
+    overlapping values: returns NaNs.
     """
     obs = np.asarray(obs, float)
     model = np.asarray(model, float)
     ok = np.isfinite(obs) & np.isfinite(model)
+    if fit is not None:
+        ok &= np.asarray(fit, bool)
     if ok.sum() < 5:
         return np.full_like(obs, np.nan), np.nan
     so, sm = obs[ok].std(), model[ok].std()
@@ -156,7 +180,7 @@ class FilterConfig:
     n_members: int = 32
     loc_c_m: dict = field(default_factory=lambda: {"insitu": 15_000.0, "smap": 10_000.0,
                                                    "well": 5_000.0})
-    update_vars: dict = field(default_factory=lambda: {"insitu": ("S", "h"), "smap": ("S", "h"),
+    update_vars: dict = field(default_factory=lambda: {"insitu": ("S",), "smap": ("S",),
                                                        "well": ("S", "h")})
     rtps_alpha: float = 0.5           # relaxation to prior spread (Whitaker & Hamill 2012)
     gross_error_k: float = 5.0
@@ -178,8 +202,9 @@ class SoilStateEnKF:
         self.x0, self.y0 = float(x0), float(y0)       # centre of cell (0, 0); y decreases with row
         self.rng = np.random.default_rng(spec.seed)
         n = cfg.n_members
-        Sfc = np.broadcast_to(consts.Sfc, self.shape)
-        self.S = np.repeat(Sfc[None].astype("float64"), n, axis=0)
+        self.params = self._member_params(consts, spec, n)
+        # each member starts at its own field capacity, so S has an initial spread
+        self.S = self.params["Sfc"].copy()
         self.h = spec.wt0_sigma_m * self.rng.standard_normal((n, 1, 1)) * np.ones(self.shape)
         self.swe = np.zeros((n, *self.shape))
         self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
@@ -188,6 +213,44 @@ class SoilStateEnKF:
         import os
         self.n_threads = int(os.environ.get("SOIL_STATE_THREADS", min(16, os.cpu_count() or 1)))
         self._fill_invalid()
+
+    def _member_params(self, c, spec, n):
+        """Per-member (n, ny, nx) field capacity, drainage fraction, specific yield and groundwater
+        recession. With every sigma at zero these equal the shared constants."""
+        rng = np.random.default_rng([spec.seed, 1])
+        shp = (n, *self.shape)
+
+        def z():
+            return CorrelatedNoise(n, self.shape, self.res, spec.param_coarse_m, 1.0, rng).field()
+
+        Swp = np.broadcast_to(c.Swp, self.shape)[None]
+        Ssat = np.broadcast_to(c.Ssat, self.shape)[None]
+        Sfc = np.broadcast_to(c.Sfc, shp).astype("float64")
+        if spec.theta_fc_sigma > 0:
+            margin = 0.01 * c.z
+            Sfc = np.clip(Sfc + spec.theta_fc_sigma * c.z * z(), Swp + margin, Ssat - margin)
+        drain = np.broadcast_to(np.asarray(c.drain_step, float), shp).astype("float64")
+        if spec.drain_tau_log_sigma > 0:
+            m = np.exp(spec.drain_tau_log_sigma * z())          # tau -> tau * m
+            drain = 1.0 - (1.0 - drain) ** (1.0 / m)           # 1 - exp(-dt / (tau m))
+        sy0 = float(c.specific_yield)
+        sy = np.full(shp, sy0)
+        if spec.sy_log_sigma > 0:
+            sy = np.clip(sy0 * np.exp(spec.sy_log_sigma * z() - 0.5 * spec.sy_log_sigma ** 2),
+                         0.02, 0.45)
+        # the recession is anchored so the baseline table is a steady state at R_ref; it scales as
+        # 1/S_y, so rescale it with each member's S_y to keep that anchor
+        gw = np.clip(np.broadcast_to(np.asarray(c.gw_recess, float), shp) * (sy0 / sy), 0.0, 1.0)
+        return {"Sfc": Sfc, "drain_step": drain, "specific_yield": sy, "gw_recess": gw}
+
+    def _consts(self, ix):
+        """The budget constants for the members ``ix`` (cached: the thread chunks do not change)."""
+        from dataclasses import replace
+        key = tuple(int(i) for i in ix)
+        cache = self.__dict__.setdefault("_consts_cache", {})
+        if key not in cache:
+            cache[key] = replace(self.c, **{k: v[ix] for k, v in self.params.items()})
+        return cache[key]
 
     # ---- forecast ---------------------------------------------------------------------------------
     def forecast(self, precip, tmean, pet, dt_days=1.0):
@@ -200,7 +263,7 @@ class SoilStateEnKF:
 
         def one(ix):
             liq, swe = snow_step(self.swe[ix], p[ix], t[ix], dt_days, **self.snow_params)
-            S, h, _ = water_budget_step(self.S[ix], self.h[ix], liq, e[ix], self.c)
+            S, h, _ = water_budget_step(self.S[ix], self.h[ix], liq, e[ix], self._consts(ix))
             self.swe[ix], self.S[ix], self.h[ix] = swe, S, h
 
         if k == 1:

@@ -631,7 +631,9 @@ the ensemble covariance standing in for $B$ at each step.
 No two of our sensors coincide. The three SNOTEL soil-moisture stations in the Rainier–Tacoma corridor
 report hourly at single points high on the mountain. The wells report at points in the lowlands,
 some continuously and some only at field visits. SMAP sees a 9 km pixel once or twice a day, on a
-2–3 day revisit, and over forest every retrieval carries the "not recommended" flag. The cycling
+2–3 day revisit. Inside the corridor every SMAP retrieval from September 2025 to January 2026
+carries the "not recommended" quality flag (dense conifer forest); across the whole domain fewer
+than 1% of pixel-days carry the recommended-quality flag. The cycling
 ensemble Kalman filter (`src/models/soil_state_enkf.py`, driver `scripts/run_soil_state_enkf.py`;
 methods in `docs/soil_state_reanalysis.md`) never pairs these observations with each other. Each one is
 compared only with the model, at its own place and its own time, and the model is what connects them.
@@ -641,7 +643,7 @@ compared only with the model, at its own place and its own time, and the model i
 The state is root-zone storage $S$ and water-table head $h$ on every 90 m cell. Each observation $y$
 is compared with a model equivalent $\mathcal{H}(x)$ computed from each ensemble member:
 
-| Sensor | Model equivalent $\mathcal{H}(x)$ | Error σ after rescaling | Localization radius $c$ |
+| Sensor | Model equivalent $\mathcal{H}(x)$ | Error σ (observation units; the filter uses σ times the site's rescaling factor) | Localization radius $c$ |
 |---|---|---|---|
 | Soil-moisture station | θ in the 90 m cell holding the station | 0.03 m³/m³ | 15 km |
 | Well | water-table depth in the well's cell | 0.25 m | 5 km |
@@ -651,15 +653,18 @@ Nothing is regridded. A SMAP pixel informs only the average over its footprint, 
 table above, and a point sensor informs only its own cell directly.
 
 The correction reaches unobserved cells through the ensemble. Members differ because each gets its own
-perturbed rainfall, temperature and PET, correlated over 25 km. So cells that share weather also share
+perturbed rainfall, temperature and PET, correlated over 25 km, and its own field capacity, drainage
+time and specific yield, correlated over about 10 km. So cells that share weather and soil also share
 errors, and the ensemble covariance between the observed cell and any other cell says how much a
 correction at one should move the other. That covariance is computed from 16–32 members, so far away
 it is mostly sampling noise. The Gaspari–Cohn taper multiplies it to zero at $2c$, with a different
 $c$ for each sensor type.
 
-The same covariance links variables. A soil-moisture observation also moves the water table, and a
-well also moves soil moisture, by as much as the ensemble says the two co-vary at that place. Nothing
-is imposed by hand.
+The same covariance can link variables, but here it is used one way only. A well moves both the water
+table and soil moisture, by as much as the ensemble says the two co-vary at that place. A soil-moisture
+observation moves soil moisture only. With 16 members and a starting water-table spread that is one
+number per member, the theta–water-table correlation is mostly sampling noise, and the rescaled
+soil-moisture anomalies say nothing about the water-table level (panel review, 3 December 2026).
 
 Observations of one day are processed one at a time (serial square-root filter, Whitaker & Hamill
 2002): point sensors first, then SMAP pixels. Each update becomes the prior of the next. With

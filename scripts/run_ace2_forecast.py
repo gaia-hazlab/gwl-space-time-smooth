@@ -62,7 +62,10 @@ def ace2_daily(source):
     if source == "down":
         d = xr.open_zarr(KOPAH + "ace2_downscaled_4km.zarr", zarr_format=3).load()
         w = d["fraction_overlap"]
-        p = (d["precip"] * w).sum(("y", "x")) / w.sum()
+        # skipna=False: a day with a missing cell inside the box stays NaN and is dropped below,
+        # instead of the default NaN-skipping sum turning an all-missing day into 0 mm against the
+        # full weight. Cells with zero overlap are set to 0 first, so they cannot void a day.
+        p = (d["precip"].where(w > 0, 0.0) * w).sum(("y", "x"), skipna=False) / w.sum()
         for i, init in enumerate(d["init_time"].values):
             v = pd.Series(p.isel(init_time=i).values,
                           index=pd.to_datetime(d["valid_time"].isel(init_time=i).values).normalize())
