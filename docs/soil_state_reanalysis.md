@@ -217,6 +217,51 @@ Held-out skill is not measurable in this corridor. Station 942 is beyond the rea
 assimilated station (taper weight 0). Paradise gets weight 0.07, and its ubRMSE moved from 0.0237
 (open loop) to 0.0241 (analysis).
 
+### The starting water table against corridor wells
+
+The runs start the water table from a terrain rule: TOPMODEL spread of the topographic wetness
+index around a 5 m mean, because no baseline map had been built. `scripts/well_baseline_corridor.py`
+compares it with depth to water at corridor wells. The wells are USGS field visits from 1980 to
+August 2025 (`nwis_dtw_corridor_1980-01-01_2026-06-30_bbox_fv.parquet`, QC passed): 15,957
+readings at 4,389 wells inside the grid. 76% of the wells have a single reading, mostly a static
+level taken at drilling, with a median first reading in 1989. Readings are more frequent in June to
+August than in winter, so they lean toward the seasonal low.
+
+We use the median per well. A static level in a deep or confined well is a potentiometric head,
+not the water table, and the files carry no screen depths. We therefore treat wells 30 m deep or
+less as water-table wells. This is an assumption, not a classification. 1,917 wells pass it, and
+1,877 of them sit on unconsolidated deposits.
+
+At those wells:
+
+| | Median depth | Median error (model − well) | Median absolute error | RMSE | Spearman ρ |
+|---|---|---|---|---|---|
+| Wells, observed | 7.0 m | | | | |
+| Terrain-rule start | 4.3 m | −2.9 m | 3.3 m | 6.65 m | 0.17 |
+| 2025 mean of `cal2025_nosmap` | | −2.6 m | 3.3 m | | 0.28 |
+| One constant (the well median) | | | | 5.59 m | |
+
+The model table is too shallow, by about 3 m in the median, and a year of filtering does not move
+it: the filter assimilates no well in the corridor in 2025. The ranking is weak too. Observed depth
+increases with height above the nearest drainage (HAND; ρ = 0.34), from a median of 5.8 m where
+HAND < 5 m to 10.8 m where HAND > 100 m. The terrain rule follows HAND more closely (ρ = 0.64) but
+spans only 4.0 to 5.2 m over the same classes.
+
+**A baseline map from these wells.** `src.models.baseline_wt_domain` (a random forest on terrain
+and soil covariates, block cross-validated on 10 km blocks, blended into a TOPMODEL prior where the
+covariates lie far from any well) now takes `--wells`. Trained on the 1,916 shallow wells with
+valid covariates, it scores a block-CV RMSE of 5.11 m. A constant scores 5.59 m and the terrain rule
+6.65 m. Most of the gain over the terrain rule is the bias; terrain and soil explain little of the
+scatter from well to well. HAND is the most important covariate (0.22), then soil thickness (0.15).
+The map's median depth is 9.9 m. Its confidence is below 0.25 on 56% of the corridor cells, which
+are mostly the Rainier flanks, where there are no wells.
+
+The map is written to `data/processed/baseline_wt_corridor_90m.zarr`. The filter does not use it
+yet. Using it would deepen the starting table, and the drainage sink is anchored to HAND − wt0, so
+the share of cells with no outlet (HAND ≤ wt0) would rise from 9.1% to 11.6%. That sink is the part
+of the column model the panel review of 2026-12-03 found wrong
+(`docs/reviews/2026-12-03-soil-state-panel/`), and MODFLOW 6 is meant to replace it.
+
 ## 5. From water to mechanical properties
 
 Code: `src/models/near_surface_mechanics.py`, driver `scripts/run_near_surface_mechanics.py`.
@@ -383,6 +428,9 @@ settings, observation errors, the inputs used and the held-out scores.
 - The ACE2 forcing is one point series spread by a climatological pattern. Storm-scale structure
   (rain shadow, freezing level, orographic banding within an event) is not represented.
 - The mechanical parameters and the lithology crosswalk are provisional and unreviewed.
+- The water table is not a result. It starts from a terrain rule that is about 3 m too shallow at
+  corridor wells, hill cells drain a fixed rate whatever the head, and cells with HAND ≤ wt0
+  (9.1% of the corridor) have no outlet.
 
 ## References
 

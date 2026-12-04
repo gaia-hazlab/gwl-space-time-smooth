@@ -253,18 +253,25 @@ class SoilStateEnKF:
         return cache[key]
 
     # ---- forecast ---------------------------------------------------------------------------------
-    def forecast(self, precip, tmean, pet, dt_days=1.0):
+    def forecast(self, precip, tmean, pet, dt_days=1.0, keep_fluxes=()):
         """Advance every member one step. Members are independent, so they run in threads (NumPy
-        releases the GIL on large arrays); the result does not depend on the thread count."""
+        releases the GIL on large arrays); the result does not depend on the thread count.
+
+        ``keep_fluxes`` names fluxes of :func:`water_budget_step` (e.g. "runoff", "baseflow"), plus
+        "liquid" (rain and melt reaching the soil), to keep for this step in ``self.fluxes`` as
+        arrays of shape (n_members, ny, nx), in mm per step. Empty by default: nothing is kept."""
         p, t, e = self.perturb(precip, tmean, pet)
         n = self.cfg.n_members
         k = max(1, min(self.n_threads, n))
         chunks = np.array_split(np.arange(n), k)
+        self.fluxes = {name: np.empty((n,) + self.shape, dtype="float32") for name in keep_fluxes}
 
         def one(ix):
             liq, swe = snow_step(self.swe[ix], p[ix], t[ix], dt_days, **self.snow_params)
-            S, h, _ = water_budget_step(self.S[ix], self.h[ix], liq, e[ix], self._consts(ix))
+            S, h, fl = water_budget_step(self.S[ix], self.h[ix], liq, e[ix], self._consts(ix))
             self.swe[ix], self.S[ix], self.h[ix] = swe, S, h
+            for name in keep_fluxes:
+                self.fluxes[name][ix] = liq if name == "liquid" else fl[name]
 
         if k == 1:
             one(chunks[0])

@@ -165,6 +165,36 @@ def recharge_records(rech: np.ndarray, ibound: np.ndarray) -> list:
     return [((int(k), int(a), int(b)), float(r)) for k, a, b, r in zip(lay[i, j], i, j, rech[i, j])]
 
 
+def thin_passthrough_mask(m, min_thick_ft: float, nper: int) -> np.ndarray:
+    """Active cells thinner than ``min_thick_ft`` that can become MF6 vertical pass-through cells
+    (IDOMAIN = -1): an active cell above and below in the column, and no boundary record (WEL,
+    DRN, GHB, SFR reach, or recharge on the uppermost active cell) in the cell. The cell is then
+    removed from the solve and its upper and lower neighbours are connected directly, so the
+    horizontal conductance of a sub-foot sliver no longer enters the matrix."""
+    ib = m.bas6.ibound.array
+    top, botm = m.dis.top.array, m.dis.botm.array
+    thick = np.concatenate([top[None], botm[:-1]]) - botm
+    active = ib != 0
+    above = np.cumsum(active, axis=0) - active > 0                     # an active cell above
+    below = np.cumsum(active[::-1], axis=0)[::-1] - active > 0         # an active cell below
+    mask = active & (thick < min_thick_ft) & above & below
+    held = np.zeros_like(mask)
+    for pkg in (m.wel, m.drn, m.ghb):
+        if pkg is None:
+            continue
+        for k in range(nper):
+            rec = pkg.stress_period_data[k]
+            if rec is not None:
+                held[rec["k"], rec["i"], rec["j"]] = True
+    if m.sfr is not None:
+        rd = m.sfr.reach_data
+        held[rd["k"], rd["i"], rd["j"]] = True
+    lay = uppermost_active_layer(ib)
+    i, j = np.nonzero(lay >= 0)
+    held[lay[i, j], i, j] = True
+    return mask & ~held
+
+
 def sfr2_to_mf6(reach_data, segment_data, manning: float = DEFAULT_MANNING) -> dict:
     """Translate SFR2 reach and segment data (one stress period) to MF6 SFR blocks.
 
@@ -296,7 +326,8 @@ def sfr_flow_records(segment_data, first: dict, diversions: list, skip_zero_infl
 
 def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
               outer_dvclose: float = 1e-2, inner_dvclose: float = 1e-3, inner_rclose: float = 1e2,
-              outer_maximum: int = 500, max_periods: int | None = None, evaluate_only: bool = False):
+              outer_maximum: int = 500, max_periods: int | None = None, evaluate_only: bool = False,
+              thin_passthrough_ft: float = 0.0, backtracking: bool = False, inner_maximum: int = 300):
     """Build the MF6 simulation for the loaded NWT model ``m`` in ``ws``. Returns
     ``(sim, notes)``; ``notes`` records what the conversion dropped or changed.
 
@@ -330,7 +361,10 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
     flopy.mf6.ModflowIms(
         sim, print_option="SUMMARY", linear_acceleration="BICGSTAB",
         outer_maximum=1 if evaluate_only else outer_maximum, outer_dvclose=outer_dvclose,
-        inner_maximum=300,
+        inner_maximum=inner_maximum,
+        **({"backtracking_number": 10, "backtracking_tolerance": 1.05,
+            "backtracking_reduction_factor": 0.3, "backtracking_residual_limit": 100.0}
+           if backtracking else {}),
         inner_dvclose=inner_dvclose, rcloserecord=inner_rclose,   # flopy name for INNER_RCLOSE
         csv_outer_output_filerecord=f"{name}.ims.csv",
         **relax,
@@ -340,10 +374,16 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
         reordering_method="NONE", scaling_method="NONE")
     gwf = flopy.mf6.ModflowGwf(sim, modelname=name, save_flows=True,
                                newtonoptions="NEWTON" if evaluate_only else "NEWTON UNDER_RELAXATION")
+    idomain = (ib != 0).astype(int)
+    if thin_passthrough_ft > 0:
+        pt = thin_passthrough_mask(m, thin_passthrough_ft, nper)
+        idomain[pt] = -1
+        notes["thin_passthrough"] = {"min_thickness_ft": thin_passthrough_ft, "cells": int(pt.sum()),
+                                     "active_cells": int((ib != 0).sum())}
     flopy.mf6.ModflowGwfdis(
         gwf, length_units="FEET", nlay=dis.nlay, nrow=dis.nrow, ncol=dis.ncol,
         delr=dis.delr.array, delc=dis.delc.array, top=top, botm=botm,
-        idomain=(ib != 0).astype(int), xorigin=XLL_FT, yorigin=YLL_FT)
+        idomain=idomain, xorigin=XLL_FT, yorigin=YLL_FT)
     strt = starting_heads(bas.strt.array, ib, top, botm)
     notes["starting_heads_dry_flags_replaced"] = int(((np.abs(bas.strt.array) > DRY_ABS) & (ib != 0)).sum())
     flopy.mf6.ModflowGwfic(gwf, strt=strt)
@@ -633,6 +673,12 @@ def main() -> None:
                    help="skip the conversion and the run; compare the outputs already in the work dir")
     p.add_argument("--outer-dvclose", type=float, default=1e-2, help="IMS OUTER_DVCLOSE, feet")
     p.add_argument("--outer-maximum", type=int, default=500, help="IMS OUTER_MAXIMUM")
+    p.add_argument("--thin-passthrough-ft", type=float, default=0.0,
+                   help="make active cells thinner than this (ft) vertical pass-through (IDOMAIN -1) "
+                        "where they hold no boundary and have active cells above and below; 0 = off")
+    p.add_argument("--backtracking", action="store_true", help="IMS residual backtracking")
+    p.add_argument("--inner-maximum", type=int, default=300)
+    p.add_argument("--tag", default="", help="suffix for the run folder and the report name")
     p.add_argument("--report", type=Path, default=None,
                    help="comparison JSON (default data/processed/usgs_sepuget_mf6_<sim>_comparison.json)")
     args = p.parse_args()
@@ -644,13 +690,15 @@ def main() -> None:
     nwt_ws = extract_model(args.raw_dir, args.sim)
     logger.info("loading %s with FloPy", nwt_ws)
     m = load_nwt(nwt_ws, f"SES_{args.sim}.nam")
-    ws = args.work_dir / (args.sim + ("_at_archived_heads" if args.at_archived_heads else ""))
+    ws = args.work_dir / (args.sim + ("_at_archived_heads" if args.at_archived_heads else "") + args.tag)
     report: dict = {"simulation": args.sim,
                     "ai_assistance": "Converted and compared with AI assistance (Claude)."}
     lst = ws / "ses.lst"
     if not args.compare_only:
         sim, notes = build_mf6(m, ws, max_periods=args.max_periods, outer_dvclose=args.outer_dvclose,
-                               outer_maximum=args.outer_maximum, evaluate_only=args.at_archived_heads)
+                               outer_maximum=args.outer_maximum, evaluate_only=args.at_archived_heads,
+                               thin_passthrough_ft=args.thin_passthrough_ft,
+                               backtracking=args.backtracking, inner_maximum=args.inner_maximum)
         report["conversion_notes"] = notes
         logger.info("writing MF6 input to %s", ws)
         sim.write_simulation(silent=True)
@@ -675,7 +723,7 @@ def main() -> None:
                 published = parse_zonebudget_totals((anc / wanted[0]).read_text(errors="replace"))
                 report["budget_vs_published_zonebudget"] = compare_budget(report["mf6_budget"], published)
                 report["heads_vs_table_1_7"] = compare_table_heads(anc / wanted[1], h_mf6, h_ref)
-    tag = "_at_archived_heads" if args.at_archived_heads else ""
+    tag = ("_at_archived_heads" if args.at_archived_heads else "") + args.tag
     report["mode"] = ("budget of the converted model evaluated at the archived NWT heads, no solve"
                       if args.at_archived_heads else "MF6 solve")
     out = args.report or Path(f"data/processed/usgs_sepuget_mf6_{args.sim}{tag}_comparison.json")

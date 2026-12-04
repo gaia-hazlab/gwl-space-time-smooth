@@ -81,6 +81,9 @@ def fetch_discharge_mm_day(gages=None, start="2025-12-01", end="2025-12-31"):
             continue
         col = next((c for c in df.columns if c.startswith("00060")), None)
         q_cfs = pd.to_numeric(df[col], errors="coerce")
+        # NWIS writes -999999 (and other negatives) for days with no valid value, e.g. during a
+        # rating problem ("P, Rat"); discharge here is never negative, so mask them.
+        q_cfs = q_cfs.where(q_cfs >= 0)
         a_m2 = area[g] * 2.589988e6                                   # sq mi -> m^2
         # cfs -> m3/s -> m3/day -> m over the basin -> mm
         q_mm_day = q_cfs * CFS_TO_M3S * 86400.0 / a_m2 * 1000.0
