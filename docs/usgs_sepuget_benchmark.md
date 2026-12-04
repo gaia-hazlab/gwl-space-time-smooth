@@ -166,11 +166,32 @@ two T = 1 ft runs agree to three decimals in the corridor; their head files diff
 Run with `scripts/convert_sepuget_to_mf6.py --sim ss --thin-passthrough-ft 1 --tag _pt1` (and
 `--backtracking`, `--tag`), produced with AI assistance (Claude Code).
 
+## Check 4: the archive rerun in MODFLOW-NWT (2026-12-04)
+
+`scripts/run_sepuget_nwt.sh` reruns the steady-state archive unchanged in MODFLOW-NWT 1.3.0, built
+from the official source (`github.com/MODFLOW-ORG/mfnwt`, commit d21872a) with gfortran 8.5. The
+prebuilt MODFLOW-ORG binary does not run on this host (it needs glibc 2.34; the host has 2.28). The
+only change to the inputs is the path separator in the copied name file.
+
+The run terminates normally after 23 outer iterations (203 inner), in 92 s on one core, with a
+budget discrepancy of −0.01%, under the archive's own head tolerance of 5 ft. Against the archived
+heads (`SES_ss_last.hds`), over all 879,424 active cells: median absolute difference 0.000 ft, 95th
+percentile 0.007 ft, 99th 0.025 ft, maximum 1.9 ft; RMSE 0.017 ft. In the corridor's saturated
+cells the 95th percentile is 0.005 ft and the maximum 1.5 ft.
+
+So the published steady state reproduces on our machine, and the NWT rerun can serve as the
+reference. Against it, the unconverged MODFLOW 6 run of Check 2 differs in the corridor's saturated
+cells by a median absolute 0.20 ft, 95th percentile 5.0 ft and maximum 992 ft, with 79% of cells
+within 1 ft. Numbers in `data/processed/usgs_sepuget_nwt_ss_comparison.json`. Produced with AI
+assistance (Claude Code).
+
 ## What this does and does not establish
 
 Established: the archive's inputs load, the corridor lowland is inside the model, and the
 recharge, drain and general-head terms of the converted model match the published budget at
 the published heads.
+
+Established on 2026-12-04: the archive reruns in MODFLOW-NWT and reproduces its published heads (Check 4).
 
 Not established: a converged MODFLOW 6 steady state, and therefore the head and budget
 differences the acceptance test of #295 asks for. Whether the thin-cell conductance rule is

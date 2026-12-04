@@ -87,9 +87,11 @@ What the current run shows:
   December flow is about half the observed at every gauge. Annual totals −23% to +34%.
 - **#295 thin cells** (`docs/usgs_sepuget_benchmark.md`, Check 3): thin cells (< 1 ft) as
   pass-through cut the last head change from 2.3 to 0.33 ft but no variant converged, and heads moved
-  away from the archive (corridor 95th pct 5.0 → 36 ft). The faithful route is a MODFLOW-NWT rerun,
-  which needs an NWT executable download; auto mode blocked a background agent that would have
-  fetched it, so that needs the user's go-ahead.
+  away from the archive (corridor 95th pct 5.0 → 36 ft).
+- **#295 MODFLOW-NWT rerun (user approved the download):** built from source into `.local/bin/mfnwt`
+  (prebuilt binaries need glibc 2.34; host has 2.28); `scripts/run_sepuget_nwt.sh`. Converges in 23
+  iterations, 92 s; reproduces the archived heads (95th pct 0.007 ft, max 1.9 ft). This is now the
+  lowland groundwater reference.
 - **Gauges from sed2hydro**: `gaia-hazlab/seis-hydro-2-sed` (`config/transect_puyallup.yaml`) has the
   Puyallup gauge set, and 15-minute discharge for December 2025 committed under `notebooks/data/`
   (useful for the hourly step).
@@ -100,6 +102,16 @@ slopes get 1-D Richards columns at hourly or finer steps; ParFlow only as a chec
 December 2025 storm) of whether vertical columns get slope pore pressure right. The two zones link
 one way through measured river discharge at the mountain front (SFR inflow), with no two-way coupling
 unless that check fails. Not yet confirmed by the user as a plan.
+
+**User direction later on 2026-12-04:** mudflows will be modelled with LandLab and maybe AvaFrame. Do
+not run ParFlow; reimplement its methods so the unsaturated hydrodynamics and hydromechanics are
+physically right for landslides, liquefaction and floods. Proposed order (awaiting the user's reply
+on AvaFrame's release-area format): (1) 1-D mixed-form Richards solver, van Genuchten–Mualem,
+adaptive implicit steps, ponding top boundary, verified against Celia 1990 and Srivastava–Yeh;
+(2) suction stress (Lu & Likos) and depth-dependent infinite-slope factor of safety (Lu & Godt);
+(3) hourly runs on steep corridor cells for December 2025 with Stage IV; (4) hillslope 2-D/3-D
+version verified on the Kollet–Maxwell tilted-V benchmark; (5) LandLab component and AvaFrame
+release areas.
 
 ## Background jobs started 2026-12-03 evening (all finished by 2026-12-04 morning)
 
@@ -209,7 +221,6 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 - **Hourly forcing.** Choose Stage IV or HRRR.
 - **Mudflow model.** Say which model it is and which inputs it reads. This decides whether slope
   pore pressure (columns or ParFlow) is on the critical path.
-- **MODFLOW-NWT executable** for the #295 reference rerun (downloads a binary into a gitignored bin).
 - **HydroFrame PIN** for ParFlow-CONUS2 output over the corridor (MF-20).
 - **Baseline water table in the filter**: switch wt0 to the well-based map or not (see above).
 
