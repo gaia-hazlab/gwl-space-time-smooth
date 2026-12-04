@@ -27,6 +27,8 @@ liquefaction. It reimplements, in a 1-D column, the methods ParFlow uses for the
     dry surface head.
   * Bottom: free drainage (unit gradient), a fixed head (water table or bedrock contact held at a
     pressure head), or no flow.
+  * Evapotranspiration: root uptake and soil evaporation from ``src/models/root_uptake.py``
+    (Kristensen & Jensen, Feddes, MODFLOW EVT/ETS1), recomputed from the state at every step.
 
 Constitutive models: van Genuchten-Mualem (default) and Gardner exponential (exact solutions
 exist for it, and the tests use them).
@@ -136,6 +138,22 @@ class Gardner:
 # --------------------------------------------------------------------------------------------
 # the solver
 # --------------------------------------------------------------------------------------------
+
+def graded_faces(segments, base=None, growth=1.2, dz_max=1.0):
+    """Cell faces from (count, thickness) segments, top down, e.g. the 2 cm surface layering of
+    Cristea & Burges: [(11, 0.02), (12, 0.05), (5, 0.1)]. If ``base`` is deeper than the
+    segments, cells below them grow by ``growth`` per cell up to ``dz_max`` until the base."""
+    dz = [t for n, t in segments for _ in range(int(n))]
+    z = list(np.r_[0.0, np.cumsum(dz)])
+    if base is not None and base > z[-1] + 1e-12:
+        t = dz[-1]
+        while z[-1] < base - 1e-12:
+            t = min(t * growth, dz_max)
+            z.append(min(z[-1] + t, base))
+        if z[-1] - z[-2] < 0.5 * (z[-2] - z[-3]):                # merge a sliver at the base
+            del z[-2]
+    return np.asarray(z)
+
 
 def thomas(a, b, c, d):
     """Batched tridiagonal solve. a: sub-diagonal (a[:, 0] unused), b: diagonal, c: super-diagonal
@@ -424,7 +442,7 @@ class RichardsColumns:
         fl = self._assemble(psi, psi_n, th_n, dt, rain, sink, ctx, mode)[4]
         return psi, ok, fl
 
-    def run(self, psi0, t_edges, rain, sink=0.0, dt0=60.0, out_times=None):
+    def run(self, psi0, t_edges, rain, sink=0.0, dt0=60.0, out_times=None, et=None, pet=None):
         """Integrate over piecewise-constant forcing. Every column keeps its own time step:
         a column that fails to converge retries at half length without holding the others back.
 
@@ -432,7 +450,14 @@ class RichardsColumns:
         (m/s) on each interval. sink: (1/s), broadcast to (ncol, nz). out_times: times to save
         psi (default: every t_edge after the first; each must be a t_edge or lie between them).
         Returns dict with psi (nout, ncol, nz), times, and per-interval totals (m) per column:
-        infiltration, runoff, drainage (out of the base), sink, storage_change, balance_error."""
+        infiltration, runoff, drainage (out of the base), sink, storage_change, balance_error.
+
+        et: an ETModel (src/models/root_uptake.py) and pet: (ncol, nt) or (nt,) potential ET
+        (m/s) on each interval. The ET sink is evaluated from the state at the start of every
+        step. With et, the totals also hold transpiration, soil_evaporation (below the surface)
+        and surface_evaporation (taken at the surface, out of the rain or limited by the dry
+        surface head); infiltration is then net of surface evaporation, and sink includes the
+        root uptake and soil evaporation."""
         psi = np.array(np.broadcast_to(psi0, (self.ncol, self.nz)), dtype="float64")
         rain = np.asarray(rain, dtype="float64")
         if rain.ndim == 1:
@@ -443,9 +468,18 @@ class RichardsColumns:
         out_times = t_edges[1:] if out_times is None else np.asarray(out_times, dtype="float64")
         stops = np.unique(np.concatenate([t_edges, out_times]))
         nt = t_edges.size - 1
-        tot = {k: np.zeros((self.ncol, nt)) for k in ("infiltration", "runoff", "drainage",
-                                                       "storage_change", "sink", "balance_error")}
-        sink_rate = (sink * self.dz[None, :]).sum(-1)
+        tot = {k: np.zeros((self.ncol, nt)) for k in (
+            "infiltration", "runoff", "drainage", "storage_change", "sink", "balance_error",
+            "transpiration", "soil_evaporation", "surface_evaporation")}
+        if et is None:
+            prep = dict(kind=0, E=np.zeros((9, 1, self.nz)), ec=np.zeros((1, 2)),
+                        par=np.zeros(8))
+            pet = np.zeros((self.ncol, nt))
+        else:
+            from src.models.root_uptake import et_rates
+            prep = et.prepare(self)
+            pet = np.asarray(pet, dtype="float64")
+            pet = np.broadcast_to(pet[None, :] if pet.ndim == 1 else pet, (self.ncol, nt))
         dtc = np.full(self.ncol, float(dt0))
         saved, oi, t = [], 0, t_edges[0]
         while oi < out_times.size and out_times[oi] <= t:
@@ -456,7 +490,9 @@ class RichardsColumns:
             span = t_next - t
             w0 = self.storage(psi)
             tc = np.zeros(self.ncol)                          # time reached within this interval
-            acc = {key: np.zeros(self.ncol) for key in ("inf", "run", "dr")}
+            acc = {key: np.zeros(self.ncol) for key in ("inf", "run", "dr", "sink", "tp", "es",
+                                                         "esurf")}
+            pk = np.ascontiguousarray(pet[:, k])
             if self.engine == "numba":
                 st = np.zeros((self.ncol, 4), dtype=np.int64)
                 status = np.zeros(self.ncol, dtype=np.int64)
@@ -468,7 +504,9 @@ class RichardsColumns:
                     {"arithmetic": 0, "geometric": 1, "upstream": 2}[self.kmean],
                     float(self.tol_psi), float(self.tol_water), int(self.max_iter),
                     float(self.max_dpsi), float(self.dt_min), float(self.dt_max),
-                    float(self.switch_tol), acc["inf"], acc["run"], acc["dr"], st, status)
+                    float(self.switch_tol), acc["inf"], acc["run"], acc["dr"], st, status,
+                    int(prep["kind"]), prep["E"], prep["ec"], prep["par"], pk, acc["sink"],
+                    acc["tp"], acc["es"], acc["esurf"])
                 for key, col in (("steps", 0), ("rejected", 1), ("newton", 2), ("picard", 3)):
                     self.stats[key] += int(st[:, col].sum())
                 if status.any():
@@ -481,13 +519,25 @@ class RichardsColumns:
                 if act.size == 0:
                     break
                 h = np.minimum(dtc[act], span - tc[act])
-                new, ok, fl = self.step(psi[act], h, r[act], sink[act], self._ctx(act))
+                ctx = self._ctx(act)
+                sk, ra = sink[act], r[act]
+                if prep["kind"]:
+                    s_et, esd, tp, es = et_rates(prep, ctx["soil"].theta(psi[act]), psi[act],
+                                                 pk[act], h, idx=act)
+                    sk, ra = sk + s_et, ra - esd
+                else:
+                    tp = es = np.zeros(act.size)
+                new, ok, fl = self.step(psi[act], h, ra, sk, ctx)
                 good, fail = act[ok], act[~ok]
                 psi[good] = new[ok]
                 tc[good] += h[ok]
                 acc["inf"][good] += fl["q_top"][ok] * h[ok]
                 acc["run"][good] += fl["runoff"][ok] * h[ok]
                 acc["dr"][good] += fl["q_bot"][ok] * h[ok]
+                acc["sink"][good] += (sk[ok] * self.dz[None, :]).sum(-1) * h[ok]
+                acc["tp"][good] += tp[ok] * h[ok]
+                acc["es"][good] += es[ok] * h[ok]
+                acc["esurf"][good] += (r[good] - fl["q_top"][ok] - fl["runoff"][ok]) * h[ok]
                 dtc[good] = np.minimum(self.dt_max, 1.5 * h[ok])
                 dtc[fail] = 0.5 * h[~ok]
                 self.stats["steps"] += int(ok.sum())
@@ -500,9 +550,12 @@ class RichardsColumns:
             tot["infiltration"][:, k] += acc["inf"]
             tot["runoff"][:, k] += acc["run"]
             tot["drainage"][:, k] += acc["dr"]
-            tot["sink"][:, k] += sink_rate * span
+            tot["sink"][:, k] += acc["sink"]
+            tot["transpiration"][:, k] += acc["tp"]
+            tot["soil_evaporation"][:, k] += acc["es"]
+            tot["surface_evaporation"][:, k] += acc["esurf"]
             tot["storage_change"][:, k] += dS
-            tot["balance_error"][:, k] += dS - (acc["inf"] - acc["dr"] - sink_rate * span)
+            tot["balance_error"][:, k] += dS - (acc["inf"] - acc["dr"] - acc["sink"])
             t = t_next
             while oi < out_times.size and out_times[oi] <= t + 1e-9:
                 saved.append(psi.copy()); oi += 1
@@ -681,13 +734,23 @@ def _numba_kernels():
                 return True, nit
         return False, nit
 
+    from src.models.root_uptake import et_column as _etc
+    et_column = nb.njit(cache=True)(_etc)
+
     @nb.njit(cache=True, parallel=True)
     def advance(model, psi, span, dtc, rain, sink, P, dz, dc, Ss, top, top_head, Ktop, pond,
                 Kpond, dry, Kdry, bottom, bhead, Kbot, kmean, tol_psi, tol_water, max_iter,
-                max_dpsi, dt_min, dt_max, switch_tol, out_inf, out_run, out_dr, stats, status):
+                max_dpsi, dt_min, dt_max, switch_tol, out_inf, out_run, out_dr, stats, status,
+                etkind, E, ec, par, pet, out_sink, out_tp, out_es, out_esurf):
         ncol, nz = psi.shape
         for j in nb.prange(ncol):
             W = np.empty((10, nz))
+            sk = np.empty(nz)
+            jj = np.int64(0)
+            if E.shape[1] > 1:
+                jj = np.int64(j)
+            Ej = E[:, jj]
+            ecj = ec[jj]
             Pj = np.empty((6, nz))
             for k in range(6):
                 for i in range(nz):
@@ -702,21 +765,25 @@ def _numba_kernels():
                 for i in range(nz):
                     thn[i] = props(model, psin[i], Pj[0, i], Pj[1, i], Pj[2, i], Pj[3, i],
                                    Pj[4, i], Pj[5, i], True)[0]
+                # evapotranspiration sink from the state at the start of the step
+                esd, tp, es = et_column(etkind, thn, psin, pet[j], h, Ej, ecj, par, sk)
+                for i in range(nz):
+                    sk[i] += sink[j, i]
+                r = rain[j] - esd
                 # initial boundary type from the state at the start of the step
-                q = assemble(model, psin, psin, thn, h, rain[j], sink[j], Pj, dz, dc, Ss, top,
+                q = assemble(model, psin, psin, thn, h, r, sk, Pj, dz, dc, Ss, top,
                              top_head, Ktop[j], pond, Kpond[j], dry, Kdry[j], bottom, bhead[j],
                              Kbot[j], kmean, 0, False, W[0], W[1], W[2], W[3], W[4], W[5])
-                r = rain[j]
                 mode = 1 if (r > 0.0 and r > q[3]) else (2 if (r < 0.0 and r < q[4]) else 0)
                 ok = False
                 for _p in range(4):
-                    good, nit = solve(model, psin, thn, h, r, sink[j], Pj, dz, dc, Ss, top,
+                    good, nit = solve(model, psin, thn, h, r, sk, Pj, dz, dc, Ss, top,
                                       top_head, Ktop[j], pond, Kpond[j], dry, Kdry[j], bottom,
                                       bhead[j], Kbot[j], kmean, mode, False, max_iter, tol_psi,
                                       tol_water, max_dpsi, new, W)
                     stats[j, 2] += nit
                     if not good:
-                        good, nit = solve(model, psin, thn, h, r, sink[j], Pj, dz, dc, Ss, top,
+                        good, nit = solve(model, psin, thn, h, r, sk, Pj, dz, dc, Ss, top,
                                           top_head, Ktop[j], pond, Kpond[j], dry, Kdry[j],
                                           bottom, bhead[j], Kbot[j], kmean, mode, True,
                                           4 * max_iter, tol_psi, tol_water, max_dpsi, new, W)
@@ -725,7 +792,7 @@ def _numba_kernels():
                             stats[j, 3] += 1
                     if not good:
                         break
-                    q = assemble(model, new, psin, thn, h, r, sink[j], Pj, dz, dc, Ss, top,
+                    q = assemble(model, new, psin, thn, h, r, sk, Pj, dz, dc, Ss, top,
                                  top_head, Ktop[j], pond, Kpond[j], dry, Kdry[j], bottom, bhead[j],
                                  Kbot[j], kmean, mode, False, W[0], W[1], W[2], W[3], W[4], W[5])
                     if top == 1:
@@ -751,6 +818,13 @@ def _numba_kernels():
                     out_inf[j] += q[0] * h
                     out_run[j] += q[2] * h
                     out_dr[j] += q[1] * h
+                    tot = 0.0
+                    for i in range(nz):
+                        tot += sk[i] * dz[i]
+                    out_sink[j] += tot * h
+                    out_tp[j] += tp * h
+                    out_es[j] += es * h
+                    out_esurf[j] += (rain[j] - q[0] - q[2]) * h
                     tc += h
                     dt = min(dt_max, 1.5 * h)
                     stats[j, 0] += 1

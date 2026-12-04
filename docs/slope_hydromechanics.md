@@ -2,7 +2,8 @@
 
 Methods note for geophysicists, hydrologists and atmospheric scientists. Written with AI
 assistance (Claude Code), 2026-12-04. Code: `src/models/richards1d.py`,
-`src/models/slope_stability.py`; tests: `tests/test_richards1d.py`, `tests/test_slope_stability.py`.
+`src/models/root_uptake.py`, `src/models/slope_stability.py`; tests: `tests/test_richards1d.py`,
+`tests/test_root_uptake.py`, `tests/test_slope_stability.py`.
 
 ## Why this exists
 
@@ -22,6 +23,7 @@ ParFlow writes it:
     ∂/∂t [θ(ψ) + S_s S_w(ψ) ψ] = −∂q/∂z − sink,      q = −K(ψ) (∂ψ/∂z − 1)
 
 θ is the volumetric water content, S_w = θ/θ_s, S_s the specific storage and q the downward flux.
+The sink is evapotranspiration (next section) plus any prescribed withdrawal.
 The soil curves are van Genuchten–Mualem (the default) or Gardner's exponential model (used for
 the exact tests). Parameters may differ by cell, so layered soils and regolith over weathered
 rock are allowed.
@@ -48,6 +50,63 @@ head form loses mass.
 - Two engines run the same algorithm: NumPy, the readable reference, and numba, compiled and
   parallel over columns. They agree to 10⁻⁹ m in the tests.
 
+## Evapotranspiration
+
+Between storms, ET sets how dry the root zone is when the next storm arrives, and so how much
+rain the soil can take before the surface saturates. Cristea & Burges (revised VZJ manuscript)
+showed this at Tarrawarra with MODHMS: four ET formulations on one soil model gave hourly
+Nash–Sutcliffe efficiencies from 0.28 to 0.60, and the formulation best for streamflow was the
+worst for soil moisture. We adopted their formulations, written from the equations in the
+manuscript, not from MODHMS (`src/models/root_uptake.py`). Potential ET (PET, m/s) is a forcing
+on each interval, like rain. Three structures are available:
+
+- **Kristensen & Jensen (1975)** (`kind="kj"`, the manuscript's PhB). Transpiration from cell i
+  is Tp_i = f1(LAI) f2(θ_i) RDF_i PET, with f1 = min(1, C2 + C1 LAI) and
+  f2 = 1 − [(θ_fc − θ)/(θ_fc − θ_wp)]^(C3/PET) between wilting point and field capacity (0
+  below, 1 above). RDF_i is the share of a root-density profile r_f(z) that falls in cell i,
+  normalised over the root depth L_r. Soil evaporation, ES_i = α*_i PET (1 − f1) EDF_i, is
+  shared between the surface (fraction 0.6) and the cells above an evaporation depth (0.2 m),
+  and α* falls linearly from 1 at θ_e1 (field capacity) to 0 at θ_e2 (wilting point). Field
+  capacity and wilting point are the water contents at 0.2 and 15 bar on each cell's own
+  retention curve.
+- **Feddes et al. (1978)** (`kind="feddes"`): the same, with f2 replaced by the
+  pressure-head reduction that is 0 when the soil is too wet to hold air (above h1), 1 between h2
+  and h3, and 0 at the wilting head h4. This is the sink Camporese et al. (2015) found better than
+  a boundary-switching scheme where roots are deep.
+- **MODFLOW EVT and ETS1** (`kind="evt"`, the manuscript's Lin–1 and Lin–2): a rate that falls
+  with the depth D of the water table, linearly (EVT) or along PXDP/PETM segments (Banta 2000),
+  to zero at the extinction depth. As in MODFLOW, the water comes from the uppermost saturated
+  cell, wherever the roots are.
+
+Root profiles are the manuscript's, from Lodge & Murphy (2006) pasture roots: exponential,
+0.14 e^(−3.68 d), or linear, −0.1245 d + 0.085, with d in metres. The defaults (LAI 1.7,
+L_r 1.07 m, C1 0.3, C2 0.2, C3 1.16×10⁻⁶ m/s) are Tarrawarra grassland values. They are a
+starting point, not values for the Rainier forests.
+
+Choices the manuscript leaves open, made here:
+
+- r_f(z) is clipped at zero. The linear profile reaches zero at 0.683 m, above its 1.07 m root
+  depth; unclipped, it would inject water between those depths.
+- The surface share of the evaporation is taken out of the rain at the surface, or out of the
+  top cell when it is not raining, limited by the dry-surface head. Our columns store no ponded
+  water, so there is no separate surface store to evaporate from.
+- The subsurface share decreases linearly to zero at the evaporation depth. The manuscript gives
+  the depth but not the shape.
+- The sink is computed from the state at the start of each step and held through that step's
+  Newton iterations. A cap stops one step from removing more than half the water above θ_r in
+  a cell. The water balance closes against the sink actually applied. With PET of 4 mm/day,
+  hourly steps change the 10-day ET by less than 10⁻³ of itself compared with 225 s steps, and
+  cutting the step fourfold at least halves that difference (tested).
+
+## Vertical grid
+
+`graded_faces` builds a grid that is fine at the surface and coarse below, from (count,
+thickness) segments, with cells growing geometrically below the last segment. The manuscript's
+layering, 11 × 2 cm, 12 × 5 cm and 5 × 10 cm, reaches the 1.32 m base of its B horizon; with
+the bedrock to 15.82 m and growth of 1.25 per cell it gives 45 cells instead of 791 at 2 cm.
+Cristea & Burges found that the top 2 cm control the fast runoff response, so the surface cells
+should stay at 2 cm or finer.
+
 ## Boundaries
 
 - **Surface.** Rain enters as a flux until the surface saturates. From then on the surface head
@@ -72,6 +131,11 @@ head form loses mass.
 | Two-layer van Genuchten soil, steady flux | ODE integration | max error below 1 cm |
 | Rain at twice Ks on a dry loam, then evaporation | accounting | infiltration + runoff = rain to 10⁻⁹; balance error < 10⁻⁶ of the flux |
 | Three columns batched vs one at a time; NumPy vs numba | each other | agree to 10⁻³ m and 10⁻⁹ m |
+| ET functions: f1, f2, α*, Feddes, EVT and ETS1 at their nodes and limits | the published equations | exact |
+| Root weights, both profiles | closed-form mean uptake depth (0.2276 m linear, 0.2504 m exponential) | rtol 10⁻⁶ |
+| Column above field capacity | ET = PET exactly (Tp = f1 PET, surface and subsurface evaporation 0.6 and 0.4 of the rest) | rtol 10⁻⁹ |
+| 20-day drydown, each ET structure | water balance; closed column loses exactly the ET | balance < 10⁻⁵ of daily PET |
+| ET in NumPy vs numba, three structures, rain and PET varying | each other | agree to 10⁻⁹ m |
 
 Not yet done: the integrated-hydrology benchmarks for the hillslope version (Kollet & Maxwell
 2006 tilted-V; Maxwell et al. 2014), and Srivastava & Yeh (1991) layered transient solutions.
@@ -118,6 +182,56 @@ seepage to the surface it equals the classical (1 − γ_w/γ_sat) tan φ′/tan
 raises FS and positive pore pressure lowers it; a six-hour storm on a 38° loam slope lowers the
 minimum FS. Lu & Godt's own worked examples have not been reproduced yet.
 
+## Check against Cristea & Burges (MODHMS at Tarrawarra)
+
+The user asked for our methods to be checked against this manuscript. It is about ET
+formulations in a coupled surface–subsurface model (3-D Richards with 2-D diffusive-wave overland
+flow, MODHMS), at a 10.5 ha grassland catchment. It does not model mudflows.
+
+What already matched: the flow equation (variably saturated Richards with van Genuchten
+retention), layered soil with a weathered-rock unit below, hourly rain, and runoff by
+saturation excess at a ponding surface.
+
+What was missing, and is now in: an ET sink (all four of their formulations, plus Feddes); a
+graded grid with 2 cm surface cells.
+
+What is still missing: overland routing (the manuscript uses a diffusive wave; we count runoff
+and will route it with LandLab); lateral subsurface flow, which in their 3-D model wets the
+hollows (our columns are 1-D); and their multi-criteria scoring (hourly discharge and
+soil-moisture RMSE together), which our filter already does in spirit with discharge, wells
+and SMAP.
+
+A synthetic 120-day drydown of their soil profile, with no rain, 4 mm/day PET and the water
+table starting at the soil–bedrock contact (`scripts/et_structure_drydown.py`), runs all four
+structures. The head-dependent models (Lin) took 28 mm of ET, mostly from the low-conductivity
+rock, and left θ at 0.13–0.17 between 2 and 45 cm. The root-zone models (PhB) took 101–112 mm
+and dried the top 30 cm to θ_r. That is the manuscript's qualitative finding, wetter antecedent
+soil under the linear models, reproduced in one column; it is not a test against their data.
+
+Points in the manuscript to raise with the authors:
+
+1. Eq. 2 (ETS1) as printed does not return PETM_{n−1} at the top of a segment. Banta (2000)
+   has ET = ETmax [PETM_{n−1} − (PETM_{n−1} − PETM_n)(D − PXDP_{n−1} d_e)/((PXDP_n − PXDP_{n−1}) d_e)].
+2. The exponent C3/ETmax in f2 is dimensionless only if ETmax is a flux per unit area, but ETmax is
+   defined as a volumetric rate (times cell area). D is given units of L⁻¹; the text lists C2 twice
+   (the second should be C3); equation numbers (7) and (8) are used twice; the text cites Eq. 4 and
+   Eq. 6 for parameters defined in Eqs. 7–9.
+3. The linear root profile −0.1245 d + 0.085 is zero at 0.683 m, inside L_r = 1.07 m. Clipped, it
+   puts uptake shallower on average than the exponential profile (mean depth 0.228 m against
+   0.250 m), which does not fit the discussion's "distributing uptake more uniformly with depth".
+   Unclipped, it would extract 147% of the transpiration above 0.683 m and inject 47% below.
+   Which one MODHMS does decides how PhB–2 behaved.
+4. With α = 1.42 (units not stated) and β = 5.01, if β is the van Genuchten n and α is in m⁻¹,
+   field capacity at 0.2 bar is θ = 0.105 and the wilting point at 15 bar is 0.100, in both
+   horizons. The stress window of f2 and α* is then 0.005 wide, so both act as on/off switches,
+   which would explain why C3 had almost no effect. Rosetta's clay loam (n near 1.3–1.4) gives
+   a window of about 0.15.
+5. Layers 1–28 reach 1.32 m; ten more layers of 0.2–0.33 m end at most at 4.62 m, not at the
+   15.82 m bedrock base the text gives.
+
+These are read from the revised manuscript as supplied; the equations were in the document as
+images and were read from those.
+
 ## Assumptions to keep in view
 
 - Flow is vertical. Water converging into hollows, and slope-parallel seepage, are not in the
@@ -126,11 +240,30 @@ minimum FS. Lu & Godt's own worked examples have not been reproduced yet.
 - ψ is a vertical pressure head and is used on the failure plane without the cos²β correction.
 - Coupling is one way: pore pressure sets strength, deformation does not change flow. That is
   standard for the timing of initiation, not for runout.
+- ET parameters are grassland values from the manuscript. The Rainier flanks are conifer
+  forest, with deeper roots, interception, and little ET in December. ET matters there for the
+  antecedent state built over the dry season and autumn, not during the storm.
 - Soil, regolith depth and strength parameters on the Rainier flanks are poorly known. The
   ensemble has to carry them as uncertain; the equations do not remove that uncertainty.
 
 ## References
 
+- Banta, E. R. (2000). MODFLOW-2000: documentation of packages for simulating evapotranspiration
+  with a segmented function (ETS1) and drains with return flow (DRT1). USGS Open-File Report
+  00-466.
+- Camporese, M., Daly, E., & Paniconi, C. (2015). Catchment-scale Richards equation-based
+  modeling of evapotranspiration via boundary condition switching and root water uptake schemes.
+  Water Resources Research, 51(7), 5756–5771.
+- Cristea, N. C., & Burges, S. J. (revised manuscript). Root-zone representation controls catchment
+  drydown, antecedent moisture, and runoff generation in a coupled hydrological model. Vadose
+  Zone Journal, in review.
+- Feddes, R. A., Kowalik, P. J., & Zaradny, H. (1978). Simulation of Field Water Use and Crop
+  Yield. Wiley.
+- Kristensen, K. J., & Jensen, S. E. (1975). A model for estimating actual evapotranspiration from
+  potential evapotranspiration. Nordic Hydrology, 6, 170–188.
+- Lodge, G. M., & Murphy, S. R. (2006). Root depth of native and sown perennial grass-based
+  pastures, North-West Slopes, New South Wales. 1. Estimates from cores and effects of grazing
+  treatments. Australian Journal of Experimental Agriculture, 46(3), 337–345.
 - Celia, M. A., Bouloutas, E. T., & Zarba, R. L. (1990). A general mass-conservative numerical
   solution for the unsaturated flow equation. Water Resources Research, 26(7), 1483–1496.
 - Kollet, S. J., & Maxwell, R. M. (2006). Integrated surface–groundwater flow modeling: a

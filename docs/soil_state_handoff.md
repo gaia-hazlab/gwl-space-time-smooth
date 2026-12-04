@@ -120,11 +120,20 @@ release areas.
   free-drainage/fixed-head/no-flow base. NumPy reference engine and a numba engine (default,
   parallel over columns) that agree to 1e-9 m. 10 tests in `tests/test_richards1d.py`, including
   two exact solutions and Celia 1990.
+- `src/models/root_uptake.py` (2026-12-04, from the Cristea & Burges manuscript the user sent):
+  ET sinks for the columns. Kristensen & Jensen (LAI, root profile, C1–C3, soil evaporation
+  over 0.2 m), Feddes, and MODFLOW EVT/ETS1. `run(..., et=ETModel(...), pet=...)`; both engines;
+  8 new test functions (18 cases) in `tests/test_root_uptake.py`. `graded_faces` builds a 2 cm-surface grid.
+  `scripts/et_structure_drydown.py` runs the manuscript's four ET structures on its soil
+  profile. Five issues in the manuscript (Eq. 2, units, the linear root profile going negative
+  inside L_r, a 0.005-wide stress window from β = 5.01, layer depths) are listed in
+  `docs/slope_hydromechanics.md` for the user to pass on.
 - `src/models/slope_stability.py`: Lu & Likos suction stress, Lu & Godt infinite-slope FS with the
   overburden from the water content; min FS and its depth above the bedrock contact. 5 tests.
 - Cost: about 8–10 ms per column-day (3 m, 2 cm cells, hourly rain) on the shared login node.
   December 2025 on the 182,768 corridor cells steeper than 25° is about 12 h per ensemble member.
-- Next: stretched depth grid; Lu & Godt worked examples as a test; corridor soil parameters
+- Next: ET parameters for conifer forest on the flanks (LAI, root depth, interception), PET
+  from the forcing; Lu & Godt worked examples as a test; corridor soil parameters
   (SOLUS texture to van Genuchten) and regolith depth; Stage IV hourly rain for December 2025;
   the hillslope version (tilted-V benchmark); AvaFrame release areas (format still to confirm with
   the user).
