@@ -18,6 +18,7 @@ def test_wells_use_pacific_date_and_qc(tmp_path):
     assert sites.loc["well:A", "var"] == "wt_depth"
 
 
-def test_offset_is_one_day():
-    # calendar day D (centre ~12:00 PST) sits ~4 h from PRISM day D+1 (centre 16:00 PST on D)
-    assert OBS_TO_MODEL_DAY_OFFSET == 1
+def test_offset_is_zero():
+    # calendar day D (centre ~12:00 PST) is 8 h after the state at the end of PRISM day D (04:00 PST
+    # on D) and 16 h before the state after PRISM day D+1; the lag test on the 2025 run agrees
+    assert OBS_TO_MODEL_DAY_OFFSET == 0

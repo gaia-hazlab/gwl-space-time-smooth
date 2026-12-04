@@ -13,13 +13,19 @@ Everything is put on the 90 m domain grid (or a --bbox subset of it):
 In-situ station theta is the mean of the qc_ok sensor depths at or above 1 m on each day, and
 needs at least two depths that day. That is a crude match to a 1 m bucket and is stated as such.
 
-Day alignment. PRISM day D is the 24 h ending 12:00 UTC (04:00 PST) on D, and the filter's state
-for day D is the state at that moment. Station and SMAP days are Pacific calendar days and well days
-are taken in Pacific time (``date_pst``), so an observation of calendar day D is centred near 12:00
-PST on D. The state after PRISM day D + 1 (window 04:00 PST D to 04:00 PST D + 1, centre 16:00 PST
-D) is about 4 h from that; the state after PRISM day D is about 20 h away. Every observation is
-therefore assimilated on model day D + OBS_TO_MODEL_DAY_OFFSET. ``obs["obs_day"]`` keeps the calendar
-day the sensor reported.
+Day alignment. PRISM day D is taken as the 24 h ending 12:00 UTC (04:00 PST) on D, and the filter's
+state for day D is the state at that instant. Station and SMAP days are Pacific calendar days and
+well days are taken in Pacific time (``date_pst``), so an observation of calendar day D is centred
+near 12:00 PST on D. The state after PRISM day D is 8 h before that; the state after PRISM day D + 1
+is 16 h after it. Each observation is assimilated on model day D + OBS_TO_MODEL_DAY_OFFSET, with the
+offset 0. ``obs["obs_day"]`` keeps the calendar day the sensor reported.
+
+History: on 2026-12-03 the offset was set to 1, by comparing the observation's centre with the
+CENTRE of PRISM's window instead of with the state's instant. The same evening the calendar-2025
+run tested it: the correlation between daily changes in the observations and in the open loop
+peaked with offset 0 at all three corridor stations (1085: 0.32 vs 0.27 at offset 1; 679: 0.48 vs
+0.34; 942: 0.39 vs 0.33; offset -1 lower still). The offset went back to 0. The test is repeated by
+``scripts/check_day_alignment.py`` on any run.
 """
 from __future__ import annotations
 
@@ -36,7 +42,7 @@ import xarray as xr
 log = logging.getLogger("soil_state_inputs")
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_DEPTH_M = 1.0
-OBS_TO_MODEL_DAY_OFFSET = 1   # observation calendar day D -> filter day D + 1 (see module docstring)
+OBS_TO_MODEL_DAY_OFFSET = 0   # observation calendar day D -> filter day D (see module docstring)
 
 
 @dataclass
@@ -235,6 +241,7 @@ def load_inputs(manifest, start, end, bbox=None, smap=True):
     obs["obs_day"] = obs["date"]
     obs["date"] = obs["date"] + pd.Timedelta(days=OBS_TO_MODEL_DAY_OFFSET)
     obs = obs[obs["date"].isin(days)]
+    prov["obs_to_model_day_offset"] = OBS_TO_MODEL_DAY_OFFSET
     prov["obs_day_alignment"] = (f"observation calendar day D (Pacific) assimilated after PRISM day "
                                  f"D+{OBS_TO_MODEL_DAY_OFFSET} (24 h ending 12Z on D+{OBS_TO_MODEL_DAY_OFFSET})")
 

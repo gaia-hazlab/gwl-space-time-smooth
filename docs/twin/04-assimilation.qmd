@@ -714,17 +714,22 @@ Each sensor's record is reduced to one value per day before use:
 ::: {.callout-note}
 ## Aligning a calendar day with PRISM's 12Z day
 
-PRISM's day D is the 24 hours ending at 12:00 UTC (04:00 PST) on D, and the filter's state for day D
-is the state at that moment. A station's day D runs from midnight to midnight PST and is centred near
-noon on D. Compared with the state after PRISM day D, the centres are about 20 hours apart, and rain
-that fell after 04:00 is in the observation but not yet in the model. Compared with the state after
-PRISM day D + 1, whose window is centred at 16:00 PST on D, the gap is about 4 hours.
+PRISM's day D is taken as the 24 hours ending at 12:00 UTC (04:00 PST) on D, and the filter's state
+for day D is the state at that instant. A station's day D runs from midnight to midnight PST and is
+centred near noon on D. The state after PRISM day D is 8 hours before that centre; the state after
+PRISM day D + 1 is 16 hours after it. So every observation of calendar day D is assimilated after
+PRISM day D (`OBS_TO_MODEL_DAY_OFFSET = 0` in `scripts/soil_state_inputs.py`), and wells are dated by
+their Pacific date (`date_pst`) instead of UTC. Each run's `summary.json` records this under
+`inputs.obs_day_alignment`.
 
-So every observation of calendar day D is assimilated after PRISM day D + 1
-(`OBS_TO_MODEL_DAY_OFFSET = 1` in `scripts/soil_state_inputs.py`), and wells are dated by their Pacific
-date (`date_pst`) instead of UTC. Each run's `summary.json` records this under
-`inputs.obs_day_alignment`. Runs before 2026-12-03 18:00 PST (trials 1 and 2) compared calendar
-day D with PRISM day D and dated wells in UTC.
+This was got wrong once and the data caught it. On 3 December 2026 the offset was set to 1, by
+comparing the observation's centre with the centre of PRISM's 24-hour window rather than with the
+instant the state represents (trial 3 used that setting). The calendar-2025 run then tested it
+directly: the correlation between day-to-day changes in each station's observations and in the
+open-loop model is highest with offset 0 at all three corridor stations (0.32, 0.48 and 0.39,
+against 0.27, 0.34 and 0.33 with offset 1). `scripts/check_day_alignment.py` repeats the test on
+any run. It relies on PRISM's date being the day its window ends; the lag test is what confirms
+the alignment, not that label.
 :::
 
 What the filter does not do in time:

@@ -167,7 +167,9 @@ few days and later observations would be ignored. States are clipped to physical
 time, and the filter never pairs them. Each observation is compared with the model at its own place
 and on its own day. The ensemble's covariances spread a correction to nearby cells (and, for wells,
 between the water table and soil moisture), and the model carries it forward to later days. Each observation of Pacific calendar day D
-is assimilated after PRISM day D + 1, whose 24 h window is the closest match (centres about 4 h apart).
+is assimilated after PRISM day D: that state (04:00 PST on D) is 8 h from the observation's centre,
+against 16 h for PRISM day D + 1. A one-day shift used in trial 3 was wrong; the lag test in
+`scripts/check_day_alignment.py` showed it on the 2025 run (section 4, "Checks on the 2025 run").
 The full explanation is in the twin docs: `docs/twin/04-assimilation.qmd`, section "Sensors that never sample the same place at the same
 time".
 
