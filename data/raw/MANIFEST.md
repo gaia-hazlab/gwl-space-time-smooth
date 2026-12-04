@@ -138,6 +138,7 @@ Record of all downloaded datasets with provenance. Update after each download.
 | Raw location | `data/raw/usgs_sepuget_model/` (gitignored); 939 MB with the steady-state inputs and the appendix tables unpacked |
 | Script | `python -m src.data.fetch_usgs_sepuget_model fetch`, then `footprint`. Conversion and comparison: `scripts/convert_sepuget_to_mf6.py` |
 | Grid | 416 rows x 433 columns of 500 ft cells, 13 layers, not rotated. NAD83 Washington State Plane South in US survey feet (EPSG:2286), lower-left corner at 1089289.865537, 562802.71513 ft. Lengths in feet, time in days. |
+| Methods and results | `docs/usgs_sepuget_benchmark.md` |
 | Footprint | `data/processed/usgs_sepuget_model_outline_5070.geojson`, `data/processed/usgs_sepuget_model_footprint.json`, `docs/figures/usgs_sepuget_model_footprint.png` |
 | Notes | Each downloaded file matched the MD5 that ScienceBase publishes. The files are treated as untrusted data: nothing shipped in the archive was executed, and the model inputs are read with FloPy. Downloaded and documented with AI assistance (Claude, acting as the gaia Scientific Coder agent). |
 
