@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -139,11 +140,16 @@ def run(start: str, out_raw: Path, out_monthly: Path) -> pd.DataFrame:
 
 _OGC = "https://api.waterdata.usgs.gov/ogcapi/v0/collections"
 _WINDOW_PARAMS = ("72019", "62611")
+# Seconds to wait before every request. Anonymous use is rate-limited (429, with waits growing to
+# half an hour); a steady slow pace gets through a small box without tripping it. --pause sets it.
+_PAUSE_S = 0.0
 
 
 def _paginate(sess, url, params):
     out = []
     while url is not None:
+        if _PAUSE_S > 0:
+            time.sleep(_PAUSE_S)
         j = _get_with_backoff(sess, url, params).json()
         out.extend(j.get("features", []))
         url, params = next((l["href"] for l in j.get("links", []) if l.get("rel") == "next"), None), None
@@ -194,12 +200,21 @@ def dedupe_field_visits(df: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["site_no", "datetime"]).reset_index(drop=True)
 
 
-def run_window(start: str, end: str, out: Path) -> pd.DataFrame:
-
+def run_window(start: str, end: str, out: Path, bbox_5070=None, continuous: bool = True,
+               tag: str = "") -> pd.DataFrame:
+    """``bbox_5070`` (xmin, ymin, xmax, ymax) narrows the query and the clip to a sub-box of the
+    domain, e.g. the Rainier-Tacoma corridor. ``continuous=False`` skips the 15-min recorders (field
+    visits only), which is what a long-history baseline needs. ``tag`` names the request cache."""
     from src.config.domain import DOMAIN
 
     api_key = os.environ.get("USGS_API_KEY")
-    w, s, e, n = DOMAIN.bbox_4326
+    if bbox_5070 is None:
+        w, s, e, n = DOMAIN.bbox_4326
+    else:
+        bx0, by0, bx1, by1 = bbox_5070
+        tb = Transformer.from_crs(DOMAIN.crs, "EPSG:4326", always_xy=True)
+        lon, lat = tb.transform([bx0, bx0, bx1, bx1], [by0, by1, by0, by1])
+        w, s, e, n = min(lon), min(lat), max(lon), max(lat)     # query box; clipped exactly below
     bb = f"{w},{s},{e},{n}"
     sess = requests.Session()
     sess.headers.update({"Accept": "application/geo+json"})
@@ -216,13 +231,13 @@ def run_window(start: str, end: str, out: Path) -> pd.DataFrame:
         for f in _paginate(sess, f"{_OGC}/time-series-metadata/items",
                            {"f": "json", "bbox": bb, "parameter_code": pc, "limit": "1000"}):
             pr = f["properties"]
-            if pr.get("computation_period_identifier") == "Points" and \
+            if continuous and pr.get("computation_period_identifier") == "Points" and \
                     _overlaps(pr.get("begin"), pr.get("end"), start, end):
                 cont.append((pr["monitoring_location_id"], pc))
     logger.info("window %s..%s: %d sites with field visits, %d continuous series", start, end,
                 len(fm_sites), len(cont))
 
-    cache = Path(f"data/raw/nwis_domain/window_{start}_{end}")      # resume after a 429 block
+    cache = Path(f"data/raw/nwis_domain/window_{start}_{end}{tag}")  # resume after a 429 block
     cache.mkdir(parents=True, exist_ok=True)
 
     def _cached(name, fetch):
@@ -319,6 +334,9 @@ def run_window(start: str, end: str, out: Path) -> pd.DataFrame:
     tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
     df["x_5070"], df["y_5070"] = tf.transform(df.lon.values, df.lat.values)
     x0, y0, x1, y1 = DOMAIN.bounds()
+    if bbox_5070 is not None:
+        x0, y0 = max(x0, bbox_5070[0]), max(y0, bbox_5070[1])
+        x1, y1 = min(x1, bbox_5070[2]), min(y1, bbox_5070[3])
     df["in_grid"] = (df.x_5070 >= x0) & (df.x_5070 < x1) & (df.y_5070 > y0) & (df.y_5070 <= y1)
 
     flag = pd.Series("ok", index=df.index, dtype=object)
@@ -355,10 +373,21 @@ def main():
     ap.add_argument("--out-raw", type=Path, default=Path("data/raw/nwis_domain/gwlevels_domain.parquet"))
     ap.add_argument("--out-monthly", type=Path,
                     default=Path("data/processed/nwis_gwlevels_domain_monthly.parquet"))
+    ap.add_argument("--bbox-5070", type=float, nargs=4, metavar=("XMIN", "YMIN", "XMAX", "YMAX"),
+                    help="with --window: only this EPSG:5070 sub-box of the domain")
+    ap.add_argument("--field-visits-only", action="store_true",
+                    help="with --window: skip continuous recorders")
+    ap.add_argument("--pause", type=float, default=0.0,
+                    help="seconds to sleep before every request (anonymous rate limit)")
     a = ap.parse_args()
+    global _PAUSE_S
+    _PAUSE_S = a.pause
     if a.window:
         s0, s1 = a.window
-        run_window(s0, s1, a.out_window or Path(f"data/processed/nwis_dtw_domain_{s0}_{s1}.parquet"))
+        tag = ("_bbox" if a.bbox_5070 else "") + ("_fv" if a.field_visits_only else "")
+        name = "corridor" if a.bbox_5070 else "domain"
+        run_window(s0, s1, a.out_window or Path(f"data/processed/nwis_dtw_{name}_{s0}_{s1}{tag}.parquet"),
+                   bbox_5070=a.bbox_5070, continuous=not a.field_visits_only, tag=tag)
         return
     run(a.start, a.out_raw, a.out_monthly)
 
