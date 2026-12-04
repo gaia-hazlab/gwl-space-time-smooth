@@ -626,6 +626,110 @@ emulator (ParFlow-ML) the linear forecast no longer applies and the natural gene
 **ensemble Kalman filter** — perturbed-forcing ensemble members propagated through the emulator, with
 the ensemble covariance standing in for $B$ at each step.
 
+## Sensors that never sample the same place at the same time: what the cycling EnKF does
+
+No two of our sensors coincide. The three SNOTEL soil-moisture stations in the Rainier–Tacoma corridor
+report hourly at single points high on the mountain. The wells report at points in the lowlands,
+some continuously and some only at field visits. SMAP sees a 9 km pixel once or twice a day, on a
+2–3 day revisit, and over forest every retrieval carries the "not recommended" flag. The cycling
+ensemble Kalman filter (`src/models/soil_state_enkf.py`, driver `scripts/run_soil_state_enkf.py`;
+methods in `docs/soil_state_reanalysis.md`) never pairs these observations with each other. Each one is
+compared only with the model, at its own place and its own time, and the model is what connects them.
+
+### Space: each sensor has its own observation operator, and the ensemble spreads the correction
+
+The state is root-zone storage $S$ and water-table head $h$ on every 90 m cell. Each observation $y$
+is compared with a model equivalent $\mathcal{H}(x)$ computed from each ensemble member:
+
+| Sensor | Model equivalent $\mathcal{H}(x)$ | Error σ after rescaling | Localization radius $c$ |
+|---|---|---|---|
+| Soil-moisture station | θ in the 90 m cell holding the station | 0.03 m³/m³ | 15 km |
+| Well | water-table depth in the well's cell | 0.25 m | 5 km |
+| SMAP pixel | mean θ over the valid 90 m cells inside the 9 km pixel | 0.04 m³/m³ (0.08 when flagged retrievals are used) | 10 km |
+
+Nothing is regridded. A SMAP pixel informs only the average over its footprint, as in the operator
+table above, and a point sensor informs only its own cell directly.
+
+The correction reaches unobserved cells through the ensemble. Members differ because each gets its own
+perturbed rainfall, temperature and PET, correlated over 25 km. So cells that share weather also share
+errors, and the ensemble covariance between the observed cell and any other cell says how much a
+correction at one should move the other. That covariance is computed from 16–32 members, so far away
+it is mostly sampling noise. The Gaspari–Cohn taper multiplies it to zero at $2c$, with a different
+$c$ for each sensor type.
+
+The same covariance links variables. A soil-moisture observation also moves the water table, and a
+well also moves soil moisture, by as much as the ensemble says the two co-vary at that place. Nothing
+is imposed by hand.
+
+Observations of one day are processed one at a time (serial square-root filter, Whitaker & Hamill
+2002): point sensors first, then SMAP pixels. Each update becomes the prior of the next. With
+independent observation errors this gives the same answer as a joint update of all of them, and it
+never needs a joint covariance across sensors that were never co-located.
+
+What this does not handle:
+
+- **Representativeness.** A probe measures a few cm³ and the model cell is 90 m × 90 m × 1 m. That
+  mismatch is folded into the nominal σ, not modelled.
+- **Depth.** SMAP senses about the top 5 cm and the stations sit at several depths, while the state is
+  a 1 m bucket. Each observation series is rescaled to the open-loop model's mean and variance at its
+  site before use. This matches level and amplitude, not dynamics. A 5 cm layer dries in hours; the
+  bucket does not.
+
+### Time: a daily clock, and the model carries information between observations
+
+The filter has one clock: a day. Each day it
+
+1. advances every member through one PRISM day of weather,
+2. assimilates whatever observations are dated that day, and
+3. moves to the next day.
+
+A day without observations is just step 1. Observations are never interpolated in time, never carried
+forward to a later day, and never paired with an observation from another sensor.
+
+What links a Tuesday SMAP pass to a Thursday station reading is the model state between them. The
+Tuesday correction stays in the ensemble and decays at the model's own rate:
+
+- the **water table** keeps it for weeks to months (recession time scale);
+- **root-zone soil moisture** loses it in about two days, because the bucket drains back to field
+  capacity.
+
+This replaces, for the cycling filter, the Ornstein–Uhlenbeck down-weighting of stale observations
+described above. There the age of an observation had to be accounted for in the weight, because the
+estimator had no forecast step. Here the forecast step does that job: an observation enters on its own
+day, and the model physics decides how long it matters.
+
+Each sensor's record is reduced to one value per day before use:
+
+- **Stations**: mean of the hourly values over the Pacific Standard Time calendar day. Only sensors
+  at or above 1 m are used, and only on days with at least two depths.
+- **Wells**: mean of the day's readings over the Pacific calendar day.
+- **SMAP**: mean of the usable morning (~06:00 local) and evening (~18:00 local) retrievals stored in
+  that day's file.
+
+::: {.callout-note}
+## Aligning a calendar day with PRISM's 12Z day
+
+PRISM's day D is the 24 hours ending at 12:00 UTC (04:00 PST) on D, and the filter's state for day D
+is the state at that moment. A station's day D runs from midnight to midnight PST and is centred near
+noon on D. Compared with the state after PRISM day D, the centres are about 20 hours apart, and rain
+that fell after 04:00 is in the observation but not yet in the model. Compared with the state after
+PRISM day D + 1, whose window is centred at 16:00 PST on D, the gap is about 4 hours.
+
+So every observation of calendar day D is assimilated after PRISM day D + 1
+(`OBS_TO_MODEL_DAY_OFFSET = 1` in `scripts/soil_state_inputs.py`), and wells are dated by their Pacific
+date (`date_pst`) instead of UTC. Each run's `summary.json` records this under
+`inputs.obs_day_alignment`. Runs before 2026-12-03 18:00 PST (trials 1 and 2) compared calendar
+day D with PRISM day D and dated wells in UTC.
+:::
+
+What the filter does not do in time:
+
+- It is a filter, not a smoother: a December observation corrects December onward, never November.
+  A smoother would let later data revise earlier days.
+- Times within a day are ignored. A 06:00 SMAP pass and a 23:00 station mean are treated as
+  simultaneous. Doing better needs a sub-daily model step and an asynchronous (4D) ensemble filter,
+  which uses the ensemble's time correlations to place each observation at its own hour.
+
 ## When the linear-Gaussian filter stops being honest: dynamic Bayesian networks
 
 A Kalman filter is the special case of a **dynamic Bayesian network** (DBN) in which every transition

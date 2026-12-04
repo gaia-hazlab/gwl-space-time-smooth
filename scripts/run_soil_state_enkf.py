@@ -204,12 +204,17 @@ def main():
                     help="EPSG:5070 subset of the domain, for a quick run")
     ap.add_argument("--no-smap", action="store_true")
     ap.add_argument("--no-state-zarr", action="store_true")
+    ap.add_argument("--smap-sigma", type=float, default=None,
+                    help="SMAP observation error after rescaling (default %.2f); raise it when "
+                         "assimilating retrievals flagged not-recommended" % SIGMA["smap"])
     ap.add_argument("--checkpoint-dates", nargs="*", default=[],
                     help="save the full analysis ensemble at the end of these days (forecast starts)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if a.smap_sigma is not None:
+        SIGMA["smap"] = a.smap_sigma
 
     inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=not a.no_smap)
     inp.sites["cell"] = site_cells(inp, inp.sites)

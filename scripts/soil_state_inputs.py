@@ -12,6 +12,14 @@ Everything is put on the 90 m domain grid (or a --bbox subset of it):
 
 In-situ station theta is the mean of the qc_ok sensor depths at or above 1 m on each day, and
 needs at least two depths that day. That is a crude match to a 1 m bucket and is stated as such.
+
+Day alignment. PRISM day D is the 24 h ending 12:00 UTC (04:00 PST) on D, and the filter's state
+for day D is the state at that moment. Station and SMAP days are Pacific calendar days and well days
+are taken in Pacific time (``date_pst``), so an observation of calendar day D is centred near 12:00
+PST on D. The state after PRISM day D + 1 (window 04:00 PST D to 04:00 PST D + 1, centre 16:00 PST
+D) is about 4 h from that; the state after PRISM day D is about 20 h away. Every observation is
+therefore assimilated on model day D + OBS_TO_MODEL_DAY_OFFSET. ``obs["obs_day"]`` keeps the calendar
+day the sensor reported.
 """
 from __future__ import annotations
 
@@ -28,6 +36,7 @@ import xarray as xr
 log = logging.getLogger("soil_state_inputs")
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_DEPTH_M = 1.0
+OBS_TO_MODEL_DAY_OFFSET = 1   # observation calendar day D -> filter day D + 1 (see module docstring)
 
 
 @dataclass
@@ -148,7 +157,7 @@ def _wells(path):
     cols = {c.lower(): c for c in d.columns}
     pick = lambda *names: next(cols[n] for n in names if n in cols)
     site, x, y = pick("site", "site_no", "site_id"), pick("x", "x_5070"), pick("y", "y_5070")
-    t, v = pick("datetime", "date", "time"), pick("dtw_m", "depth_to_water_m")
+    t, v = pick("date_pst", "datetime", "date", "time"), pick("dtw_m", "depth_to_water_m")
     if "qc_ok" in d.columns:
         d = d[d["qc_ok"].astype(bool)]
     d = d[[site, x, y, t, v]].dropna()
@@ -168,7 +177,7 @@ def load_inputs(manifest, start, end, bbox=None, smap=True):
         else json.loads(Path(manifest).read_text())
     P = man["products"]
     path = lambda k: ROOT / P[k]["path"]
-    prov = {k: {kk: P[k].get(kk) for kk in ("path", "status", "source")} for k in P}
+    prov = {k: {kk: P[k].get(kk) for kk in ("path", "status", "source", "quality") if kk in P[k]} for k in P}
 
     soil = xr.open_zarr(path("soil"), consolidated=False)
     soil = _subset(soil, bbox)
@@ -220,6 +229,14 @@ def load_inputs(manifest, start, end, bbox=None, smap=True):
         from scripts.soil_state_smap import load_smap
         so, smap_blocks = load_smap(path("smap_l3e_daily"), P["smap_l3e_daily"], xs, ys, valid, days)
         obs = pd.concat([obs, so], ignore_index=True)
+
+    # align calendar-day observations with the PRISM 12Z day (module docstring)
+    obs = obs.copy()
+    obs["obs_day"] = obs["date"]
+    obs["date"] = obs["date"] + pd.Timedelta(days=OBS_TO_MODEL_DAY_OFFSET)
+    obs = obs[obs["date"].isin(days)]
+    prov["obs_day_alignment"] = (f"observation calendar day D (Pacific) assimilated after PRISM day "
+                                 f"D+{OBS_TO_MODEL_DAY_OFFSET} (24 h ending 12Z on D+{OBS_TO_MODEL_DAY_OFFSET})")
 
     x0, y0 = float(xs[0]), float(ys[0])
     log.info("grid %s, %d valid cells; %d days; sites: %s; smap pixels %d; obs %s",

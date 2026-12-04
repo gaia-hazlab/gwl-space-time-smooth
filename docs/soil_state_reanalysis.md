@@ -121,6 +121,14 @@ After the update, the ensemble spread is relaxed halfway back to its value befor
 ("relaxation to prior spread", RTPS, α = 0.5). Without that step the spread would collapse after a
 few days and later observations would be ignored. States are clipped to physical bounds afterwards.
 
+**Sensors that never coincide.** The stations, wells and SMAP never sample the same place at the same
+time, and the filter never pairs them. Each observation is compared with the model at its own place
+and on its own day. The ensemble's covariances spread a correction to nearby cells and between soil
+moisture and the water table, and the model carries it forward to later days. Each observation of Pacific calendar day D
+is assimilated after PRISM day D + 1, whose 24 h window is the closest match (centres about 4 h apart).
+The full explanation is in the twin docs: `docs/twin/04-assimilation.qmd`, section "Sensors that never sample the same place at the same
+time".
+
 **Scoring.** About 30% of stations and wells are held out and never assimilated. On those sites we
 compare the open loop and the analysis with the rescaled observations, using:
 

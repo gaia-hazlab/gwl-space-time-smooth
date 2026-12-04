@@ -91,3 +91,6 @@ data/raw/geology/
 
 # PRISM daily GeoTIFF downloads (GBs; the derived zarr is the product, provenance in data/raw/MANIFEST.md)
 data/raw/prism_daily/
+
+# soil-state EnKF run outputs (state zarr, ensemble checkpoints, figures); results go to the dashboard
+data/processed/soil_state_enkf/

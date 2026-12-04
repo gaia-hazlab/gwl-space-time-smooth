@@ -3,7 +3,10 @@
 The staged store (src/data/fetch_smap.py --daily) keeps the native 9 km EASE-Grid 2.0 pixels, AM
 and PM passes separately, with the retrieval quality flag. Here, per pixel and day:
 
-  * a pass is used only if bit 0 of its retrieval_qual_flag is clear ("recommended quality");
+  * a pass is used only if bit 0 of its retrieval_qual_flag is clear ("recommended quality"),
+    unless the manifest entry sets "quality": "all". Over the forested Cascades every retrieval has
+    bit 0 set (vegetation water content above the SMAP threshold), so a run there must either use
+    flagged retrievals with a larger error (run script --smap-sigma) or go without SMAP;
   * the value is the mean of the usable AM and PM retrievals;
   * the pixel's model equivalent is the mean root-zone theta over the valid 90 m cells whose centres
     fall in it (data/processed/smap_ease9km_pixel_id_90m.tif), so pixels cut by the run's edge or by
@@ -50,16 +53,20 @@ def load_smap(path, entry, xs, ys, valid, days):
 
     ny, nx = ds.sizes["y"], ds.sizes["x"]
     r, c = np.divmod(blocks["pixel"].to_numpy(), nx)
+    use_all = entry.get("quality", "recommended") == "all"
     vals = []
     for p in ("am", "pm"):
         th = ds[f"theta_{p}"].values[:, r, c]
         q = ds[f"qual_flag_{p}"].values[:, r, c]
-        ok = np.isfinite(th) & np.isfinite(q) & ((np.nan_to_num(q).astype(int) & 1) == 0)
+        ok = np.isfinite(th) & (use_all | (np.isfinite(q) & ((np.nan_to_num(q).astype(int) & 1) == 0)))
         vals.append(np.where(ok, th, np.nan))
-    with np.errstate(all="ignore"):
+    import warnings
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)      # all-NaN days are expected
         v = np.nanmean(np.stack(vals), axis=0)              # (time, pixel)
     t = pd.to_datetime(ds["time"].values)
     obs = pd.DataFrame(v, index=t, columns=blocks.index).stack().rename("value").reset_index()
     obs.columns = ["date", "site", "value"]
+    obs = obs[np.isfinite(obs["value"])]
     obs["kind"] = "smap"
     return obs[["site", "kind", "date", "value"]], blocks[["cells", "x", "y", "n_cells"]]
