@@ -27,8 +27,9 @@ The user's decisions on 2026-12-03:
 
 ## Where things are
 
-- **Branch:** `soil-state-enkf`. The last push was d3c4f53. Commits after it are local only, so
-  push before working from another machine.
+- **Branch:** `soil-state-enkf`, pushed to origin through commit 028c3d7 (2026-12-03 21:20 PST).
+  Pushes go over SSH and work. `gh` commands (issues, PR comments) still need the token fix
+  below. Push again before working from another machine.
 - **Methods doc**, for geophysicists, hydrologists and atmospheric scientists:
   `docs/soil_state_reanalysis.md`. Keep it current with every technical change.
 - **Twin doc on assimilation:** `docs/twin/04-assimilation.qmd`. It includes the sections on sensors
