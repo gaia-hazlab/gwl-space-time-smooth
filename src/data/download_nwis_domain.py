@@ -172,6 +172,28 @@ def _site_meta(sess, ids, api_key):
     return pd.DataFrame(rows)
 
 
+def dedupe_field_visits(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per field visit. USGS stores each visit twice in this domain: 72019 (measured depth
+    below land surface) and 62611 (level above NAVD88). Keep the 72019 row and record on it
+    ``dtw_via_level_minus_direct_m`` = (altitude - 62611 level) - 72019 depth: the datum/altitude bias
+    the continuous (62611-derived) dtw carries at that site. Idempotent.
+    """
+    fv = df.obs_type.eq("field_visit")
+    f = df[fv]
+    lvl = (f[f.parameter_code == "62611"].groupby(["site_no", "datetime"]).dtw_m.first()
+           .rename("_lvl"))
+    direct = f[f.parameter_code == "72019"].join(lvl, on=["site_no", "datetime"])
+    if "dtw_via_level_minus_direct_m" not in direct:
+        direct["dtw_via_level_minus_direct_m"] = np.nan
+    direct["dtw_via_level_minus_direct_m"] = direct["dtw_via_level_minus_direct_m"].fillna(
+        direct["_lvl"] - direct["dtw_m"])
+    have72019 = set(map(tuple, direct[["site_no", "datetime"]].values))
+    only_lvl = f[(f.parameter_code == "62611") &
+                 np.array([k not in have72019 for k in map(tuple, f[["site_no", "datetime"]].values)], bool)]
+    out = pd.concat([df[~fv], direct.drop(columns="_lvl"), only_lvl], ignore_index=True)
+    return out.sort_values(["site_no", "datetime"]).reset_index(drop=True)
+
+
 def run_window(start: str, end: str, out: Path) -> pd.DataFrame:
 
     from src.config.domain import DOMAIN
@@ -313,6 +335,7 @@ def run_window(start: str, end: str, out: Path) -> pd.DataFrame:
             "land_surface_alt_m", "alt_accuracy_m", "vertical_datum", "well_depth_m", "hole_depth_m"]
     df = df[[c for c in cols if c in df]].sort_values(["site_no", "datetime"]).reset_index(drop=True)
     df = df[df.in_grid & df.date_pst.between(pd.Timestamp(start), pd.Timestamp(end))].reset_index(drop=True)
+    df = dedupe_field_visits(df)
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out, index=False)
     bt = df.groupby("obs_type").agg(sites=("site_no", "nunique"), rows=("dtw_m", "size"))

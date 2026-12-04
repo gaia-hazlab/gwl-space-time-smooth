@@ -126,6 +126,17 @@ Record of all downloaded datasets with provenance. Update after each download.
 | Output | `data/processed/lithology_domain_90m.tif`, uint8, classes 0 unconsolidated / 1 fractured_bedrock / 2 young_volcanic / 3 crbg, nodata 255, grid western-cascades-v0.4 |
 | Notes | This release has no `LITHOLOGY` field, so the starter crosswalk did not apply. The legend text `MAP_UNIT_100K_SYMBOL` is wrong for some units (457 of 478 `Qgo` outwash polygons in the domain read "Mesozoic metavolcanic rocks"); the crosswalk ignores it. Water (`wtr`) and glacier ice (`ice`) stay nodata on purpose: 8.07% of the grid. One Port Townsend polygon (`Qc(o)?`) has no DMU row. The GAIA lithology STAC catalog returned HTTP 404 on 2026-12-03. Downloaded, staged and documented with AI assistance (Claude, acting as the gaia Data Engineer agent). |
 
+## Soil-state filter inputs, daily, 2025-01-01 to 2026-06-30
+
+The time-varying inputs were first staged for 2025-09-01..2026-06-30 and extended back to 2025-01-01 on 2026-12-03 to cover the 2025 floods. Each backfill was fetched as its own window and joined with `src/data/merge_time_windows.py`, which refuses mismatched coordinates, variables or columns. Product details, counts and known problems live in `data/processed/soil_state_inputs.json` (regenerate with `src/data/soil_state_manifest.py`). Staged with AI assistance (Claude, acting as the gaia Data Engineer agent).
+
+| Product | Source | Windows fetched (2026-12-03) | Joined file | Notes |
+|---------|--------|------------------------------|-------------|-------|
+| PRISM daily ppt/tmean/tmax/tmin + Hargreaves-Samani PET | PRISM web service, `https://services.nacse.org/prism/data/get/us/4km/{elem}/{yyyymmdd}`; daily grids cached in `data/raw/prism_daily/` | 2025-01-01..2025-08-31 (`prism_daily_2025-01_2025-08.zarr`) + 2025-09-01..2026-06-30 | `data/processed/prism_daily_2025-01_2026-06.zarr`, 546 days, none missing | 25 no-data cells per day; recent months can still be revised by PRISM |
+| In-situ soil moisture per depth | USDA NRCS AWDB REST (SNOTEL); no USCRN or SCAN station in the domain | refetched in one pass, 2025-01-01..2026-06-30 | `data/processed/insitu_sm_daily_per_depth.parquet`, 11,466 rows, 5 stations, 21 station-depths | 3 stations have QC-ok data; AWDB no longer returns 2 values present in the earlier fetch |
+| NWIS depth to water | USGS Water Data OGC API (`api.waterdata.usgs.gov/ogcapi/v0`), anonymous, rate-limited (429) | 2025-01-01..2025-08-31 + 2025-09-01..2026-06-30, request cache in `data/raw/nwis_domain/window_*` | `data/processed/nwis_dtw_domain_2025-01-01_2026-06-30.parquet`, 21,312 rows, 129 sites | 121 of 129 wells are in south Seattle to Kent; one well lies in the Rainier-Tacoma corridor |
+| SMAP L3E daily | NASA NSIDC SPL3SMP_E v006 via earthaccess (Earthdata login from `~/.netrc`) | 2025-01-01..2025-08-31 (`smap_l3e_daily_2025-01_2025-08.zarr`) + 2025-09-01..2026-06-30 | `data/processed/smap_l3e_daily_2025-01_2026-06.zarr`, 546 days, 545 granules | No granule for 2025-03-18; no recommended-quality retrieval over the Rainier-Tacoma corridor on any day |
+
 ## Covariates (deferred)
 
 | Dataset | Source | Resolution | Status | Notes |

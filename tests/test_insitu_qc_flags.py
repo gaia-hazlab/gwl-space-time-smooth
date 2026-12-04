@@ -37,3 +37,20 @@ def test_window_overlap():
     assert not _overlaps("2026-07-28T00:00:00", "2026-11-30T00:00:00", s, e)
     assert _overlaps("2026-06-30T12:00:00", None, s, e)           # no end = still running
     assert not _overlaps("2026-07-01T00:00:00", None, s, e)
+
+
+def test_field_visit_dedupe_keeps_direct_depth_and_records_offset():
+    import pandas as pd
+
+    from src.data.download_nwis_domain import dedupe_field_visits
+
+    t = pd.Timestamp("2026-01-05T18:00Z")
+    df = pd.DataFrame({
+        "site_no": ["A", "A", "A"], "datetime": [t, t, t + pd.Timedelta(days=1)],
+        "obs_type": ["field_visit", "field_visit", "continuous_daily_mean"],
+        "parameter_code": ["72019", "62611", "62611"], "dtw_m": [3.00, 3.25, 3.1]})
+    out = dedupe_field_visits(df)
+    fv = out[out.obs_type == "field_visit"]
+    assert len(fv) == 1 and fv.parameter_code.iloc[0] == "72019"
+    assert abs(fv.dtw_via_level_minus_direct_m.iloc[0] - 0.25) < 1e-9
+    assert len(out) == 2 and len(dedupe_field_visits(out)) == 2

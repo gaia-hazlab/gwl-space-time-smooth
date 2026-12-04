@@ -1,6 +1,6 @@
 {
   "window": [
-    "2025-09-01",
+    "2025-01-01",
     "2026-06-30"
   ],
   "grid": {
@@ -24,7 +24,7 @@
       48.321
     ]
   },
-  "generated_utc": "2026-12-03T23:35:15+00:00",
+  "generated_utc": "2026-12-04T01:15:40+00:00",
   "generated_by": "src/data/soil_state_manifest.py (staging done with AI assistance: Claude, acting as the gaia Data Engineer agent)",
   "products": {
     "domain_grid": {
@@ -178,9 +178,9 @@
       ]
     },
     "forcing_prism_daily": {
-      "path": "data/processed/prism_daily_2025-09_2026-06.zarr",
+      "path": "data/processed/prism_daily_2025-01_2026-06.zarr",
       "status": "staged",
-      "size_mb": 12.4,
+      "size_mb": 21.8,
       "variables": [
         "pet_mm",
         "precip_mm",
@@ -189,32 +189,32 @@
         "tmin_c"
       ],
       "units": {
-        "tmean_c": "degC",
-        "tmin_c": "degC",
         "pet_mm": "mm/day",
+        "precip_mm": "mm/day",
         "tmax_c": "degC",
-        "precip_mm": "mm/day"
+        "tmean_c": "degC",
+        "tmin_c": "degC"
       },
       "time_span": [
-        "2025-09-01",
+        "2025-01-01",
         "2026-06-30"
       ],
-      "n_days": 303,
+      "n_days": 546,
       "n_missing_days": 0,
       "grid": "native PRISM 2.5 arc-min (~4 km), NAD83 lon/lat, 45 x 58",
       "source": "PRISM web service (services.nacse.org), 4 km daily",
-      "rerun": "pixi run python -m src.data.fetch_prism_daily --start 2025-09-01 --end 2026-06-30 --out data/processed/prism_daily_2025-09_2026-06.zarr",
+      "rerun": "pixi run python -m src.data.fetch_prism_daily --start 2025-01-01 --end 2025-08-31 --out data/processed/prism_daily_2025-01_2025-08.zarr && pixi run python -m src.data.merge_time_windows zarr data/processed/prism_daily_2025-01_2025-08.zarr data/processed/prism_daily_2025-09_2026-06.zarr --out data/processed/prism_daily_2025-01_2026-06.zarr   (the second input comes from `... fetch_prism_daily --start 2025-09-01 --end 2026-06-30 --out data/processed/prism_daily_2025-09_2026-06.zarr`)",
       "problems": [
         "25 PRISM no-data cells per day (fixed mask, same every day).",
         "PET is Hargreaves-Samani (FAO-56 Eq. 52) from tmax/tmin/tmean, NOT Hamon: no Hamon implementation exists in src/ or old/; the repo replaced Hamon with HS (src/data/fetch_prism_monthly.py docstring) and the twin consumes this pet_mm.",
-        "NOT regridded to 90 m: consumers call reproject_match on the 4 km field (as notebooks/make_twin_gif.py does). A 90 m daily cube is 303 x 1890 x 1567 float32 = 3.6 GB per variable (~18 GB for 5), over the 15 GB per-product limit.",
+        "NOT regridded to 90 m: consumers call reproject_match on the 4 km field (as notebooks/make_twin_gif.py does). A 90 m daily cube is 546 x 1890 x 1567 float32 = 6.5 GB per variable, over the 15 GB per-product limit for 5 variables.",
         "Recent months may still be PRISM provisional and can be revised (spring 2026 files show release numbers 7-8)."
       ]
     },
     "insitu_soil_moisture_daily": {
       "path": "data/processed/insitu_sm_daily_per_depth.parquet",
       "status": "staged",
-      "size_mb": 0.04,
+      "size_mb": 0.05,
       "variables": [
         "network",
         "station",
@@ -246,30 +246,30 @@
         "elev_m": "m"
       },
       "time_span": [
-        "2025-09-01",
+        "2025-01-01",
         "2026-06-30"
       ],
-      "n_rows": 6363,
+      "n_rows": 11466,
       "n_stations": 5,
       "n_stations_with_qc_ok_data": 3,
       "n_station_depths": 21,
-      "n_qc_ok_station_depth_days": 3357,
+      "n_qc_ok_station_depth_days": 5811,
       "networks": {
         "SNTL": 5
       },
       "qc_flag_counts": {
-        "ok": 3357,
-        "missing": 2727,
-        "frozen": 205,
-        "flatline": 74
+        "ok": 5811,
+        "missing": 4931,
+        "frozen": 415,
+        "flatline": 309
       },
       "per_station_qc_ok_days": {
-        "1085:WA:SNTL": 1454,
-        "679:WA:SNTL": 1068,
-        "942:WA:SNTL": 835
+        "1085:WA:SNTL": 2560,
+        "679:WA:SNTL": 1931,
+        "942:WA:SNTL": 1320
       },
       "source": "USDA NRCS AWDB REST (SMV daily mean; SMS instantaneous fallback; STV soil temp) + NOAA USCRN CRND0103",
-      "rerun": "pixi run python -m src.data.fetch_insitu_sm --per-depth --start 2025-09-01 --end 2026-06-30",
+      "rerun": "pixi run python -m src.data.fetch_insitu_sm --per-depth --start 2025-01-01 --end 2026-06-30   (one fetch over the whole window, so the flatline run test is not cut at a window boundary)",
       "problems": [
         "No SCAN or SNOWLITE station with soil moisture lies in DOMAIN.bbox_4326; only SNOTEL.",
         "No USCRN station lies in the bbox (nearest: Darrington 21 NNE at 48.54 N, north of the 48.321 N edge).",
@@ -277,26 +277,151 @@
         "QC is flagged, not applied: use qc_ok. frozen = daily mean soil temperature <= 0 C at that depth; flatline = >= 14 identical consecutive daily values.",
         "AWDB returns soil temperature in degF regardless of unitSystem; converted here. src/data/fetch_snotel.py compares STO to 0.0 as if degC, so its frozen mask fires only below about -18 C (not fixed there; monthly path not used by this staging).",
         "fetch_snotel.CANDIDATE_DEPTHS_IN misses real sensors (-24 in Sasse Ridge, -32 in Cayuse Pass); the per-depth path reads depths from station metadata instead.",
-        "Point sensors at 1,268-1,603 m elevation; none in the lowland."
+        "Point sensors at 1,268-1,603 m elevation; none in the lowland.",
+        "Refetched 2025-01-01..2026-06-30 in one pass on 2026-12-03, replacing the 2025-09-01..2026-06-30 table: all 6,363 earlier rows are present; AWDB now returns no value for 2 of them (1085:WA:SNTL at 0.2032 m on 2025-09-29 and 2026-01-01, previously 0.128 and 0.381 m3/m3), so they changed from ok to missing."
       ]
     },
     "wells_dtw": {
-      "path": "data/processed/nwis_dtw_domain_2025-09-01_2026-06-30.parquet",
-      "status": "pending",
-      "rerun": "pixi run python -m src.data.download_nwis_domain --window 2025-09-01 2026-06-30"
+      "path": "data/processed/nwis_dtw_domain_2025-01-01_2026-06-30.parquet",
+      "status": "staged",
+      "size_mb": 0.38,
+      "variables": [
+        "site_no",
+        "monitoring_location_id",
+        "site_name",
+        "lon",
+        "lat",
+        "x_5070",
+        "y_5070",
+        "in_grid",
+        "datetime",
+        "date_pst",
+        "obs_type",
+        "parameter_code",
+        "dtw_m",
+        "dtw_min_m",
+        "dtw_max_m",
+        "n_raw",
+        "approval_status",
+        "qualifier",
+        "qc_flag",
+        "qc_ok",
+        "land_surface_alt_m",
+        "alt_accuracy_m",
+        "vertical_datum",
+        "well_depth_m",
+        "hole_depth_m",
+        "dtw_via_level_minus_direct_m"
+      ],
+      "units": {
+        "dtw_m": "m below land surface, positive down",
+        "x_5070": "m EPSG:5070",
+        "well_depth_m": "m",
+        "land_surface_alt_m": "m NAVD88",
+        "alt_accuracy_m": "m"
+      },
+      "time_span": [
+        "2025-01-01 20:00:00+00:00",
+        "2026-06-30 20:00:00+00:00"
+      ],
+      "n_rows": 21312,
+      "n_sites": 129,
+      "by_obs_type": {
+        "continuous_daily_mean": {
+          "sites": 60,
+          "rows": 20883
+        },
+        "field_visit": {
+          "sites": 129,
+          "rows": 429
+        }
+      },
+      "n_sites_both_types": 60,
+      "n_sites_with_well_depth": 126,
+      "qc_flag_counts": {
+        "ok": 21306,
+        "disturbed_qualifier": 4,
+        "above_land_surface": 2
+      },
+      "approval_status_counts": {
+        "Provisional": 15308,
+        "Approved": 6004
+      },
+      "source": "USGS Water Data OGC API (api.waterdata.usgs.gov/ogcapi/v0): field-measurements 72019/62611 + continuous 62611 (15-min -> daily mean) + monitoring-locations",
+      "rerun": "pixi run python -m src.data.download_nwis_domain --window 2025-09-01 2026-06-30 && pixi run python -m src.data.download_nwis_domain --window 2025-01-01 2025-08-31 && pixi run python -m src.data.merge_time_windows parquet data/processed/nwis_dtw_domain_2025-01-01_2025-08-31.parquet data/processed/nwis_dtw_domain_2025-09-01_2026-06-30.parquet --out data/processed/nwis_dtw_domain_2025-01-01_2026-06-30.parquet --dedupe-on monitoring_location_id datetime parameter_code obs_type",
+      "problems": [
+        "Continuous recorders report 62611 (level above NAVD88); dtw = NAVD88 land-surface altitude - level. The altitude error (alt_accuracy_m) is a per-site BIAS in dtw, not random noise; treat it as such in R.",
+        "Continuous rows are daily means of 15-min data, with the day in fixed UTC-8 and the timestamp set to 12:00 PST; n_raw, dtw_min_m and dtw_max_m are kept.",
+        "Most continuous values in the window are USGS Provisional (see approval_status).",
+        "Disturbed field readings (pumping, recently pumped, ...) are kept with qc_flag disturbed_qualifier, not dropped (4 field visits in 2025-02/2025-08, qualifier 'above;pumping').",
+        "USGS stores each field visit twice (72019 depth and 62611 level). Deduped to the 72019 row (429 visits over 2025-01-01..2026-06-30); dtw_via_level_minus_direct_m on that row is the datum/altitude bias of the level-derived dtw. It is 0 at 119 of 129 sites (6 have no 62611 pair); 4 adjacent continuous sites (473801122225301, 473802122230301, 473805122225301, 473806122225301) share -0.713 m: their continuous dtw reads 0.71 m too shallow against the direct tape measurements. Correct or inflate R there.",
+        "Site 473707122211301 has 2 field visits with dtw -5.2 and -6.4 m (water above land surface): flagged above_land_surface, kept. Likely flowing/artesian or a datum problem; its continuous record is 43 days.",
+        "121 of 129 wells lie in one 10 x 25 km patch (47.47-47.66 N, 122.22-122.43 W; south Seattle to Renton/Kent) out of a 141 x 170 km domain. The other 8 (46.99-48.12 N) each have ONE field visit, in 2025-01..08 (mostly 2025-08-18..20). Only one well, 470345122100701 near Buckley (1 visit, 2025-08-18), lies in the Rainier-Tacoma corridor box (-2000000 2900000 -1925000 2985000, EPSG:5070).",
+        "Staged in two windows (2025-01-01..2025-08-31 and 2025-09-01..2026-06-30) with the same code and joined by src.data.merge_time_windows; no key appeared in both. 13 sites report only before 2025-09-01 and 17 only after; 43 of 60 continuous recorders span both windows."
+      ]
     },
     "smap_l3e_daily": {
-      "path": "data/processed/smap_l3e_daily_2025-09_2026-06.zarr",
-      "status": "pending",
-      "rerun": "pixi run python -m src.data.fetch_smap --daily --start 2025-09-01 --end 2026-06-30 --output data/processed/smap_l3e_daily_2025-09_2026-06.zarr",
-      "source": "NASA NSIDC SPL3SMP_E v006 via earthaccess",
+      "path": "data/processed/smap_l3e_daily_2025-01_2026-06.zarr",
+      "status": "staged",
+      "size_mb": 1.03,
+      "variables": [
+        "granule_read",
+        "lat",
+        "lon",
+        "pixel_id",
+        "qual_flag_am",
+        "qual_flag_pm",
+        "theta_am",
+        "theta_error_am",
+        "theta_error_pm",
+        "theta_pm",
+        "x_5070",
+        "y_5070"
+      ],
+      "units": {
+        "theta_am": "m3/m3",
+        "theta_pm": "m3/m3",
+        "theta_error_am": "m3/m3",
+        "theta_error_pm": "m3/m3"
+      },
+      "time_span": [
+        "2025-01-01",
+        "2026-06-30"
+      ],
+      "n_days": 546,
+      "n_granules_read": 545,
+      "grid": "EASE-Grid 2.0 M09 native (EPSG:6933, 9.008 km)",
+      "shape": [
+        19,
+        27
+      ],
+      "recommended_quality_cell_days": {
+        "am": 3547,
+        "pm": 2895
+      },
+      "source": "SMAP SPL3SMP_E v006 (NASA NSIDC DAAC) via earthaccess",
+      "rerun": "pixi run python -m src.data.fetch_smap --daily --start 2025-09-01 --end 2026-06-30 --output data/processed/smap_l3e_daily_2025-09_2026-06.zarr && pixi run python -m src.data.fetch_smap --daily --start 2025-01-01 --end 2025-08-31 --output data/processed/smap_l3e_daily_2025-01_2025-08.zarr && pixi run python -m src.data.merge_time_windows zarr data/processed/smap_l3e_daily_2025-01_2025-08.zarr data/processed/smap_l3e_daily_2025-09_2026-06.zarr --out data/processed/smap_l3e_daily_2025-01_2026-06.zarr",
+      "footprint": {
+        "pixel_id_raster": "data/processed/smap_ease9km_pixel_id_90m.tif",
+        "definition": "int32 on DOMAIN 90 m; value = pixel_id of the EASE-2 M09 pixel holding the 90 m cell centre (= row*nx+col of the Zarr y/x; Zarr var pixel_id); -1 outside. H for pixel k = mean of the 90 m state over cells with id k.",
+        "pixel_centres": "Zarr vars x_5070/y_5070 (EPSG:5070 m), lat/lon",
+        "rebuild": "pixi run python -m src.data.fetch_smap --daily --pixel-id-only"
+      },
       "problems": [
-        "NOT fetched: ~/.netrc exists but has no 'machine urs.earthdata.nasa.gov' entry (checked by src.data.preconditions.require_netrc on 2026-12-03). Code is ready; a credential-free CMR dry run found 303 granules covering 303/303 days (`... fetch_smap --daily --dry-run --start 2025-09-01 --end 2026-06-30`)."
+        "Native 9 km EASE-Grid 2.0; not regridded on purpose.",
+        "Recommended-quality retrievals (retrieval_qual_flag bit 0 clear) are rare over this forested domain: counts above are over the full 19x27 window; over the 340 pixels touching the grid, in 2025-09-01..2026-06-30 only, they were 833 AM and 664 PM of 103,020 cell-days (150 AM / 123 PM days with any), 6-10 days per month in Dec-Feb. Finite retrievals exist on ~45-50% of cell-days; the rest are flagged, mostly for vegetation. Decide explicitly whether to assimilate flagged retrievals.",
+        "Edge pixels only partly cover the grid (as few as ~1,070 of ~10,020 90 m cells); the operator averages only over the in-grid part.",
+        "qual_flag_* stored as float32 (NaN = fill); cast to int for bit tests.",
+        "No raw granules on disk: hyperslabs are read over HTTPS via earthaccess.open.",
+        "2025-01-01..2025-08-31 was fetched separately (smap_l3e_daily_2025-01_2025-08.zarr) and joined to the 2025-09-01..2026-06-30 store with src.data.merge_time_windows, which requires identical coordinates and static fields.",
+        "No SPL3SMP_E granule exists for 2025-03-18 (CMR search); that day is all-NaN with granule_read = False.",
+        "Jan-Feb 2025 has almost no recommended-quality retrievals (2 AM and 0 PM cell-days over the 19x27 window in 59 days; bit causes not checked, frozen ground and snow are the likely reasons), so the filter gets essentially no SMAP updates before March 2025."
       ]
     },
     "lithology": {
       "path": "data/processed/lithology_domain_90m.tif",
       "status": "staged",
+      "size_mb": 0.14,
       "source": "WA DNR 1:100,000 surface geology (ger_portal_surface_geology_100k.zip, Last-Modified 2026-02-19, sha256 ec94811c...a8a7), SURFACE_100K_MAP_UNIT joined to SURFACE_100K_DMU",
       "crosswalk": "data/processed/lithology_crosswalk.json",
       "grid": "western-cascades-v0.4",
@@ -323,7 +448,7 @@
       "rerun": "pixi run python -m src.data.prepare_dnr_geology --gdb data/raw/geology/extracted/WGS_100K_SURFACE_GEOLOGY.gdb --output data/raw/geology/wa_dnr_geol.gpkg && pixi run python -m src.data.rasterize_geology --geology data/raw/geology/wa_dnr_geol.gpkg --crosswalk data/processed/lithology_crosswalk.json --like data/processed/domain_grid_90m.tif --output data/processed/lithology_domain_90m.tif",
       "notes": [
         "Crosswalk is rule-based on the DNR unit code and PROVISIONAL: not reviewed by a geologist. Age-split decisions are listed in the crosswalk under _age_split_decisions.",
-        "Nodata (8.07% of the grid) is water (224,667 cells) and glacier ice (14,241 cells) left unmapped on purpose, plus 1 cell with no polygon. On cells where the SOLUS soil layers are finite, 0.57% are lithology nodata.",
+        "Nodata is water and glacier ice left unmapped on purpose (wtr, ice), plus cells no polygon covers.",
         "Pixel-centre rasterization at 90 m from 1:100,000 polygons; contacts carry the map's own location error (often hundreds of metres).",
         "Mount Rainier and Glacier Peak lahars and pyroclastic-flow deposits are class 0, not 2; Ellensburg Fm sediments are class 1, not 3; Pliocene intrusives are class 1.",
         "Source legend text MAP_UNIT_100K_SYMBOL is wrong for some units (Qgo labelled 'Mesozoic metavolcanic rocks'); the crosswalk keys on MAP_UNIT_100K instead.",

@@ -200,7 +200,11 @@ def build():
                 "only below about -18 C (not fixed there; monthly path not used by this staging).",
                 "fetch_snotel.CANDIDATE_DEPTHS_IN misses real sensors (-24 in Sasse Ridge, -32 in "
                 "Cayuse Pass); the per-depth path reads depths from station metadata instead.",
-                "Point sensors at 1,268-1,603 m elevation; none in the lowland."])
+                "Point sensors at 1,268-1,603 m elevation; none in the lowland.",
+                "Refetched 2025-01-01..2026-06-30 in one pass on 2026-12-03, replacing the "
+                "2025-09-01..2026-06-30 table: all 6,363 earlier rows are present; AWDB now returns "
+                "no value for 2 of them (1085:WA:SNTL at 0.2032 m on 2025-09-29 and 2026-01-01, "
+                "previously 0.128 and 0.381 m3/m3), so they changed from ok to missing."])
     else:
         P["insitu_soil_moisture_daily"] = _entry(i)
 
@@ -239,7 +243,27 @@ def build():
                 "timestamp set to 12:00 PST; n_raw, dtw_min_m and dtw_max_m are kept.",
                 "Most continuous values in the window are USGS Provisional (see approval_status).",
                 "Disturbed field readings (pumping, recently pumped, ...) are kept with qc_flag "
-                "disturbed_qualifier, not dropped."])
+                "disturbed_qualifier, not dropped (4 field visits in 2025-02/2025-08, qualifier "
+                "'above;pumping').",
+                "USGS stores each field visit twice (72019 depth and 62611 level). Deduped to the "
+                "72019 row (429 visits over 2025-01-01..2026-06-30); dtw_via_level_minus_direct_m on "
+                "that row is the datum/altitude bias of the level-derived dtw. It is 0 at 119 of 129 "
+                "sites (6 have no 62611 pair); 4 adjacent continuous sites (473801122225301, "
+                "473802122230301, 473805122225301, 473806122225301) share -0.713 m: their continuous "
+                "dtw reads 0.71 m too shallow against the direct tape measurements. Correct or "
+                "inflate R there.",
+                "Site 473707122211301 has 2 field visits with dtw -5.2 and -6.4 m (water above land "
+                "surface): flagged above_land_surface, kept. Likely flowing/artesian or a datum "
+                "problem; its continuous record is 43 days.",
+                "121 of 129 wells lie in one 10 x 25 km patch (47.47-47.66 N, 122.22-122.43 W; south "
+                "Seattle to Renton/Kent) out of a 141 x 170 km domain. The other 8 (46.99-48.12 N) "
+                "each have ONE field visit, in 2025-01..08 (mostly 2025-08-18..20). Only one well, "
+                "470345122100701 near Buckley (1 visit, 2025-08-18), lies in the Rainier-Tacoma "
+                "corridor box (-2000000 2900000 -1925000 2985000, EPSG:5070).",
+                "Staged in two windows (2025-01-01..2025-08-31 and 2025-09-01..2026-06-30) with the "
+                "same code and joined by src.data.merge_time_windows; no key appeared in both. 13 "
+                "sites report only before 2025-09-01 and 17 only after; 43 of 60 continuous "
+                "recorders span both windows."])
     else:
         P["wells_dtw"] = _entry(w, rerun=cmd_w)
 
@@ -267,8 +291,34 @@ def build():
             recommended_quality_cell_days={"am": int(q("theta_am", "qual_flag_am").sum()),
                                            "pm": int(q("theta_pm", "qual_flag_pm").sum())},
             source=ds.attrs.get("source"), rerun=cmd_s,
-            problems=["Native 9 km EASE-Grid 2.0; the observation operator must average the 90 m "
-                      "state over each footprint. Not regridded on purpose."])
+            footprint={
+                "pixel_id_raster": "data/processed/smap_ease9km_pixel_id_90m.tif",
+                "definition": "int32 on DOMAIN 90 m; value = pixel_id of the EASE-2 M09 pixel holding "
+                              "the 90 m cell centre (= row*nx+col of the Zarr y/x; Zarr var pixel_id); "
+                              "-1 outside. H for pixel k = mean of the 90 m state over cells with id k.",
+                "pixel_centres": "Zarr vars x_5070/y_5070 (EPSG:5070 m), lat/lon",
+                "rebuild": "pixi run python -m src.data.fetch_smap --daily --pixel-id-only"},
+            problems=["Native 9 km EASE-Grid 2.0; not regridded on purpose.",
+                      "Recommended-quality retrievals (retrieval_qual_flag bit 0 clear) are rare over "
+                      "this forested domain: counts above are over the full 19x27 window; over the 340 "
+                      "pixels touching the grid, in 2025-09-01..2026-06-30 only, they were 833 AM and 664 PM "
+                      "of 103,020 cell-days "
+                      "(150 AM / 123 PM days with any), 6-10 days per month in Dec-Feb. Finite "
+                      "retrievals exist on ~45-50% of cell-days; the rest are flagged, mostly for "
+                      "vegetation. Decide explicitly whether to assimilate flagged retrievals.",
+                      "Edge pixels only partly cover the grid (as few as ~1,070 of ~10,020 90 m "
+                      "cells); the operator averages only over the in-grid part.",
+                      "qual_flag_* stored as float32 (NaN = fill); cast to int for bit tests.",
+                      "No raw granules on disk: hyperslabs are read over HTTPS via earthaccess.open.",
+                      "2025-01-01..2025-08-31 was fetched separately (smap_l3e_daily_2025-01_2025-08.zarr) "
+                      "and joined to the 2025-09-01..2026-06-30 store with src.data.merge_time_windows, "
+                      "which requires identical coordinates and static fields.",
+                      "No SPL3SMP_E granule exists for 2025-03-18 (CMR search); that day is all-NaN "
+                      "with granule_read = False.",
+                      "Jan-Feb 2025 has almost no recommended-quality retrievals (2 AM and 0 PM "
+                      "cell-days over the 19x27 window in 59 days; bit causes not checked, frozen "
+                      "ground and snow are the likely reasons), so the filter gets essentially no "
+                      "SMAP updates before March 2025."])
     else:
         P["smap_l3e_daily"] = _entry(
             sm, rerun=cmd_s, source="NASA NSIDC SPL3SMP_E v006 via earthaccess",
