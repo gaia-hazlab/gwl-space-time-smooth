@@ -126,6 +126,33 @@ Record of all downloaded datasets with provenance. Update after each download.
 | Output | `data/processed/lithology_domain_90m.tif`, uint8, classes 0 unconsolidated / 1 fractured_bedrock / 2 young_volcanic / 3 crbg, nodata 255, grid western-cascades-v0.4 |
 | Notes | This release has no `LITHOLOGY` field, so the starter crosswalk did not apply. The legend text `MAP_UNIT_100K_SYMBOL` is wrong for some units (457 of 478 `Qgo` outwash polygons in the domain read "Mesozoic metavolcanic rocks"); the crosswalk ignores it. Water (`wtr`) and glacier ice (`ice`) stay nodata on purpose: 8.07% of the grid. One Port Townsend polygon (`Qc(o)?`) has no DMU row. The GAIA lithology STAC catalog returned HTTP 404 on 2026-12-03. Downloaded, staged and documented with AI assistance (Claude, acting as the gaia Data Engineer agent). |
 
+## Groundwater models
+
+### USGS southeast Puget Sound MODFLOW-NWT model (SIR 2024-5026), model archive
+
+| Field | Value |
+|-------|-------|
+| Source | Wright, Long and Fuhrig, "MODFLOW-NWT model to simulate the groundwater flow system near Puget Sound, Pierce and King Counties, Washington", USGS data release, doi:10.5066/P9LU1PMQ. Report: Long, Wright, Fuhrig and Bright (2024), SIR 2024-5026 chapters D-E, doi:10.3133/sir20245026v2 |
+| URL | `https://www.sciencebase.gov/catalog/item/62d823d6d34e83b67d134f25` (the DOI resolves here). Files: `https://www.sciencebase.gov/catalog/file/get/62d823d6d34e83b67d134f25?f=__disk__<token>`, tokens in `src/data/fetch_usgs_sepuget_model.py` |
+| Download date | 2026-12-03 |
+| Raw location | `data/raw/usgs_sepuget_model/` (gitignored); 939 MB with the steady-state inputs and the appendix tables unpacked |
+| Script | `python -m src.data.fetch_usgs_sepuget_model fetch`, then `footprint`. Conversion and comparison: `scripts/convert_sepuget_to_mf6.py` |
+| Grid | 416 rows x 433 columns of 500 ft cells, 13 layers, not rotated. NAD83 Washington State Plane South in US survey feet (EPSG:2286), lower-left corner at 1089289.865537, 562802.71513 ft. Lengths in feet, time in days. |
+| Footprint | `data/processed/usgs_sepuget_model_outline_5070.geojson`, `data/processed/usgs_sepuget_model_footprint.json`, `docs/figures/usgs_sepuget_model_footprint.png` |
+| Notes | Each downloaded file matched the MD5 that ScienceBase publishes. The files are treated as untrusted data: nothing shipped in the archive was executed, and the model inputs are read with FloPy. Downloaded and documented with AI assistance (Claude, acting as the gaia Scientific Coder agent). |
+
+| File | Bytes | MD5 (ScienceBase) | sha256 (local copy) | Status |
+|------|-------|-------------------|---------------------|--------|
+| `readme.txt` | 47,959 | `86c5f851dd4470f7edca369da76280c4` | `0151f391291322063f9f44428bc21b3bad9e4a453ca3aba32c8ac5906873b6ca` | downloaded |
+| `modelgeoref.txt` | 1,026 | `b5aee7acdcfff39def11087a4490a170` | `f5e47eeb6d78d94b7a36720f1ef47f52c199e1d9652fa391104477105bed2633` | downloaded |
+| `sir2024-5026-D-E_usgsdatarelease.xml` | 14,672 | `3933a07ce92e36de7ac99ec4b0880345` | `631f58a771537ffa8539c607fef4c6107900059211cf9169148c64829832bcbb` | downloaded |
+| `georef.zip` | 169,869 | `dca10ee0237220b0c2f7379381105e27` | `f8110f38754d79899edd50e3bd4959f4631113bb82f1ade30502d7a7db5e683a` | downloaded; active and inactive area polygons |
+| `model.zip` | 652,162,670 | `c4d12b8cead800d87b8afa0e8a3a8b3f` | `64157f66181672a58b52fb8813864aa789f1eb9fbe8c4ec301053007d0d879aa` | downloaded; 5.6 GB unpacked, only `SES_ss/` and `externalfiles/` were unpacked |
+| `ancillary.zip` | 159,799,382 | `f0e5080ed39f531baa6923014db0835d` | `5e8e0270f6a90ed4aad28cf3adc63099931b2ca56d609c49ae4368af8131240a` | downloaded; appendix tables and ZONEBUDGET listings |
+| `output.zip` | 10,590,945,451 | none published | not downloaded | NWT heads, cell-by-cell budgets and listing files for all runs. Over the 5 GB limit set for this task, and ScienceBase serves it only through a request-download page. |
+| `source.zip` | 68,017,085 | `bc83c284d48cc1ce5fc31d269462ed50` | not downloaded | MODFLOW-NWT source; not needed |
+| `bin.zip` | 7,909,672 | `041b5545cdcabdd00029b369157c1cca` | not downloaded | Windows executables; not needed and not to be run |
+
 ## Soil-state filter inputs, daily, 2025-01-01 to 2026-06-30
 
 The time-varying inputs were first staged for 2025-09-01..2026-06-30 and extended back to 2025-01-01 on 2026-12-03 to cover the 2025 floods. Each backfill was fetched as its own window and joined with `src/data/merge_time_windows.py`, which refuses mismatched coordinates, variables or columns. Product details, counts and known problems live in `data/processed/soil_state_inputs.json` (regenerate with `src/data/soil_state_manifest.py`). Staged with AI assistance (Claude, acting as the gaia Data Engineer agent).
