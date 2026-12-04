@@ -339,6 +339,12 @@ class RichardsColumns:
         bad = np.zeros(psi.shape[0], bool)
         for _ in range(iters):
             R, a, b, c, _ = self._assemble(psi, psi_n, th_n, dt, rain, sink, ctx, mode, picard)
+            # a column whose residual is already below tol_water is accepted as it stands, before
+            # any update: an update altered by the damping below would move it off the solution
+            res = np.abs(R).max(-1) * dt[:, 0]
+            done |= (res < self.tol_water) & ~bad
+            if (done | bad).all():
+                break
             d = thomas(a, b, c, -R)
             # an update that would carry a cell across saturation from more than 0.1 mm below
             # it goes halfway to saturation instead; closer than that it may cross
@@ -351,12 +357,10 @@ class RichardsColumns:
             self.stats["newton"] += 1
             bad |= ~np.isfinite(psi).all(-1)
             psi[bad] = psi_n[bad]
-            # water decides: the residual (m of water per cell over the step) must be below
-            # tol_water, or a tiny head update must come with a residual near it
-            res = np.abs(R).max(-1) * dt[:, 0]
-            conv = (res < self.tol_water) | \
-                   ((np.abs(d).max(-1) < self.tol_psi) & (res < 1e3 * self.tol_water))
-            done |= conv & ~bad
+            # a tiny undamped update with a small residual also counts as converged
+            small = (np.abs(d).max(-1) < self.tol_psi) & (res < 1e3 * self.tol_water) & \
+                    ~cross.any(-1) & (big[:, 0] <= self.max_dpsi)
+            done |= small & ~bad
             if (done | bad).all():
                 break
         return psi, done & ~bad
@@ -648,28 +652,32 @@ def _numba_kernels():
         for _ in range(iters):
             assemble(model, psi, psin, thn, dt, rain, sink, P, dz, dc, Ss, top, top_head, Ktop,
                      pond, Kpond, dry, Kdry, bottom, bhead, Kbot, kmean, mode, picard, R, a, b, c, K, dK)
+            rmax = 0.0
             for i in range(nz):
+                rmax = max(rmax, abs(R[i]))
                 mR[i] = -R[i]
+            if rmax * dt < tol_water:                 # accepted as it stands, before any update
+                return True, nit
             thomas1(a, b, c, mR, cp, dp, d)
             big = 0.0
+            crossed = False
             for i in range(nz):
                 if psi[i] < -1e-4 and psi[i] + d[i] > 0.0:
                     d[i] = -0.5 * psi[i]
+                    crossed = True
                 big = max(big, abs(d[i]))
             sc = min(1.0, max_dpsi / max(big, 1e-300))
             dmax = 0.0
-            rmax = 0.0
             finite = True
             for i in range(nz):
                 psi[i] += d[i] * sc
                 dmax = max(dmax, abs(d[i] * sc))
-                rmax = max(rmax, abs(R[i]))
                 if not np.isfinite(psi[i]):
                     finite = False
             nit += 1
             if not finite:
                 return False, nit
-            if rmax * dt < tol_water or (dmax < tol_psi and rmax * dt < 1e3 * tol_water):
+            if dmax < tol_psi and rmax * dt < 1e3 * tol_water and not crossed and sc == 1.0:
                 return True, nit
         return False, nit
 
