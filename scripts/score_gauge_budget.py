@@ -233,6 +233,9 @@ def main():
     ap.add_argument("--score-end", default="2025-12-31")
     ap.add_argument("--min-coverage", type=float, default=0.9)
     ap.add_argument("--members", type=int, default=None)
+    ap.add_argument("--bbox", type=float, nargs=4, default=[-2000000, 2900000, -1925000, 2985000],
+                    metavar=("XMIN", "YMIN", "XMAX", "YMAX"),
+                    help="EPSG:5070 box; default the Rainier-Tacoma corridor, as in cal2025_nosmap")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     run = Path(a.run)
@@ -243,7 +246,7 @@ def main():
     seed = summ.get("seed", 0)
 
     bas = basins(ROOT / "data/processed/gauge_basins_corridor.gpkg")
-    inp = load_inputs(a.manifest, a.start, a.end, smap=False)
+    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=False)
     B, cov = basin_matrix(bas, inp)
     bas["coverage"] = cov
     for r in bas.itertuples():
@@ -262,7 +265,7 @@ def main():
     m.to_parquet(out / "basin_fluxes_mean.parquet", index=False)
     sc.to_csv(out / "scores.csv", index=False, float_format="%.4g")
     (out / "meta.json").write_text(json.dumps(dict(
-        run=str(run), members=members, seed=seed, window=[a.start, a.end],
+        run=str(run), bbox=a.bbox, members=members, seed=seed, window=[a.start, a.end],
         score_window=[a.score_start, a.score_end], min_coverage=a.min_coverage,
         gauges_dropped=dropped,
         note="open loop; model streamflow = runoff + interflow + baseflow, same day, no routing; "

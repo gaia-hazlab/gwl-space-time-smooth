@@ -1,6 +1,6 @@
 # Soil-state twin: handoff for the next session
 
-Living document. Last updated 2026-12-03 21:10 PST. Read it before touching the soil-state work,
+Living document. Last updated 2026-12-04 07:00 PST. Read it before touching the soil-state work,
 and update it before ending a session. It was written by Claude Code (Opus 5.5) with the user, and
 it records AI-assisted work throughout.
 
@@ -69,7 +69,39 @@ What the current run shows:
 - **Innovation ratio** is 0.31 at the assimilated station: spread plus observation error is larger
   than the misfit.
 
-## Background jobs started 2026-12-03 evening
+## Results of 2026-12-04 (details in `docs/soil_state_reanalysis.md`, Section 4)
+
+- **Wells against the starting water table** (`scripts/well_baseline_corridor.py`, output in
+  `data/processed/well_baseline_corridor/`). 1,917 corridor wells ≤ 30 m deep (proxy for water-table
+  wells): observed median 7.0 m; the terrain-rule start is 2.9 m too shallow in the median, RMSE
+  6.65 m, Spearman 0.17. The 2025 filter mean is no better (−2.6 m, ρ 0.28).
+- **Baseline map from those wells**: `data/processed/baseline_wt_corridor_90m.zarr`
+  (`python -m src.models.baseline_wt_domain --wells data/processed/well_baseline_corridor/sites_shallow_for_baseline.parquet --out data/processed/baseline_wt_corridor_90m.zarr`).
+  Block-CV RMSE 5.11 m (a constant: 5.59 m). Not used by the filter: it would raise the cells with
+  no outlet (HAND ≤ wt0) from 9.1% to 11.6%. Decision for the user, or wait for MODFLOW.
+- **Gauges** (`scripts/score_gauge_budget.py --run .../cal2025_nosmap`, output in
+  `cal2025_nosmap/gauge_budget/`; basins in `data/processed/gauge_basins_corridor.gpkg`; discharge
+  in `data/processed/usgs_discharge_daily_corridor_2025-01_2026-06.parquet`). 8 gauges scored. The
+  model's water-table outflow has no recession (Jul–Sep recession constant 0.99–1.00 against 0.92–0.98
+  observed; Aug–Sep flow 2.57 vs 0.32 mm/day at South Prairie, 1.52 vs 0.39 at Newaukum), and
+  December flow is about half the observed at every gauge. Annual totals −23% to +34%.
+- **#295 thin cells** (`docs/usgs_sepuget_benchmark.md`, Check 3): thin cells (< 1 ft) as
+  pass-through cut the last head change from 2.3 to 0.33 ft but no variant converged, and heads moved
+  away from the archive (corridor 95th pct 5.0 → 36 ft). The faithful route is a MODFLOW-NWT rerun,
+  which needs an NWT executable download; auto mode blocked a background agent that would have
+  fetched it, so that needs the user's go-ahead.
+- **Gauges from sed2hydro**: `gaia-hazlab/seis-hydro-2-sed` (`config/transect_puyallup.yaml`) has the
+  Puyallup gauge set, and 15-minute discharge for December 2025 committed under `notebooks/data/`
+  (useful for the hourly step).
+- NWIS writes −999999 on days without a valid value; `fetch_usgs_discharge` now masks negatives.
+
+**Model choice discussed with the user (2026-12-04):** keep MODFLOW 6 for the lowland valley fill;
+slopes get 1-D Richards columns at hourly or finer steps; ParFlow only as a check (one source basin,
+December 2025 storm) of whether vertical columns get slope pore pressure right. The two zones link
+one way through measured river discharge at the mountain front (SFR inflow), with no two-way coupling
+unless that check fails. Not yet confirmed by the user as a plan.
+
+## Background jobs started 2026-12-03 evening (all finished by 2026-12-04 morning)
 
 Logs are in a session scratch folder that may not survive:
 `/tmp/claude-39101/s/193295294491/scratchpad/logs/`. The outputs are durable. To check whether a job
@@ -78,7 +110,7 @@ bracket stops pgrep from matching its own shell.
 
 | Job | Output when done | Notes |
 |---|---|---|
-| Corridor wells, field visits 1980 to 2026-06 | `data/processed/nwis_dtw_corridor_1980-01-01_2026-06-30_bbox_fv.parquet` | 5,635 sites in the lat/lon query box, clipped to the exact corridor at the end. Waits 20 s before each request. Resumable: per-request cache in `data/raw/nwis_domain/window_1980-01-01_2026-06-30_bbox_fv/`. Rerun the same command to resume. |
+| Corridor wells, field visits 1980 to 2026-06 | `data/processed/nwis_dtw_corridor_1980-01-01_2026-06-30_bbox_fv.parquet` | Done: 18,032 readings at 4,513 wells, 1980 to 2025-08. 5,635 sites in the lat/lon query box, clipped to the exact corridor at the end. Waits 20 s before each request. Resumable: per-request cache in `data/raw/nwis_domain/window_1980-01-01_2026-06-30_bbox_fv/`. Rerun the same command to resume. |
 | Corridor wells, 2025 to 2026-06 | `data/processed/nwis_dtw_corridor_2025-01-01_2026-06-30_bbox.parquet` | Done: **one** well, one reading, in the corridor. |
 | River discharge, 8 gauges, daily | `data/processed/usgs_discharge_daily_2025-01_2026-06.parquet` | Retries up to 6 times, 5 minutes apart. The first try failed on an SSL timeout. |
 | Mechanics on `cal2025_nosmap` | `cal2025_nosmap/viz/` | Done. Class-mean ΔVs30 over 2025: unconsolidated −1.0 to +1.0% (spread 0.9–1.0%), fractured bedrock −1.7 to +0.8% (0.2–0.6%), young volcanic −0.4 to +0.5% (0.3–0.4%). The panel's caveats on the anchor and the spread still apply. |
@@ -131,9 +163,8 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 ## Plan
 
 1. **Friday 4 December.**
-   - Score the 2025 water budget against baseflow at the Puyallup, Carbon and White gauges.
-   - Build an absolute water-level baseline from the corridor field visits and the Ecology well
-     reports (lithology logs plus static levels).
+   - Done: water budget scored against 8 gauges; baseline from corridor field visits built.
+   - Still to do: Ecology well reports (lithology logs plus static levels; EIM needs a manual export).
    - Decide the hourly forcing: Stage IV (leaning, because the ACE2 downscaling was trained on it)
      or HRRR.
    - Settle what the mudflow run reads; the stock LandLab `LandslideProbability` does not read
@@ -176,7 +207,11 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 - **Ecology EIM.** It blocks scripts (HTTP 403), so the well data needs a manual export.
 - **USGS API key.** Optional; it makes the well fetches fast.
 - **Hourly forcing.** Choose Stage IV or HRRR.
-- **Mudflow model.** Say which model it is and which inputs it reads.
+- **Mudflow model.** Say which model it is and which inputs it reads. This decides whether slope
+  pore pressure (columns or ParFlow) is on the critical path.
+- **MODFLOW-NWT executable** for the #295 reference rerun (downloads a binary into a gitignored bin).
+- **HydroFrame PIN** for ParFlow-CONUS2 output over the corridor (MF-20).
+- **Baseline water table in the filter**: switch wt0 to the well-based map or not (see above).
 
 ## Rules that bit this session
 
@@ -186,4 +221,5 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 - `pkill -f`/`pgrep -f` with an unbracketed pattern matches the calling shell and kills it.
 - The USGS OGC API rate-limits anonymous use with 429s, with waits up to half an hour. Use small
   boxes, `--pause`, and the per-request cache.
+- `pkill -f` in a command line that also names the script kills that shell too; run the kill alone.
 - Check a time-alignment argument with data (`scripts/check_day_alignment.py`) before trusting it.

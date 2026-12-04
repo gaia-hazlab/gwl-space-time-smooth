@@ -262,6 +262,55 @@ the share of cells with no outlet (HAND ≤ wt0) would rise from 9.1% to 11.6%. 
 of the column model the panel review of 2026-12-03 found wrong
 (`docs/reviews/2026-12-03-soil-state-panel/`), and MODFLOW 6 is meant to replace it.
 
+### The water budget against river gauges
+
+`scripts/score_gauge_budget.py` reruns the open loop of `cal2025_nosmap` (same 16 members, seed and
+parameter perturbations, corridor box) and keeps every member's fluxes, averaged over each gauge's
+NLDI drainage basin. Model streamflow is runoff + interflow + baseflow on the same day, with no
+channel routing and no glacier store. Observed flow is USGS daily discharge in mm/day over the
+basin, split into baseflow and quickflow by the Lyne–Hollick filter (α = 0.925, three passes). The
+gauges are the Puyallup network of the sed2hydro project (`gaia-hazlab/seis-hydro-2-sed`) plus
+Newaukum and Clarks creeks. A gauge is scored when at least 90% of its basin is on model cells. The
+three White River gauges (79–82%) and Puyallup at Puyallup (just under 90%) are not scored. Scores
+are for calendar 2025, ensemble mean.
+
+| Gauge | P | Q obs | Q model | Aug–Sep Q obs | Aug–Sep Q model | Dec Q obs | Dec Q model | r (daily) |
+|---|---|---|---|---|---|---|---|---|
+| Nisqually nr National | 2206 | 1956 | 1622 | 2.95 | 2.87 | 17.3 | 8.8 | 0.87 |
+| Puyallup nr Electron | 2297 | 2144 | 1695 | 4.96 | 2.98 | 16.1 | 8.9 | 0.75 |
+| Puyallup nr Orting | 1846 | 1441 | 1465 | 2.48 | 2.78 | 12.7 | 7.4 | 0.82 |
+| Carbon nr Fairfax | 2126 | 1827 | 1663 | 2.74 | 2.91 | 17.6 | 9.4 | 0.78 |
+| South Prairie Cr | 1515 | 966 | 1298 | 0.32 | 2.57 | 12.7 | 6.7 | 0.91 |
+| Puyallup at Alderton | 1673 | 1269 | 1350 | 1.62 | 2.61 | 13.9 | 6.9 | 0.87 |
+| Clarks Cr | 953 | 1177 | 623 | 2.87 | 1.42 | 4.7 | 2.3 | 0.74 |
+| Newaukum Cr | 1243 | 611 | 742 | 0.39 | 1.52 | 6.9 | 3.7 | 0.92 |
+
+P and annual Q in mm/yr; seasonal and monthly Q as mean mm/day.
+
+What the gauges say:
+
+- **The drainage sink has no recession.** The median daily recession constant Q(t+1)/Q(t) on
+  falling days in July–September is 0.92–0.98 at the gauges and 0.99–1.00 in the model. In the
+  rain-fed basins the model's late-summer flow is far too high: 2.57 against 0.32 mm/day at South
+  Prairie Creek, 1.52 against 0.39 at Newaukum Creek. This is the panel's finding that hill cells
+  drain a fixed rate whatever the head, now seen in river data: the reservoir does not run down
+  in summer.
+- **December flow is about half the observed.** Every gauge, by a factor of 1.8–2.1 in the monthly
+  mean. Same-day flow without routing does not explain a monthly deficit. Too little storm rain
+  reaches the rivers in the model, whether from the forcing (PRISM, snow partition) or from the
+  runoff and interflow split. This is not resolved here.
+- **Annual totals** are within −23% to +34%. The model is low in the glacier-fed headwaters
+  (Electron −21%, Nisqually −17%), which carry ice melt the model does not have, and high in the
+  rain-fed lowland basins (South Prairie +34%, Newaukum +21%), where it also overestimates the
+  baseflow index (0.75 and 0.83 against 0.49 and 0.59).
+- **Clarks Creek** carries more water than falls on its basin (1177 against 953 mm/yr, baseflow
+  index 0.93): it is spring-fed from groundwater beyond its surface basin. A column model cannot
+  represent that; a lateral groundwater model can.
+- Daily correlation is 0.74–0.92 and KGE 0.20–0.40. The timing of events is right; their size and
+  the dry-season recession are not.
+
+These are open-loop numbers: the filter assimilates no discharge.
+
 ## 5. From water to mechanical properties
 
 Code: `src/models/near_surface_mechanics.py`, driver `scripts/run_near_surface_mechanics.py`.
