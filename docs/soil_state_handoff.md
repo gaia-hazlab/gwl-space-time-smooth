@@ -144,7 +144,20 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
    lowland part of the corridor first; the Rainier flanks stay bedrock with heads labelled
    unconstrained. First step running: #295, ingest the USGS SE Puget Sound model (SIR 2024-5026),
    check its footprint against the corridor, convert it to MF6 and rerun it. A background agent is doing
-   it and commits locally. Next: #276 framework, #278 SFR, #281 pilot builder, #280 exchange, #282
+   it and commits locally.
+   **Result (2026-12-03, commits d368573, d483fea; details in `docs/usgs_sepuget_benchmark.md`):**
+   - Download: 0.81 GB, checksums match. The 10.6 GB `output.zip` was not downloaded.
+   - Coverage: the model's active area covers 30.8% of the corridor box, including Tacoma, Orting,
+     Enumclaw and gauge 12108500. Paradise and the summit are outside.
+   - Conversion: FloPy converted it to MF6, steady state only. The transient run uses ICALC = 1
+     streams, which the converter refuses.
+   - At the archived heads, recharge, drain and GHB terms match the published budget within 0.005%.
+     Stream gain is 2.7% of inflow lower, from a verified NWT-vs-MF6 rule difference.
+   - The MF6 steady-state solve did NOT converge in 500 outer iterations. Suspected cause, not
+     tested: 28% of active cells are under 1 ft thick, and the two codes compute horizontal
+     conductance differently.
+   Next on #295: get the steady state to converge (Newton with under-relaxation, thin cells as
+   pass-through, solver settings), then the transient run. Then #276 framework, #278 SFR, #281 pilot builder, #280 exchange, #282
    transient.
 3. **Week of 7 December.**
    - A MODFLOW 6 corridor model (aquifer units from DNR geology, UZF, SFR rivers, recharge from the
