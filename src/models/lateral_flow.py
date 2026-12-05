@@ -14,9 +14,8 @@ in the way DHSVM does it (Wigmosta, Vail & Lettenmaier 1994), on top of our Rich
   * Over one exchange interval (an hour) a column loses q * w * dt / A of water per unit area and
     its receiver gains the same. A column whose receiver lies outside the domain, or is a channel
     cell, exports its outflow (baseflow to the channel network).
-  * The loss is taken from the saturated soil cells and the gain is put into the cells from the
-    contact up to one cell above the perched table, both as a prescribed sink in the next Richards
-    step. Where the gain exceeds the column's unfilled pore space, the excess leaves at the
+  * The loss is taken from the saturated soil cells and the gain fills the column's empty pore
+    space, in proportion to it, both as a prescribed sink in the next Richards step. Where the gain exceeds the column's unfilled pore space, the excess leaves at the
     surface as return flow (exfiltration), which is what makes saturation-excess runoff in
     hollows.
 
@@ -78,10 +77,13 @@ class LateralFlow:
         # where the water goes in the column
         w_out = np.where(sat, dz, 0.0)
         w_out = w_out / np.maximum(w_out.sum(1, keepdims=True), 1e-300)
-        top_in = zcont - np.maximum(h, dz[kb]) - 1e-9
-        into = is_soil & (zc[None, :] >= top_in[:, None]) | (np.arange(nz)[None, :] == kb[:, None])
-        w_in = np.where(into, dz, 0.0)
-        w_in = w_in / w_in.sum(1, keepdims=True)
+        # inflow fills empty pore space, in proportion to it: a saturated cell takes none, so the
+        # water table rises instead of pressure building in cells that are already full
+        space = np.maximum(par["theta_s"] - theta, 0.0) * dz * is_soil
+        tot_space = space.sum(1, keepdims=True)
+        full = tot_space[:, 0] <= 1e-12               # no room anywhere: deepest soil cell
+        space[full, kb[full]] = 1.0
+        w_in = space / np.where(full[:, None], 1.0, tot_space)
         sink = (out[:, None] * w_out - gain[:, None] * w_in) / dt / dz[None, :]
         return sink, dict(outflow=out, inflow=inflow, export=export, return_flow=ret, h=h)
 

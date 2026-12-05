@@ -235,8 +235,10 @@ columns, the way DHSVM does it (Wigmosta et al. 1994). Every hour:
 - A column loses q w Δt / A of water per unit area (w = 90 m, A = 8,100 m²) and its receiver
   gains the same. Channel cells (contributing area ≥ 1 km², the twin's threshold) and cells that
   drain off the domain export their outflow as baseflow.
-- The loss comes from the saturated soil cells; the gain goes into the cells from the contact up
-  to one cell above the perched table. Gain beyond the column's empty pore space leaves at the
+- The loss comes from the saturated soil cells; the gain fills the column's empty pore space in
+  proportion to it (an earlier version put it into the cells at the contact, which made the
+  head spike in saturated cells and stopped the solver when lateral conductivity was 30 times
+  the matrix value). Gain beyond the column's empty pore space leaves at the
   surface as return flow.
 - The exchange is explicit. The kinematic wave moves about 0.1–1 m per hour in these soils,
   against 90 m cells, so hourly exchange is far inside the stability limit. One hour's outflow
