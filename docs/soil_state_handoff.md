@@ -6,9 +6,15 @@ it records AI-assisted work throughout.
 
 ## State on 2026-12-05 (start here)
 
-- **PR #363** (`soil-state-enkf` into `main`, 35 commits) is open, with a Copilot review requested.
-  Merging rebuilds the public Pages site. `gh` works for PRs as `env -u GH_TOKEN gh ...` (the
-  exported PAT cannot open or merge them; the saved login can).
+- **PR #363** (`soil-state-enkf` into `main`) has CI green and a Copilot review (three medium
+  issues, fixed in b67f370). It is still blocked by the `protect-main` ruleset, which wants one
+  approving code-owner review; the user's account may bypass it (`gh pr merge --admin`), but
+  that is the user's call. Merging rebuilds the public Pages site. `gh` works for PRs as
+  `env -u GH_TOKEN gh ...` (the exported PAT cannot open or merge them; the saved login can).
+- **Docs rewrite** on branch `docs-simplify` (worktree `../gwl-docs-simplify`, commit 6896cde,
+  pushed, no PR yet): four pages (Overview, Physics, Sensors, Use cases) replace the 15-chapter
+  twin site; report.html, the audit page, the pilot demo and the old PDF are removed (history,
+  b30dcf2). Renders cleanly. Rebase onto `main` after #363 merges, then open the PR.
 - **Solver changes today.** `VanGenuchten(h_e=...)`: the Ippisch, Vogel & Bastian (2006)
   air-entry modification; h_e = 0 is the old model exactly, the storm script defaults to
   -0.02 m. Lateral flow now places only the net exchange per column (the gross placement
