@@ -14,10 +14,11 @@ in the way DHSVM does it (Wigmosta, Vail & Lettenmaier 1994), on top of our Rich
   * Over one exchange interval (an hour) a column loses q * w * dt / A of water per unit area and
     its receiver gains the same. A column whose receiver lies outside the domain, or is a channel
     cell, exports its outflow (baseflow to the channel network).
-  * The loss is taken from the saturated soil cells and the gain fills the column's empty pore
-    space, in proportion to it, both as a prescribed sink in the next Richards step. Where the gain exceeds the column's unfilled pore space, the excess leaves at the
-    surface as return flow (exfiltration), which is what makes saturation-excess runoff in
-    hollows.
+  * Only the net change is placed, as a prescribed sink in the next Richards step: through-flow
+    enters and leaves the same saturated cells, a net loss comes from the saturated soil cells,
+    and a net gain fills the column's empty pore space, in proportion to it. Where the gain
+    exceeds the column's unfilled pore space, the excess leaves at the surface as return flow
+    (exfiltration), which is what makes saturation-excess runoff in hollows.
 
 The exchange is explicit (computed from the state at the start of the interval). Its stability
 limit is the kinematic wave crossing a cell in one interval: c = K tan(beta) / n_e, about
@@ -84,7 +85,14 @@ class LateralFlow:
         full = tot_space[:, 0] <= 1e-12               # no room anywhere: deepest soil cell
         space[full, kb[full]] = 1.0
         w_in = space / np.where(full[:, None], 1.0, tot_space)
-        sink = (out[:, None] * w_out - gain[:, None] * w_in) / dt / dz[None, :]
+        # Only the net change is placed: water passing through the perched layer enters and
+        # leaves the same saturated cells. A net loss comes out of the saturated cells, a net
+        # gain fills empty pore space (at most 0.9 of it, by the return-flow rule above).
+        # Placing the gross inflow in empty space and the gross outflow in saturated cells
+        # overfills the few unsaturated cells where outflow is large and room small.
+        net = gain - out
+        sink = (np.maximum(-net, 0.0)[:, None] * w_out
+                - np.maximum(net, 0.0)[:, None] * w_in) / dt / dz[None, :]
         return sink, dict(outflow=out, inflow=inflow, export=export, return_flow=ret, h=h)
 
 

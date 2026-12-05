@@ -51,6 +51,9 @@ def args():
     ap.add_argument("--channel-area", type=float, default=1.0e6)
     ap.add_argument("--no-lateral", action="store_true")
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--profile-through", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                    help="save full pressure-head profiles along the D8 flow path through this "
+                         "point: up the steepest-area donors to the ridge, down to the channel")
     ap.add_argument("--strength", nargs="*", default=[],
                     help="extra strength sets phi:c_eff_Pa:c_root_Pa, each saved as a row of "
                          "fs_min_set (cheap: FS is recomputed from the same water state)")
@@ -93,6 +96,26 @@ def box_grid(box):
     return dict(shape=slope.shape, x=x, y=y, slope=slope, area=area, dem=filled, **f)
 
 
+def flow_path(cells, rec, area, x, y):
+    """Indices of the cells on the D8 path through (x, y): upstream along the donor with the
+    largest contributing area until a ridge (no donor), then downstream until the water leaves
+    (channel or edge). Ordered ridge to channel."""
+    i0 = int(np.argmin(np.hypot(cells.x.values - x, cells.y.values - y)))
+    donors = {}
+    for j, rj in enumerate(rec):
+        if rj >= 0:
+            donors.setdefault(int(rj), []).append(j)
+    up, j = [], i0
+    while j in donors:
+        j = max(donors[j], key=lambda d: area[d])
+        up.append(j)
+    down, j = [], i0
+    while rec[j] >= 0:
+        j = int(rec[j])
+        down.append(j)
+    return np.array(up[::-1] + [i0] + down, dtype=np.int64)
+
+
 def main():
     a = args()
     os.environ.setdefault("NUMBA_NUM_THREADS", str(a.threads))
@@ -125,6 +148,11 @@ def main():
     tan = tan_full[vi]
     n = len(cells)
 
+    path = np.zeros(0, np.int64)
+    if a.profile_through is not None:
+        path = flow_path(cells, rec, g["area"][valid], *a.profile_through)
+        print(f"profile path: {path.size} cells", flush=True)
+
     times = pd.date_range(pd.Timestamp(a.start) + pd.Timedelta(hours=1), periods=a.hours, freq="h")
     precip, bad, npix = stage4(cells, times)
     tmean, pet = prism(cells, times)
@@ -154,6 +182,7 @@ def main():
     keys = ("fs_min", "z_fs_min", "h_perched", "psi_base")
     res = {k: np.full((a.hours + 1, n), np.nan, dtype="float32") for k in keys}
     sets = [tuple(float(v) for v in s.split(":")) for s in a.strength]
+    prof = np.full((a.hours + 1, path.size, len(zc)), np.nan, dtype="float32")
     if sets:
         fs_set = np.full((a.hours + 1, len(sets), n), np.nan, dtype="float32")
     r = np.arange(n)
@@ -166,6 +195,8 @@ def main():
         fs = np.where(is_soil, fs, np.inf)
         i = np.argmin(fs, -1)
         res["fs_min"][k] = fs[r, i]
+        if path.size:
+            prof[k] = psi[path]
         for j, (ph, ce, cr) in enumerate(sets):
             f2 = factor_of_safety(psi, th, soil.Se(psi), dz, cells.slope.values, ph, ce,
                                   np.where(zc <= a.root_z, cr, 0.0), theta_s=par["theta_s"])
@@ -193,6 +224,9 @@ def main():
                                 soil_depth=("cell", soil_depth),
                                 contrib_area=("cell", g["area"][valid]),
                                 receiver=("cell", rec)))
+    if path.size:
+        ds["psi_profile"] = (("time", "path", "z"), prof)
+        ds = ds.assign_coords(path_cell=("path", path), z=("z", zc), z_faces=("zf", zf))
     if sets:
         ds["fs_min_set"] = (("time", "strength", "cell"), fs_set)
         ds = ds.assign_coords(strength=a.strength)
