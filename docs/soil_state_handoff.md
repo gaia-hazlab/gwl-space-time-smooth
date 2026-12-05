@@ -132,6 +132,14 @@ release areas.
   overburden from the water content; min FS and its depth above the bedrock contact. 5 tests.
 - Cost: about 8–10 ms per column-day (3 m, 2 cm cells, hourly rain) on the shared login node.
   December 2025 on the 182,768 corridor cells steeper than 25° is about 12 h per ensemble member.
+- First storm run (2026-12-04): `scripts/fetch_stage4_hourly.py` (Stage IV hourly, 30 Nov–15 Dec
+  2025 in `data/raw/stage4/`), `src/models/slope_columns.py` (van Genuchten fitted to the twin's
+  Saxton–Rawls soils; soil over assumed bedrock; start from the filter), `scripts/run_storm_fs.py`
+  (output `data/processed/storm_fs/<tag>/hourly.zarr`). On every 200th steep cell the share
+  dropping below FS = 1 is 48%, 22% or 4.5% for bedrock Ksat 1e-7, 1e-6 or 1e-5 m/s: the 1-D answer
+  is set by an unmeasured parameter. Next: lateral saturated flow along the soil–bedrock contact
+  between columns, verified on a tilted plane, on one source basin first; and a landslide
+  inventory for December 2025 to score against.
 - Next: ET parameters for conifer forest on the flanks (LAI, root depth, interception), PET
   from the forcing; Lu & Godt worked examples as a test; corridor soil parameters
   (SOLUS texture to van Genuchten) and regolith depth; Stage IV hourly rain for December 2025;

@@ -173,3 +173,15 @@ The time-varying inputs were first staged for 2025-09-01..2026-06-30 and extende
 | PANGA GPS VLM | geodesy.unr.edu | ~40 PNW stations | Deferred | Coastal boundary condition (Stage 4) |
 | GRACE-FO TWSA | JPL PO.DAAC | 0.5° monthly | Deferred | Long-term storage trends (Priority 3) |
 | NHDPlus streams | USGS | Vector | Deferred | Stream network for HAND validation |
+
+## NCEP Stage IV hourly precipitation
+
+| Field | Value |
+|-------|-------|
+| Source | NCEP/EMC Stage IV multi-sensor analysis, mirrored by the Iowa Environmental Mesonet |
+| URL | `https://mesonet.agron.iastate.edu/archive/data/YYYY/MM/DD/stage4/ST4.YYYYMMDDHH.01h.grib` |
+| Query | Hours ending 2025-11-30T01Z to 2025-12-16T00Z (384 files, none missing) |
+| Download date | 2026-12-04 |
+| Script | `scripts/fetch_stage4_hourly.py` |
+| Raw location | `data/raw/stage4/` (gitignored) |
+| Notes | HRAP polar stereographic, 4.76 km; 1-hour accumulation ending at HH UTC; GRIB read with GDAL. West Coast hourly totals come from RFC QPE and may differ from the 6-hourly NWRFC product. |

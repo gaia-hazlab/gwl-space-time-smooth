@@ -182,6 +182,46 @@ seepage to the surface it equals the classical (1 − γ_w/γ_sat) tan φ′/tan
 raises FS and positive pore pressure lowers it; a six-hour storm on a 38° loam slope lowers the
 minimum FS. Lu & Godt's own worked examples have not been reproduced yet.
 
+## First storm run: December 2025, steep corridor cells
+
+`scripts/run_storm_fs.py` runs one column per 90 m corridor cell steeper than 25°, from 00 UTC
+1 December to 00 UTC 16 December 2025, hourly.
+
+- **Soil.** Van Genuchten curves fitted, with θ_r = 0, through the twin's Saxton–Rawls water
+  contents at −33 and −1500 kPa and its porosity (`src/models/slope_columns.py`). The fit is exact
+  in all 752,231 corridor cells (misfit below 2×10⁻¹⁶); n runs from 1.19 to 1.59 (1st–99th
+  percentile) and the median α is 11 m⁻¹. Ksat is the twin's Saxton–Rawls value.
+- **Column.** 3 m, with 2 cm cells to 0.2 m, 5 cm to 0.6 m, 10 cm to 1.8 m and 20 cm below (36
+  cells). Below the SOLUS depth to a lithic contact the cells are weathered bedrock, with one
+  assumed set of parameters (θ_s 0.15, α 1 m⁻¹, n 1.5, Ksat by run). Free drainage at the base.
+  Cells with less than 10 cm of soil are bare rock and are left out.
+- **Forcing.** Stage IV hourly precipitation at the nearest 4.76 km pixel (203 pixels for a
+  sample of 914 cells; no missing or flagged values). PRISM daily mean temperature splits rain
+  from snow, linearly between −1 and +3 °C; snow is withheld and not melted. PRISM daily PET drives
+  a Kristensen & Jensen sink (LAI 3, roots to 1 m).
+- **Start.** The filter's analysis for 30 November: pressure head is the larger of hydrostatic
+  over the filter's water table and the head that gives the filter's root-zone θ.
+- **Strength.** Placeholders: φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre.
+
+On a sample of every 200th steep cell (914 cells), the corridor median precipitation was 373 mm
+over the 15 days (5th–95th percentile 235–583 mm), with 74 mm/day on 9 and 10 December; 81% of it
+fell as rain. Water balance per column closed to 5×10⁻⁸ m per hour or better. One sample took
+about 30 s on 16 threads, so all 182,912 steep cells take about 1.5 hours.
+
+The result depends on the bedrock conductivity, which we do not know:
+
+| Bedrock Ksat (m/s) | Median drainage out of the base (mm) | Cells with positive pressure at the soil base | Cells with FS < 1 at some hour |
+|---|---|---|---|
+| 10⁻⁷ | 45 | 66% | 48% |
+| 10⁻⁶ | 118 | 34% | 22% |
+| 10⁻⁵ | 190 | 0% | 4.5% |
+
+Before the storm (12 UTC 7 December) 0.1% of the cells or fewer were below FS = 1 in every case.
+The spread in the table is the reason the columns are not enough. In a vertical column, water
+reaching a tight contact can only wait for the bedrock to take it. On a real slope it drains
+sideways along the contact, so spurs drain and hollows fill. The next step is that lateral flow
+(see the handoff), and an inventory of the December 2025 landslides to score against.
+
 ## Check against Cristea & Burges (MODHMS at Tarrawarra)
 
 The user asked for our methods to be checked against this manuscript. It is about ET

@@ -101,3 +101,10 @@ data/raw/usgs_sepuget_model/
 data/processed/usgs_sepuget_mf6/
 .local/
 data/processed/usgs_sepuget_nwt/
+
+# Stage IV hourly GRIB downloads (provenance in data/raw/MANIFEST.md, rebuilt by scripts/fetch_stage4_hourly.py)
+data/raw/stage4/
+*.grib
+# storm runs of the slope columns
+data/processed/storm_fs/
+data/processed/et_structure_drydown/
