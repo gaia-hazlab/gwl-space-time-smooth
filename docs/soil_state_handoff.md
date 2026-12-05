@@ -154,9 +154,12 @@ release areas.
   reports) and `green_{lateral,1d}_rock1e-07` (Green River box -1947000 2955000 -1932000 2970000).
   Box NW result: FS < 1 in 82% (1-D) and 83% (lateral) of steep cells; matrix lateral drainage is
   ~12 mm/day against 94 mm in the wettest day, so lateral flow cannot matter at matrix Ksat.
-  Queued after the Green River pair (scratchpad queue_green.sh, gone after a reboot):
-  `green_lateral_rock1e-07_aniso30` and `green_lateral_rock1e-05`. Then run
-  `scripts/score_storm_inventory.py` on all four green runs.
+  Green River box, scored against 14 DNR storm reports: AUC 0.61 (1-D, lateral, leaky bedrock)
+  and 0.66 (lateral ×30) against 0.63 for slope alone; intervals overlap, so no demonstrated skill.
+  Only lateral ×30 makes hollows wetter than spurs. 94–96% of steep cells below FS 1 except with
+  leaky bedrock (10%). Table in docs/slope_hydromechanics.md. Next: a box over the imagery-mapped
+  December slides (Sentinel-2 / WGS clearinghouse flights) for a larger test set; strength
+  parameters; anisotropy sweep (10, 100).
 - Next: ET parameters for conifer forest on the flanks (LAI, root depth, interception), PET
   from the forcing; Lu & Godt worked examples as a test; corridor soil parameters
   (SOLUS texture to van Genuchten) and regolith depth; Stage IV hourly rain for December 2025;

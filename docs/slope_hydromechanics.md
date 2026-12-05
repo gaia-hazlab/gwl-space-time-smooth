@@ -266,6 +266,30 @@ test: at the model's 82%, every steep cell would be a candidate, and the reports
 tens. Runs with lateral anisotropy 30 and with bedrock Ksat 10⁻⁵ m/s, on a box over the
 upper Green River where the reports cluster, are next.
 
+**Scored against the WA DNR reports, upper Green River** (box x −1,947,000 to −1,932,000,
+y 2,955,000 to 2,970,000; 27,205 columns, 10,391 steeper than 25°; mean storm rain 497 mm; 14
+storm reports, dated 11–22 December, mostly on DNR forest roads). AUC is the probability that a
+report cell has a lower storm-minimum FS than a random cell of the box; in brackets the 95%
+interval from resampling the reports. "3×3" takes the lowest value within one cell of each report,
+for location error.
+
+| Run | Steep cells below FS 1 (spurs / hollows) | Lateral outflow, mm | AUC, cell | AUC, 3×3 |
+|---|---|---|---|---|
+| vertical only, bedrock 10⁻⁷ m/s | 96% (94 / 99%) | 0 | 0.61 [0.52–0.71] | 0.67 [0.60–0.74] |
+| lateral, bedrock 10⁻⁷ m/s | 96% (94 / 98%) | 23 | 0.61 [0.51–0.71] | 0.67 [0.60–0.75] |
+| lateral, bedrock 10⁻⁵ m/s | 10% (10 / 7%) | 0 | 0.61 [0.50–0.71] | 0.63 [0.54–0.71] |
+| lateral ×30, bedrock 10⁻⁷ m/s | 94% (89 / 98%) | 285 | 0.66 [0.56–0.76] | 0.69 [0.60–0.77] |
+| slope alone | | | 0.63 [0.53–0.73] | 0.64 [0.58–0.70] |
+
+Only the run with lateral conductivity 30 times the matrix value moves water across the slope in
+quantity (285 mm out of the average column, 74 mm returned at the surface) and makes hollows
+wetter than spurs. It also scores highest, but its interval overlaps slope alone, so with 14 road
+reports we cannot claim it adds skill. Leaky bedrock drains everything vertically, leaves no perched
+water and makes hollows slightly safer than spurs, the opposite of where debris flows start. All
+runs put far too many cells below FS = 1 to be a hazard map with these placeholder strengths. The
+first two lateral runs used an earlier placement of lateral inflow (see above); they moved little
+water, so the change should not matter for them, but they have not been rerun.
+
 This is a middle ground between vertical columns and a full 3-D Richards solve. It ignores
 lateral flow in the unsaturated zone and lateral flow in the bedrock, and it uses the surface
 slope as the hydraulic gradient. Those are the usual DHSVM assumptions; the tilted-V benchmark
