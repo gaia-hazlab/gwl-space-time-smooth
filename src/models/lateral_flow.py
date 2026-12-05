@@ -136,10 +136,10 @@ def run_coupled(col, lat, par, is_soil, psi0, rain, pet=None, et=None, dt=3600.0
                     p = o["psi"][-1]
                     parts.append((o, fl))
                 return p, parts
-            except RuntimeError:
+            except RuntimeError as e:
                 if nsub == 64:
                     raise
-                print(f"  hour {k}: exchange split into {4 * nsub} intervals", flush=True)
+                print(f"  hour {k}: exchange split into {4 * nsub} intervals ({e})", flush=True)
 
     if lat.frozen is None:
         lat.frozen = np.zeros(col.ncol, bool)

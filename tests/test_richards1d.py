@@ -208,3 +208,19 @@ def test_air_entry_engines_agree_and_fine_soil_front_runs():
     assert np.abs(out["numpy"]["psi"] - out["numba"]["psi"]).max() < 1e-8
     inf = out["numba"]["infiltration"].sum()
     assert inf > 0 and abs(out["numba"]["balance_error"].sum()) / inf < 1e-6
+
+
+@pytest.mark.parametrize("engine", ["numba", "numpy"])
+def test_air_entry_draining_surface_does_not_stall(engine):
+    """A saturated, ponded fine-soil column draining under light rain (column 26159 of the
+    Green River box, hour 257 of the December 2025 storm). The surface cell drains to the
+    air-entry head, where capacity and dK jump; without a guard on crossings of h_e from above,
+    Newton cycled across the kink and the step fell below dt_min."""
+    z = np.r_[0.0, np.cumsum(np.r_[np.full(10, 0.02), np.full(8, 0.05), np.full(8, 0.1)])]
+    zc = 0.5 * (z[:-1] + z[1:])
+    soil = VanGenuchten(theta_r=0.02, theta_s=0.5136, alpha=17.745, n=1.2279, Ks=2.1e-5,
+                        h_e=-0.02)
+    col = RichardsColumns(z, soil, bottom="free", engine=engine)
+    out = col.run(0.01 + zc, [0.0, 28.125], np.array([0.31e-3 / 3600.0]), dt0=28.125)
+    assert col.stats["rejected"] <= 2
+    assert np.abs(out["balance_error"]).max() < 1e-8

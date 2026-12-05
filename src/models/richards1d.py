@@ -376,10 +376,15 @@ class RichardsColumns:
             if (done | bad).all():
                 break
             d = thomas(a, b, c, -R)
-            # an update that would carry a cell across saturation from more than 0.1 mm below
-            # it goes halfway to saturation instead; closer than that it may cross
-            cross = (psi < -1e-4) & (psi + d > 0.0)
-            d = np.where(cross, -0.5 * psi, d)
+            # an update that would carry a cell across saturation (psi = h_e, which is 0 without
+            # air entry) from more than 0.1 mm below it goes halfway to saturation instead;
+            # closer than that it may cross. With air entry (h_e < 0) the capacity and dK jump
+            # at h_e, and Newton can cycle across the kink in either direction, so crossings
+            # from above (a draining surface) are held the same way.
+            he = ctx["soil"].h_e
+            cross = (psi < he - 1e-4) & (psi + d > he)
+            cross |= (he < 0.0) & (psi > he + 1e-4) & (psi + d < he)
+            d = np.where(cross, 0.5 * (he - psi), d)
             big = np.abs(d).max(-1, keepdims=True)
             d = d * np.minimum(1.0, self.max_dpsi / np.maximum(big, 1e-300))
             d[done | bad] = 0.0
@@ -731,8 +736,10 @@ def _numba_kernels():
             big = 0.0
             crossed = False
             for i in range(nz):
-                if psi[i] < -1e-4 and psi[i] + d[i] > 0.0:
-                    d[i] = -0.5 * psi[i]
+                he = P[6, i]                          # saturation head (h_e; 0 without air entry)
+                if (psi[i] < he - 1e-4 and psi[i] + d[i] > he) or \
+                        (he < 0.0 and psi[i] > he + 1e-4 and psi[i] + d[i] < he):
+                    d[i] = 0.5 * (he - psi[i])
                     crossed = True
                 big = max(big, abs(d[i]))
             sc = min(1.0, max_dpsi / max(big, 1e-300))
