@@ -152,7 +152,11 @@ release areas.
   report cells against the box, with slope as the baseline to beat.
 - Runs in progress at the end of 2026-12-04: `box_{lateral,1d}_rock1e-07` (box NW of Rainier, no
   reports) and `green_{lateral,1d}_rock1e-07` (Green River box -1947000 2955000 -1932000 2970000).
-  Still to run: the same at bedrock Ksat 1e-6.
+  Box NW result: FS < 1 in 82% (1-D) and 83% (lateral) of steep cells; matrix lateral drainage is
+  ~12 mm/day against 94 mm in the wettest day, so lateral flow cannot matter at matrix Ksat.
+  Queued after the Green River pair (scratchpad queue_green.sh, gone after a reboot):
+  `green_lateral_rock1e-07_aniso30` and `green_lateral_rock1e-05`. Then run
+  `scripts/score_storm_inventory.py` on all four green runs.
 - Next: ET parameters for conifer forest on the flanks (LAI, root depth, interception), PET
   from the forcing; Lu & Godt worked examples as a test; corridor soil parameters
   (SOLUS texture to van Genuchten) and regolith depth; Stage IV hourly rain for December 2025;

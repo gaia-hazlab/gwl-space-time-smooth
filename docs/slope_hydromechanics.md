@@ -247,6 +247,23 @@ Ksat, the perched thickness converges to the kinematic steady state h(x) = R x /
 3%, and the slope exports what falls on it; over a random terrain with a tight lower layer, a
 storm near Ksat, export and return flow, water is conserved to 10⁻⁶ of the rain.
 
+**First result, and why lateral flow changed little.** On a 15 km box north-west of Mount
+Rainier (27,311 columns, 17,605 steeper than 25°; x −1,955,000 to −1,940,000, y 2,930,000 to
+2,945,000), with bedrock Ksat 10⁻⁷ m/s, 83% of steep cells fell below FS = 1 at some hour of
+the storm with lateral flow and 82% without. Hollows (top quarter of contributing area) and spurs
+(bottom quarter) differed little: 81% against 84% with lateral flow. Lateral flow moved 29 mm per
+cell on average against 394 mm of rain. The reason is capacity. With the twin's Saxton–Rawls
+Ksat (median 81 mm/h on steep cells) and the perched water at its storm peak (median 0.89 m), Darcy
+flow along a 90 m cell drains about 12 mm/day (3.7–18 mm/day, 10th–90th percentile); the bedrock
+takes another 8.6 mm/day. The wettest 24 hours of the storm brought a median 94 mm. Matrix flow
+cannot drain that, with or without the lateral term, so almost every steep column fills. On real
+slopes storm water drains faster, through root channels, soil pipes and fractured rock; models
+represent that with a lateral conductivity 10–100 times the matrix value, or a leakier bedrock.
+The two cannot be told apart from the physics here. The WA DNR reports for the storm are the
+test: at the model's 82%, every steep cell would be a candidate, and the reports number in the
+tens. Runs with lateral anisotropy 30 and with bedrock Ksat 10⁻⁵ m/s, on a box over the
+upper Green River where the reports cluster, are next.
+
 This is a middle ground between vertical columns and a full 3-D Richards solve. It ignores
 lateral flow in the unsaturated zone and lateral flow in the bedrock, and it uses the surface
 slope as the hydraulic gradient. Those are the usual DHSVM assumptions; the tilted-V benchmark
