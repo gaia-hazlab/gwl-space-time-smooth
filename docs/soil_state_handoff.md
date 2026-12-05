@@ -29,6 +29,12 @@ it records AI-assisted work throughout.
   talk: `talk_green_lat30` (`--profile-through -1944250 2961703`). To restart, rerun
   `scripts/run_storm_lateral.py` with those arguments; then
   `scripts/export_storm_dashboard.py <tags>` for the dashboard tables.
+- **Air-entry kink fix (76cc496).** The profile run stopped twice at hour 257 in column 26159
+  (saturated, ponded, light rain). It was not lateral flow: the Newton overshoot guard sat at
+  psi = 0, not at h_e, and missed draining crossings, so the surface cell cycled across the
+  air-entry kink. Guard now at h_e in both directions; regression test added.
+  `talk_green_lat30` restarted with it. The NE runs started before the fix; restart any that
+  fail with `dt_min`.
 - **Strength finding.** With the placeholder strength, under 1% of steep cells are below FS 1
   before the storm and 82-96% during it, so "stable before the storm" does not constrain
   strength. Show the nine sets instead of picking one.
