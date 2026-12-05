@@ -222,6 +222,36 @@ reaching a tight contact can only wait for the bedrock to take it. On a real slo
 sideways along the contact, so spurs drain and hollows fill. The next step is that lateral flow
 (see the handoff), and an inventory of the December 2025 landslides to score against.
 
+## Lateral flow between columns
+
+`src/models/lateral_flow.py` moves perched water along the soil–bedrock contact between
+columns, the way DHSVM does it (Wigmosta et al. 1994). Every hour:
+
+- The saturated thickness h above the contact is read from the pressure head in the deepest soil
+  cell, extrapolated hydrostatically to the contact.
+- The downslope discharge per unit contour width is Dupuit–Darcy flow with the surface gradient
+  toward the D8 receiver: q = K h tan β, with K the soil's Ksat (times an anisotropy factor,
+  1 by default).
+- A column loses q w Δt / A of water per unit area (w = 90 m, A = 8,100 m²) and its receiver
+  gains the same. Channel cells (contributing area ≥ 1 km², the twin's threshold) and cells that
+  drain off the domain export their outflow as baseflow.
+- The loss comes from the saturated soil cells; the gain goes into the cells from the contact up
+  to one cell above the perched table. Gain beyond the column's empty pore space leaves at the
+  surface as return flow.
+- The exchange is explicit. The kinematic wave moves about 0.1–1 m per hour in these soils,
+  against 90 m cells, so hourly exchange is far inside the stability limit. One hour's outflow
+  is capped at half the water above θ_r in the saturated cells.
+
+Checks (`tests/test_lateral_flow.py`): on a planar 100 m hillslope with uniform recharge below
+Ksat, the perched thickness converges to the kinematic steady state h(x) = R x / (K tan β) within
+3%, and the slope exports what falls on it; over a random terrain with a tight lower layer, a
+storm near Ksat, export and return flow, water is conserved to 10⁻⁶ of the rain.
+
+This is a middle ground between vertical columns and a full 3-D Richards solve. It ignores
+lateral flow in the unsaturated zone and lateral flow in the bedrock, and it uses the surface
+slope as the hydraulic gradient. Those are the usual DHSVM assumptions; the tilted-V benchmark
+of a 3-D solver is still to do.
+
 ## Check against Cristea & Burges (MODHMS at Tarrawarra)
 
 The user asked for our methods to be checked against this manuscript. It is about ET

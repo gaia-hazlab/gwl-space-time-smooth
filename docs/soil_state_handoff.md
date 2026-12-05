@@ -140,6 +140,19 @@ release areas.
   is set by an unmeasured parameter. Next: lateral saturated flow along the soil–bedrock contact
   between columns, verified on a tilted plane, on one source basin first; and a landslide
   inventory for December 2025 to score against.
+- Lateral flow (2026-12-04): `src/models/lateral_flow.py` (DHSVM-style Dupuit flow on the
+  contact, D8, hourly exchange; tests against the kinematic steady state), driver
+  `scripts/run_storm_lateral.py --box ... [--no-lateral]`, comparison
+  `scripts/compare_storm_lateral.py`.
+- **Landslide inventory** (user pointed to the GAIA dashboard): WA DNR "Recently Reported
+  Landslides", the dashboard layer "WA DNR landslides WY2025"; `scripts/fetch_wadnr_landslides.py`.
+  1,014 reports in WY2025–26, 840 in December; 45 in the corridor, 31 dated 1–19 Dec 2025, most on
+  DNR forest roads in the upper Green River (Howard Hanson). Imagery-based records carry the mapping
+  date, not the event date. `scripts/score_storm_inventory.py` gives the AUC of storm-minimum FS at
+  report cells against the box, with slope as the baseline to beat.
+- Runs in progress at the end of 2026-12-04: `box_{lateral,1d}_rock1e-07` (box NW of Rainier, no
+  reports) and `green_{lateral,1d}_rock1e-07` (Green River box -1947000 2955000 -1932000 2970000).
+  Still to run: the same at bedrock Ksat 1e-6.
 - Next: ET parameters for conifer forest on the flanks (LAI, root depth, interception), PET
   from the forcing; Lu & Godt worked examples as a test; corridor soil parameters
   (SOLUS texture to van Genuchten) and regolith depth; Stage IV hourly rain for December 2025;

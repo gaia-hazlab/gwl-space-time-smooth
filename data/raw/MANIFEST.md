@@ -185,3 +185,15 @@ The time-varying inputs were first staged for 2025-09-01..2026-06-30 and extende
 | Script | `scripts/fetch_stage4_hourly.py` |
 | Raw location | `data/raw/stage4/` (gitignored) |
 | Notes | HRAP polar stereographic, 4.76 km; 1-hour accumulation ending at HH UTC; GRIB read with GDAL. West Coast hourly totals come from RFC QPE and may differ from the 6-hourly NWRFC product. |
+
+## WA DNR recently reported landslides (water year 2025-2026)
+
+| Field | Value |
+|-------|-------|
+| Source | WA DNR / Washington Geological Survey, "Recently Reported Landslides in Washington State" (ArcGIS feature service); also the GAIA dashboard layer "WA DNR landslides WY2025" |
+| URL | `https://services.arcgis.com/4x406oNViizbGo13/arcgis/rest/services/Recently_Reported_Landslides_in_Washington_State/FeatureServer/0/query` |
+| Query | `WATER_YEAR = '2025-2026'`, all fields, GeoJSON |
+| Download date | 2026-12-04 (1,014 features, 840 with MONTH = December) |
+| Script | `scripts/fetch_wadnr_landslides.py` |
+| Raw location | `data/raw/wadnr_landslides/` (gitignored, *.geojson) |
+| Notes | Points. DATE_SHOWN is the mapping date for imagery-based records, not the event date. Mostly road-based reports. 45 in the debris-flow corridor box, 31 dated 1–19 Dec 2025. |
