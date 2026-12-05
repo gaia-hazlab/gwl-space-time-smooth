@@ -1,0 +1,251 @@
+---
+title: "Sensors"
+subtitle: "Which data streams the twin reads, what each measures, and how each one enters"
+---
+
+The twin reads four kinds of data. **Assimilated** observations are pulled into the model state
+each day by the ensemble Kalman filter. **Forcing** drives the model forward. **Static** layers set
+the soil, terrain and rock the model runs on. **Validation** data are kept out of the model and
+used only to score it. Some streams are planned or have been tested once but are not yet part of a
+routine run; the status column says which.
+
+The test area is the corridor from the summit of Mount Rainier to Tacoma (EPSG:5070 box
+x −2,000,000 to −1,925,000 m, y 2,900,000 to 2,985,000 m) and the test year is 2025. All counts
+below refer to that corridor unless stated otherwise.
+
+| Stream | Measures | Footprint and time step | Role | Status |
+|---|---|---|---|---|
+| SNOTEL soil moisture | volumetric water content, several depths | point, hourly → daily | assimilated | in use; 3 stations in the corridor |
+| USGS NWIS wells | depth to water | point, continuous or field visits | assimilated; validation | filter path in use; one 2025 well reading in the corridor |
+| SMAP L3 Enhanced | surface soil moisture, top ~5 cm | 9 km pixel, 1–2 passes/day | assimilated | tested; left out of the current run |
+| SNOTEL snow | snow water equivalent | point, daily | validation (snow model calibration) | in use |
+| PRISM daily | precipitation, temperature, PET | 4 km, daily | forcing | in use |
+| NOAA Stage IV | precipitation | 4.76 km, hourly | forcing (storm runs) | in use for December 2025 |
+| ACE2 forecasts | forecast precipitation | 1° raw, ~4 km downscaled, daily | forcing (forecasts) | tested on 2025 forecasts |
+| Seismic dv/v | relative seismic velocity change | volume between station pairs | planned for assimilation | synthetic and closed-loop only |
+| Seismic river proxy | band-limited seismic power near rivers | station, sub-daily | to be decided (#355) | planned |
+| USGS stream gauges | discharge | basin, daily | validation | in use |
+| WA DNR landslide reports | reported landslide locations | points, by report date | validation | in use for December 2025 |
+| 3DEP, SOLUS, DNR geology, Vs30 | terrain, soil, lithology, stiffness | 10–100 m, fixed | static | in use |
+
+## Soil moisture from SNOTEL stations
+
+NRCS SNOTEL probes measure volumetric water content at fixed depths, hourly, at single points
+([`src/data/fetch_insitu_sm.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/data/fetch_insitu_sm.py)).
+The repository also has fetchers for NOAA USCRN and for ISMN networks such as SCAN, but no USCRN or
+SCAN station falls in the domain. The staged 2025–2026 record has 5 stations and 21 station-depths;
+3 stations have quality-controlled data, and all three lie in the corridor at high elevation
+(SNOTEL 679 Paradise, 942 and 1085).
+
+Each station is reduced to one value per Pacific calendar day: the mean of the quality-flagged
+sensors at or above 1 m, and only on days with at least two depths. That is a crude match to the
+model's 1 m root zone and the largest representativeness error in the system. In the current run
+station 1085 is assimilated and 679 and 942 are held out for scoring. In the lowlands the information has
+to come from wells and SMAP, and the 2025 corridor run had neither.
+
+## Groundwater wells
+
+USGS NWIS wells give depth to water below land surface (parameter 72019), from continuous recorders
+and from field visits
+([`src/data/download_nwis_domain.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/data/download_nwis_domain.py)).
+A well measures the head in its screened interval. That is the water table only where the screen
+brackets it; deep and confined wells read a potentiometric head instead.
+
+For the filter, the 2025 to mid-2026 domain record has 129 wells, and 121 of them are between south
+Seattle and Kent. The corridor has one well with one 2025 reading, so the 2025 corridor run
+assimilated no wells. The older field-visit record is much larger: 15,957 readings at 4,389
+corridor wells from 1980 to August 2025, three quarters of them a single reading taken at drilling.
+Treating wells 30 m deep or less as water-table wells (an assumption; the files carry no screen
+depths) leaves 1,917 wells with a median depth of 7.0 m. They are used to check the starting water
+table and to train a baseline map, which the filter does not use yet (see the EnKF section).
+
+Washington Ecology well reports (lithology logs and static levels) would add screen depths
+([#277](https://github.com/gaia-hazlab/gwl-space-time-smooth/issues/277)). The Ecology EIM service
+returns HTTP 403 to scripts, so these data need a manual export, which has not been done.
+
+## SMAP satellite soil moisture
+
+NASA SMAP L3 Enhanced (SPL3SMP_E v006) gives surface soil moisture on the 9 km EASE-Grid 2.0, from
+an L-band radiometer that senses roughly the top 5 cm. Morning and evening passes are kept separate
+with their quality flags and averaged per day
+([`src/data/fetch_smap.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/data/fetch_smap.py),
+[`scripts/soil_state_smap.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/soil_state_smap.py)).
+Nothing is regridded: the model equivalent of a pixel is the mean root-zone moisture over the valid
+90 m cells inside it.
+
+Over the forested Cascades SMAP has a quality problem. Every retrieval over the corridor carries the
+"not recommended" flag, because the vegetation water content of the conifer forest is above the
+SMAP threshold. Over the 340 pixels touching the full grid, from September 2025 to June 2026, only
+833 morning and 664 evening retrievals of 103,020 cell-days were recommended quality. A run must
+either assimilate flagged retrievals with a larger error or go without SMAP. Trial 3 tried the first
+(error 0.08 m³/m³): the held-out median ubRMSE was 0.01574 in the open loop, 0.01568 with in-situ
+data only and 0.01578 with SMAP added. The current corridor run (`cal2025_nosmap`) leaves SMAP out.
+The pixels are also not independent: about 6 independent footprints, not 87, which is still open.
+Assimilating SMAP L4 brightness temperatures is wanted, after the subsurface work.
+
+## Snow from SNOTEL
+
+SNOTEL snow water equivalent is not assimilated. It calibrates and scores the degree-day snow model
+against 30 SNOTEL stations, fitted on each station's own precipitation and temperature, with
+melt-out timing as the target. The one leave-one-station-out score gives r = 0.439 held out against
+0.499 in sample, so the tuning does not generalize well.
+
+## PRISM daily forcing
+
+PRISM daily precipitation and mean temperature at 4 km drive the daily water budget, with PET from
+Hargreaves–Samani on Tmax and Tmin
+([`src/data/fetch_prism_daily.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/data/fetch_prism_daily.py)).
+The PRISM day is the 24 hours ending 12:00 UTC. Fields are interpolated bilinearly to each 90 m cell
+once per day. The staged record covers 2025-01-01 to 2026-06-30 with no missing days. The filter
+perturbs PRISM to make its ensemble (see below), so PRISM error is part of the model uncertainty,
+not an observation.
+
+## NOAA Stage IV hourly precipitation
+
+The NCEP Stage IV radar-gauge analysis (HRAP grid, 4.76 km, 1-hour totals) forces the hourly
+soil-column runs for the December 2025 storm
+([`scripts/fetch_stage4_hourly.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/fetch_stage4_hourly.py)).
+384 hourly files cover 30 November to 16 December 2025, none missing. Each column takes the nearest
+pixel. PRISM temperature still splits rain from snow. Whether Stage IV or HRRR becomes the routine
+hourly forcing is not decided. West Coast hourly totals come from RFC estimates and may differ from
+the 6-hourly NWRFC product.
+
+## ACE2 forecast precipitation
+
+For forecasts, the daily model runs forward from the filter's analysis with no observations, driven
+by precipitation from the ACE2 machine-learning atmosphere model. B. Kerns (UW Atmospheric Sciences)
+ran the forecasts and downscaled them to the Stage IV grid with a U-Net
+([`scripts/run_ace2_forecast.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/run_ace2_forecast.py)).
+Both the raw (one 1° cell) and downscaled products are a single series at Paradise, spread over the
+grid by the PRISM precipitation pattern. Temperature and PET on forecast days are PRISM
+observations, so the experiment isolates the precipitation forecast; it is not a full weather
+forecast. Over 2025 the downscaled series averages about twice the raw one at Paradise (8.4 against
+4.1 mm/day at 1–10 day leads).
+
+## Seismic dv/v from ambient noise
+
+Ambient-noise cross-correlation between UW and CC network stations (74 stations) measures the
+relative change in seismic velocity, dv/v, over the volume the coda samples between a station pair.
+Different frequency bands sense different depths; the band sensitivity peaks run from about 45 m to
+2.5 km. In principle a shallow band responds to soil moisture and a deeper band to the water table,
+which is why dv/v is the stream meant to tie the point networks together.
+
+dv/v is **not assimilated with real data today**. The coupling module
+([`src/models/dvv_coupling.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/dvv_coupling.py))
+is marked demonstrative: its forward and inverse operators have been run on the modelled water
+states in a closed loop, pending ingestion of measured dv/v and calibration against boreholes. The
+daily filter has no dv/v operator. What exists is a synthetic test (coda stretching recovers an
+imposed banded dv/v at r > 0.95) and an earlier demonstration that assimilated synthetic dv/v onto
+the real static fields. Both show the machinery runs, not that the field measurement constrains the
+state. dv/v assimilation is planned after each band's depth kernel is set.
+
+## Seismic stations as river gauges
+
+Seismic stations near rivers record ground motion from turbulent flow and bedload, and band-limited
+seismic power tracks discharge. Denolle and Lipovsky (2026, preprint) report that in this region the
+power–discharge relation holds through a compound atmospheric-river flood, and that the deviation
+between proxy and gauge grows during intense atmospheric-river events. The method and code are in
+[`gaia-hazlab/seis-hydro-2-sed`](https://github.com/gaia-hazlab/seis-hydro-2-sed). Several stations
+recorded the December 2025 Puyallup floods. The Puyallup basin at Electron (238 km²) has no NWIS
+wells, so there the proxy would constrain river flow, not heads.
+
+The proxy is not in the twin yet. Issue
+[#355](https://github.com/gaia-hazlab/gwl-space-time-smooth/issues/355) (open) asks for a forward
+operator from discharge to seismic power, an error model, and a test on the December 2025 floods
+with that month held out, and then a recommendation: assimilate, or keep as validation.
+
+## USGS stream gauges
+
+USGS daily discharge, converted to mm/day over each gauge's drainage basin, scores the water budget.
+The filter assimilates no discharge. Eight corridor gauges were scored against the 2025 open loop
+([`scripts/score_gauge_budget.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/score_gauge_budget.py)).
+Daily correlation is 0.74–0.92 and KGE 0.20–0.40: event timing is right, size and dry-season
+recession are not. December flow is about half the observed at every gauge, and late-summer flow is
+far too high in the rain-fed basins (2.57 against 0.32 mm/day at South Prairie Creek). Gauges also
+set the earlier calibration of the budget parameters (baseflow index 0.52 modelled against 0.47
+observed at 6 gauges).
+
+## WA DNR landslide reports
+
+The Washington Geological Survey's "Recently Reported Landslides" layer gives point reports
+([`scripts/fetch_wadnr_landslides.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/fetch_wadnr_landslides.py)).
+Water year 2025–26 has 1,014 reports, 840 of them in December; 45 fall in the corridor and 31 are
+dated 1–19 December 2025. Most are road-based, and imagery-based records carry the mapping date, not
+the event date. They are validation only. Against 14 storm reports in the upper Green River, the
+storm-minimum factor of safety scores AUC 0.61–0.66 against 0.63 for slope alone, with overlapping
+intervals, so no skill is demonstrated yet.
+
+## Static layers
+
+- **USGS 3DEP DEM**, 10 m resampled to 90 m, with height above nearest drainage, slope and
+  wetness index derived from it.
+- **SOLUS100 soils** (USDA-NRCS, 100 m): texture, porosity, water-retention limits and soil
+  thickness over the root zone.
+- **WA DNR 1:100,000 geology**, mapped to four lithology classes by a provisional crosswalk that
+  has not been reviewed by a geologist.
+- **Vs30** from the Wald & Allen (2007) slope proxy, used as the static anchor for the velocity
+  model; the Grant, Wirth & Stone (2025) Soil Velocity Model replaces it once staged.
+
+These set what the ground can hold and how stiff it can be. They are priors; no observation
+updates them.
+
+## How data enter: the ensemble Kalman filter
+
+The filter
+([`src/models/soil_state_enkf.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/soil_state_enkf.py),
+driver
+[`scripts/run_soil_state_enkf.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/scripts/run_soil_state_enkf.py))
+cycles once a day on the coupled water budget. The state on every 90 m cell is root-zone storage
+in a 1 m column and a water-table head. Each day every member advances through one PRISM day, then
+the filter assimilates whatever observations are dated that day, one at a time, with the serial
+ensemble square-root filter of Whitaker & Hamill (2002). Observations are never interpolated in
+time or paired with each other; the model carries a correction to later days. The water table keeps
+it for weeks to months, the root zone loses it in about two days.
+
+**Ensemble.** 16 to 32 members. Each gets its own weather: PRISM precipitation times a lognormal
+factor (about ±30%), temperature plus a 1 °C error, PET times a 15% lognormal factor, all correlated
+over 25 km with a 3-day memory. Each also gets its own field capacity, drainage time and specific
+yield, fixed in time and correlated over about 10 km, and the starting water-table depth gets a 1 m
+spread. These values are nominal, not tuned, and no observation updates the parameters.
+
+**Observations.** Each series is rescaled to the open-loop model's mean and standard deviation at
+its site before use, because a 5 cm SMAP layer, a probe at its own depth and a 1 m bucket do not
+share an absolute level. The filter therefore corrects anomalies, never bias. Soil-moisture
+observations update root-zone storage only; wells update storage and the water table. Influence
+tapers to zero at twice the localization radius (Gaspari–Cohn):
+
+| Observation | Model equivalent | Error σ | Localization radius |
+|---|---|---|---|
+| SNOTEL soil moisture | θ in the station's cell | 0.03 m³/m³ | 15 km |
+| SMAP pixel | mean θ over the 90 m cells in the pixel | 0.04 m³/m³ (0.08 if flagged) | 10 km |
+| Well | water-table depth in the well's cell | 0.25 m | 5 km |
+
+**Scoring.** About 30% of stations and wells are held out and never assimilated. Each held-out site
+records the largest localization weight any assimilated site puts on it; at zero the score tests
+nothing.
+
+**What the results show.** In a synthetic twin experiment, where a model run is the truth and the
+filter sees observations of it, water-table error on unobserved cells fell from 0.45 m (open loop)
+to 0.13 m in a wet regime. Soil moisture improved only in dry spells, by 16–25%. A second synthetic
+configuration shows a cost of the current design: with per-member field capacity and
+soil-moisture updates limited to storage, θ error fell from 0.039 to 0.027 m³/m³ but water-table
+error rose from 0.43 to 0.53 m.
+
+The real 2025 corridor run (`cal2025_nosmap`: 16 members, no SMAP, rescaling fitted on January–June
+2026, scores on 2025) assimilated one station and no wells. Held-out skill is not measurable there.
+Station 942 is beyond the reach of station 1085, and Paradise gets weight 0.07; its ubRMSE moved
+from 0.0237 to 0.0241. The day alignment checks out: the lag test peaks at zero shift at all three
+stations. The spread is about right at Paradise and off at 942, where a level offset puts the
+observations above every member on 55% of days. The water table is not a result. The starting
+table is about 3 m too shallow at 1,917 corridor wells, and a year of filtering does not move it
+(median error −2.9 m at the start, −2.6 m as the 2025 mean). A baseline map trained on those wells scores a
+block cross-validation RMSE of 5.11 m (a constant scores 5.59 m) but is not used by the filter yet.
+
+Details, checks and every number above:
+[`docs/soil_state_reanalysis.md`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_reanalysis.md).
+How the filter handles sensors that never coincide in space or time:
+[`docs/twin/04-assimilation.qmd`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd).
+Data provenance:
+[`data/raw/MANIFEST.md`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/data/raw/MANIFEST.md).
+
+Written with AI assistance (Claude Code).

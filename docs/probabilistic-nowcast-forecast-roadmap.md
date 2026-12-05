@@ -219,7 +219,7 @@ ensemble covariance standing in for $B$), not a general nonlinear filter, becaus
 in the state and the Rung-2/Rung-3 forecast is linear or ensemble-handled. dv/v does **not** enter #188 at
 full fidelity yet — it enters today through its linearized $k_{sat}\Delta h$ / $S_\theta\Delta\theta$
 coefficients, same as any other linear observation, which is an accepted, explicit approximation, not an
-oversight. See [Assimilation §"Linear versus nonlinear observation operators"](twin/04-assimilation.qmd)
+oversight. See [Assimilation §"Linear versus nonlinear observation operators"](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd)
 for the full justification and its handoff to Phase 4.
 
 Nowcast acceptance:
@@ -275,7 +275,7 @@ nonlinearity real rather than assumed — today's $k_{sat}$/$S_\theta$ constants
 #190 should not build particle machinery before #198 lands.
 
 Design (spelled out with justification in
-[Assimilation §"The concrete two-tier filter"](twin/04-assimilation.qmd)):
+[Assimilation §"The concrete two-tier filter"](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd)):
 
 - Partition the state at the seam where linearity stops: $x_{\rm lin}$ (GWL, soil moisture — #188's EnKF)
   and $x_{\rm nl}$ (hysteresis branch, effective saturation, damage/healing amplitude — a particle

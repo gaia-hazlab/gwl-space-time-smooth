@@ -1,0 +1,232 @@
+---
+title: "Use cases"
+subtitle: "What the soil twin is for, and for each use what works today and what does not"
+---
+
+The twin estimates how wet the ground is between the summit of Mount Rainier and Tacoma, and what
+that water does to slope strength and to the stiffness of the top 30 m. The test area is the
+debris-flow corridor down the Puyallup, Carbon and White River valleys (EPSG:5070 box x −2,000,000
+to −1,925,000 m, y 2,900,000 to 2,985,000 m, about 790,000 cells of 90 m). The test period is 2025,
+with the December 2025 atmospheric-river floods as the main event.
+
+Four uses drive the work. Each section below says what the twin delivers, at what resolution and
+cadence, what has been tested, what the test found, and what is missing. Most of the results are
+first tests on one storm in one corridor. Several are negative, and they are reported as such.
+
+## 1. Shallow landslides and debris flows
+
+**What it delivers.** Pore pressure and suction from the surface to the soil–bedrock contact,
+the factor of safety (FS) at every depth, the minimum FS above the contact, and the depth of that
+minimum. The depth is the candidate failure plane and release thickness for a runout model.
+
+**Resolution and cadence.** One vertical soil column per 90 m cell steeper than 25°, run hourly.
+The columns are 3 m deep, with 2 cm cells near the surface. Rain is Stage IV hourly precipitation;
+PRISM daily temperature splits rain from snow and PRISM daily potential evapotranspiration drives
+root uptake. Each column starts from the daily reanalysis state for 30 November 2025.
+
+**The physics.** Each column solves the mixed form of Richards' equation (variably saturated flow,
+van Genuchten–Mualem soil curves) with implicit, adaptive time steps and a ponding surface that
+turns excess rain into runoff. Root uptake follows Kristensen & Jensen (1975), with Feddes and
+MODFLOW EVT/ETS1 as alternatives. Perched water moves sideways between columns along the
+soil–bedrock contact, DHSVM-style (Wigmosta et al. 1994). Strength comes from suction stress
+(Lu & Likos 2006) in an infinite-slope FS (Lu & Godt 2008). The solver reproduces two exact
+solutions and the Celia et al. (1990) test, and conserves water to 10⁻⁶ of the rain in the
+lateral-flow tests. The Kollet–Maxwell tilted-V benchmark and Lu & Godt's own worked examples
+have not been run yet.
+
+**What has been tested.** The first storm run covered 1–16 December 2025 on a sample of 914 steep
+cells. The answer depends on the bedrock conductivity, which nobody has measured: the share of cells
+falling below FS = 1 at some hour was 48%, 22% and 4.5% for bedrock Ksat of 10⁻⁷, 10⁻⁶ and
+10⁻⁵ m/s. Adding lateral flow on a 15 km box north-west of Rainier changed little (83% of steep
+cells below FS = 1 with lateral flow, 82% without). At the soil's matrix conductivity, lateral
+flow drains about 12 mm/day, while the wettest 24 hours of the storm brought a median 94 mm.
+
+The twin was then scored against WA DNR "Recently Reported Landslides" in a 15 km box over the
+upper Green River: 14 storm reports dated 11–22 December, mostly on DNR forest roads. The score
+is the AUC of storm-minimum FS at report cells against the rest of the box, with slope alone as
+the baseline to beat.
+
+| Run | Steep cells below FS 1 | AUC, cell [95% interval] |
+|---|---|---|
+| vertical only, bedrock 10⁻⁷ m/s | 96% | 0.61 [0.52–0.71] |
+| lateral, bedrock 10⁻⁷ m/s | 96% | 0.61 [0.51–0.71] |
+| lateral, bedrock 10⁻⁵ m/s | 10% | 0.61 [0.50–0.71] |
+| lateral ×30, bedrock 10⁻⁷ m/s | 94% | 0.66 [0.56–0.76] |
+| slope alone | | 0.63 [0.53–0.73] |
+
+**The result.** No run shows skill over slope alone. The run with lateral conductivity 30 times the
+matrix value scores highest, 0.66, and is the only one that makes hollows wetter than spurs, but
+its interval overlaps slope alone (0.63), and 14 road reports cannot separate them. The strengths
+are placeholders (φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre). With them, under 1% of steep
+cells are below FS = 1 before the storm and 82–96% during it. So "stable before the storm" does not
+constrain the strength, and these runs are not a hazard map.
+
+**Being redone now.** On 5 December 2026 we added an air-entry term for fine soils (see
+[Physics](physics.qmd)) and changed how lateral water is placed: each column now
+receives only its net exchange, because the earlier gross placement overfilled unsaturated cells
+where outflow was large. Every lateral run behind the table above predates that fix, and they are
+being rescored. Runs over a larger box north-east of Rainier, which holds 31 dated storm reports,
+are in progress: vertical only and lateral conductivity 10, 30 and 100 times the matrix value, each
+with nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa). The plan is to show the
+nine strength sets side by side instead of picking one.
+
+**Handoff to debris-flow models.** Runout is planned with LandLab, and maybe AvaFrame. The twin
+would hand over pore pressure, water-table depth and FS with its failure depth. The input format is
+not settled. The twin already writes `water_table__depth`, soil saturation and recharge as
+LandLab-ready rasters, but the stock LandLab `LandslideProbability` component has no water-table
+input, so scaling those fields leaves its output unchanged. The AvaFrame release-area format is
+still to be confirmed.
+
+**What is missing.**
+
+- Measured soil, regolith-depth, bedrock-conductivity and strength parameters for the Rainier
+  flanks. The root-uptake parameters are Tarrawarra grassland values, not conifer forest.
+- Resolution. Shallow landslides start in hollows 10–50 m wide, at a generation scale of
+  1–10 m. A 90 m cell averages those hollows away.
+- A larger, better-dated inventory. Imagery-mapped records carry the mapping date, not the event
+  date.
+- Lateral flow in the unsaturated zone and in bedrock, the cos²β correction on the failure plane,
+  and two-way coupling between deformation and flow.
+
+Sources: [slope hydromechanics](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/slope_hydromechanics.md),
+[handoff, "State on 2026-12-05"](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_handoff.md),
+[hazard integration](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/07-hazard-integration.qmd),
+[resolution requirements](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/07b-resolution-requirements.qmd).
+
+## 2. Site response and liquefaction
+
+**What it delivers.** Daily water-table depth and near-surface shear-wave velocity (Vs),
+compressional-wave velocity (Vp) and density over the top 30 m, summarized as Vs30, Vp30 and ρ30,
+on the 90 m grid with an ensemble spread.
+
+**How.** Each day's water state from the reanalysis (an ensemble Kalman filter on a daily water
+budget) is turned into a 30 m column per cell. The column holds a soil layer over a substrate from
+one of four lithology classes mapped from WA DNR 1:100,000 geology. Wetting lowers Vs in two ways:
+it adds mass, and it removes suction or adds pore pressure, which lowers the effective stress.
+Gassmann's equation adds the pore fluid's stiffness to Vp, so Vp rises steeply as saturation
+approaches 1. Each cell is scaled so that at its run-mean state its Vs30 equals a static map (the
+Wald & Allen 2007 slope proxy, or the Soil Velocity Model of Grant, Wirth & Stone 2025 once
+staged). The static map sets the level and the physics sets the change.
+
+**What has been tested.** Single-column checks give the orders of magnitude: raising the water
+table from 40 m to 1 m with a wet root zone lowers Vs30 by about 19% in unconsolidated sediment
+(310 → 252 m/s), 7% in fractured bedrock and 8% in basalt, and Vp30 in the sediment goes from about
+540 to 1780 m/s. Over the 2025 corridor run the class-mean change in Vs30 stayed small:
+unconsolidated −1.0 to +1.0%, fractured bedrock −1.7 to +0.8%, young volcanic −0.4 to +0.5%.
+
+**This is uncalibrated.** The rock-physics parameters are nominal textbook-range values, not
+fitted to boreholes or to measured dv/v in this area. The lithology crosswalk has not been reviewed
+by a geologist. The spread ignores the correlation between soil moisture and water table. A panel
+review found that Vs30 site-class changes come from a binned slope proxy whose values sit on NEHRP
+boundaries, so class changes should not be read as real; replacing that anchor is still open.
+
+**The water table is not yet a result.** For liquefaction, depth to the seasonal-high water table
+is a direct predictor (Zhu et al. 2017), and a few tens of centimetres can flip a cell between
+liquefiable and not. The twin is far from that. At 1,917 corridor wells 30 m deep or less, the
+starting water table is 2.9 m too shallow in the median, with RMSE 6.65 m and Spearman ρ 0.17;
+a year of filtering does not improve it (−2.6 m, ρ 0.28), because no corridor well is assimilated
+in 2025. Hill cells drain a fixed rate whatever the head, and 9.1% of cells have no outlet. A
+baseline map trained on those wells scores a block cross-validated RMSE of 5.11 m (a constant
+scores 5.59 m) but is not used by the filter yet. For the lowland valley fill, a MODFLOW-NWT rerun
+of the USGS southeast Puget Sound model now reproduces the archived heads and is the groundwater
+reference; a corridor MODFLOW 6 model is planned.
+
+**What is missing.** Calibration against boreholes and measured dv/v; a continuous Vs30 anchor
+instead of lower-edge bins; a water table accurate to within a metre in the liquefiable lowland,
+reported separately from pooled scores; and point-scale CPT/SPT data, which no gridded product
+replaces for a site decision.
+
+Sources: [reanalysis methods, Sections 4–5](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_reanalysis.md),
+[physics: hydromechanics](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/03b-physics-hydromechanics.qmd),
+[hazard integration](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/07-hazard-integration.qmd),
+[handoff](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_handoff.md).
+
+## 3. Rivers and floods
+
+**What it delivers.** The antecedent state that sets how a storm becomes runoff: how full the soil
+and the groundwater store already are, and the daily runoff, interflow and baseflow each cell
+generates. It is not a flood hydrograph. The budget has no channel routing and no glacier store;
+converting its fluxes into discharge and flood depth is a routing model's job.
+
+**Scoring against USGS gauges.** A 2026-10-08 audit found that no gauge flux operator existed. There
+is now an offline one: `scripts/score_gauge_budget.py` sums each member's runoff, interflow and
+baseflow over each gauge's NLDI drainage basin, same day, no routing, and compares it with USGS
+daily discharge split by a Lyne–Hollick filter. It scores the open loop; the filter assimilates no
+discharge. On 8 corridor gauges in 2025:
+
+- Daily correlation is 0.74–0.92 and KGE 0.20–0.40. The timing of events is right; their size and
+  the dry-season recession are not.
+- December flow is about half the observed at every gauge (a factor of 1.8–2.1 in the monthly mean).
+  The cause is not resolved.
+- The model has no summer recession: 0.99–1.00 per day against 0.92–0.98 observed. At South Prairie
+  Creek, August–September flow is 2.57 mm/day in the model against 0.32 observed.
+- Annual totals are within −23% to +34%: low in the glacier-fed headwaters, high in the rain-fed
+  lowland basins.
+
+An older, domain-wide calibration matched the baseflow index (0.52 against 0.47 at 6 gauges) and the
+runoff coefficient (0.71 against 0.57–0.73), but those were fitting targets, not independent tests.
+
+**The seismic river proxy.** Band-limited seismic power at UW/CC stations tracks turbulent flow,
+so stations near gauges can act as stream-gauge proxies. Seismic stations recorded proxies for
+river stage and discharge on the Puyallup through the December 2025 floods. In Denolle & Lipovsky's
+preprint for this region, the seismic-power-to-discharge relation holds through a compound
+atmospheric-river flood, and its deviation from the real gauge grows during intense events. The
+existing seismic "virtual gauges" are regressions calibrated on NWIS gauges, so they are model
+products with error, not independent truth. The observation operator and error model for the
+proxy are issue #355, which will recommend whether it enters the filter or serves as held-out
+validation.
+
+**What is missing.** Routing and a glacier store; a groundwater store that recedes (MODFLOW 6 is
+meant to replace the fixed drainage sink); a gauge operator inside the filter (planned on MODFLOW's
+SFR rivers, #237); and an hourly step, which is the target for floods.
+
+Sources: [reanalysis methods, Section 4](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_reanalysis.md),
+[state evaluation](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/05-state-evaluation.qmd),
+[ROADMAP](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/ROADMAP.md),
+[hazard integration](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/07-hazard-integration.qmd).
+
+## 4. Forecasts
+
+**What it delivers.** The soil state, days to weeks ahead: the same daily water budget run forward
+from a reanalysis day with no observations, driven by a precipitation forecast. The product is the
+antecedent state ahead of a storm, not a weather forecast and not a flood forecast.
+
+**The forcing.** ACE2 machine-learning forecasts run by Brandon Kerns (UW Atmospheric Sciences),
+raw at 1° and downscaled with a U-Net to the ~4 km Stage IV grid. Both are a single series at
+Paradise, spread over the 90 m grid by the PRISM climatological pattern. Temperature and
+evapotranspiration on forecast days are PRISM observations, so the experiment isolates the effect
+of the precipitation forecast. A third run uses PRISM's own Paradise series in the same way. It is
+the control that separates the error of the spatial assumption from the error of the forecast.
+Over 2025 the downscaled series averages about twice the raw one at Paradise (8.4 against 4.1
+mm/day at 1–10 day leads).
+
+**The result.** A first experiment started forecasts every day from 27 November to 7 December 2025
+and ran each to 20 days. It used a filter run that has since been superseded (it had the
+observation days off by one), and a panel review found that the forecast "water-table skill" is a
+precipitation score and that the PRISM pattern fails on storm days in ways Paradise scores cannot
+see. The review asked that the forecast results not be shared until its findings are addressed, so
+none are given here.
+
+**What is missing.** Storm-scale structure (rain shadow, freezing level, orographic banding within
+an event) that a single point series cannot carry; forecast temperature for the rain–snow split;
+an ensemble spread that reflects ACE2 uncertainty rather than noise added to the forcing; and many
+more forecasts across seasons before any lead-time skill is claimed. The FuXi adapter is written
+but has never run on a GPU, and the choice of forecast source by lead range is open (#333).
+
+Sources: [reanalysis methods, Section 6](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_reanalysis.md),
+[forecast](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/06-forecast.qmd),
+[handoff](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_handoff.md).
+
+## Status at a glance
+
+| Use | Delivered quantity | Status |
+|---|---|---|
+| Landslides, debris flows | pore pressure, suction, FS and failure depth; hourly, 90 m steep cells | runs on the December 2025 storm; no skill over slope alone in the first scoring (14 reports); lateral runs being rescored; larger 31-report test running |
+| Runout handoff | pore pressure, water-table depth, FS | planned (LandLab, maybe AvaFrame); input format not settled |
+| Site response | Vs30, Vp30, ρ30 change; daily, 90 m | runs; uncalibrated, nominal rock physics |
+| Liquefaction | seasonal-high water-table depth | not usable yet: 2.9 m too shallow at corridor wells, RMSE 6.65 m |
+| Rivers, floods | runoff, interflow, baseflow per cell; daily | scored offline at 8 gauges: timing right, December volume about half, no summer recession |
+| Seismic river proxy | stage and discharge proxy at seismic stations | operator and error model planned (#355) |
+| Forecasts | soil moisture and water table at 1–20 day leads | one experiment on a superseded run; results held back until the panel's findings are addressed |
+
+Written with AI assistance (Claude Code).

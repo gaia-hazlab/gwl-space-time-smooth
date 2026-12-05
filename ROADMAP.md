@@ -119,7 +119,7 @@ wait for it; #281 reports the bedrock fraction when it builds the domain.
 **The Puyallup River is also a domain of interest.** Seismic stations recorded proxies for river stage
 and discharge during the December 2025 floods, an observation stream the other basins lack. Related
 work: the December 2025 atmospheric-river hindcast on the Rainier box (#224) and the seismic discharge
-proxy in [`docs/twin/05-state-evaluation.qmd`](docs/twin/05-state-evaluation.qmd). Two facts bound
+proxy in [`docs/twin/05-state-evaluation.qmd`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/05-state-evaluation.qmd), removed from the site on 2026-12-05. Two facts bound
 what it can do. The White River, a pilot boundary, is a Puyallup tributary. The Puyallup gauge basin
 at Electron (12092000, 238 km²) contains no NWIS wells, so there the seismic proxy would constrain
 flux, not heads. Clarks Creek (12102078, 16 wells), the alternative pilot, is spring-fed from the
