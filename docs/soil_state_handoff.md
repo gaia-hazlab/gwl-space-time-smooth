@@ -1,8 +1,36 @@
 # Soil-state twin: handoff for the next session
 
-Living document. Last updated 2026-12-04 afternoon PST. Read it before touching the soil-state work,
+Living document. Last updated 2026-12-05 evening PST. Read it before touching the soil-state work,
 and update it before ending a session. It was written by Claude Code (Opus 5.5) with the user, and
 it records AI-assisted work throughout.
+
+## State on 2026-12-05 (start here)
+
+- **PR #363** (`soil-state-enkf` into `main`, 35 commits) is open, with a Copilot review requested.
+  Merging rebuilds the public Pages site. `gh` works for PRs as `env -u GH_TOKEN gh ...` (the
+  exported PAT cannot open or merge them; the saved login can).
+- **Solver changes today.** `VanGenuchten(h_e=...)`: the Ippisch, Vogel & Bastian (2006)
+  air-entry modification; h_e = 0 is the old model exactly, the storm script defaults to
+  -0.02 m. Lateral flow now places only the net exchange per column (the gross placement
+  overfilled unsaturated cells where outflow was large), and a column that still fails is
+  switched off, logged, dumped to `lateral_fail_col<c>_hour<k>.npz` and counted in
+  `summary.json`. Every lateral run made before this used the gross placement, including the
+  Green River runs on the dashboard: rescore them.
+- **Runs in flight** (started from the 2026-12-05 session; they stop if it ends). NE box
+  (`--box -1955000 2945000 -1925000 2985000`, 31 storm reports): `ne_1d_rock1e-07`,
+  `ne_lat10_rock1e-07`, `ne_lat30_rock1e-07`, `ne_lat100_rock1e-07`, each with nine strength
+  sets (`--strength`, phi 35/38/41 x root cohesion 4/10/20 kPa). Green River profile run for the
+  talk: `talk_green_lat30` (`--profile-through -1944250 2961703`). To restart, rerun
+  `scripts/run_storm_lateral.py` with those arguments; then
+  `scripts/export_storm_dashboard.py <tags>` for the dashboard tables.
+- **Strength finding.** With the placeholder strength, under 1% of steep cells are below FS 1
+  before the storm and 82-96% during it, so "stable before the storm" does not constrain
+  strength. Show the nine sets instead of picking one.
+- **Talk material** (`scripts/talk/`, outputs in `data/processed/talk/`, gitignored):
+  `da_movie.mp4` is done (synthetic twin: water-table RMSE 0.44 m open loop, 0.14 m filter).
+  `make_storm_movie.py` needs `talk_green_lat30` and then renders the storm movie.
+- **Dashboard** "Soil-state reanalysis: EnKF runs" (private, claude.ai) has a storm section,
+  not yet seen rendered.
 
 ## Goal
 
@@ -267,8 +295,8 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 
 ## Needs the user
 
-- **GitHub token.** Comment out line 8 of `~/.bashrc` (`export GH_TOKEN=…`). That PAT cannot comment,
-  merge or (probably) open issues; the saved `gh` login can. Then open the MODFLOW issue.
+- **GitHub token.** Line 8 of `~/.bashrc` exports a PAT that cannot open, comment on or merge PRs.
+  With the user's go-ahead, `env -u GH_TOKEN gh ...` uses the saved login for one command.
 - **Ecology EIM.** It blocks scripts (HTTP 403), so the well data needs a manual export.
 - **USGS API key.** Optional; it makes the well fetches fast.
 - **Hourly forcing.** Choose Stage IV or HRRR.
