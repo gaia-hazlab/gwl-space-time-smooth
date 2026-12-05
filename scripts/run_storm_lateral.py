@@ -45,6 +45,9 @@ def args():
     ap.add_argument("--root-z", type=float, default=1.0)
     ap.add_argument("--rock-ks", type=float, default=1e-7)
     ap.add_argument("--anisotropy", type=float, default=1.0)
+    ap.add_argument("--air-entry", type=float, default=-0.02,
+                    help="air-entry head h_e (m) of the Ippisch et al. (2006) van Genuchten-Mualem "
+                         "modification; 0 = unmodified (runs before 2026-12-05)")
     ap.add_argument("--channel-area", type=float, default=1.0e6)
     ap.add_argument("--no-lateral", action="store_true")
     ap.add_argument("--tag", default=None)
@@ -137,6 +140,7 @@ def main():
     par, is_soil, _ = column_parameters(cells.theta_sat.values, cells.theta_fc.values,
                                         cells.theta_wp.values, cells.ksat.values, soil_depth, zc,
                                         bedrock=dict(BEDROCK, Ks=a.rock_ks))
+    par["h_e"] = np.full_like(par["n"], a.air_entry)
     soil = VanGenuchten(**par)
     psi0 = initial_head(theta0, wt0, par, zc)
     col = RichardsColumns(z, soil, ncol=n, bottom="free", dt_max=3600.0)
@@ -195,6 +199,7 @@ def main():
     for k, v in tot.items():
         ds[f"total_{k}"] = ("cell", v.astype("float32"))
     ds.attrs = dict(lateral=not a.no_lateral, rock_ks=a.rock_ks, phi=a.phi, c_root=a.c_root,
+                    air_entry_m=a.air_entry,
                     box=json.dumps(a.box), produced_with="AI assistance (Claude Code)")
     ds.to_zarr(out / "hourly.zarr", mode="w")
     summary = dict(columns=n, wall_s=round(time.time() - t0), stage4_pixels=npix,

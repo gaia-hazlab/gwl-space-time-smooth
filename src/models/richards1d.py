@@ -61,48 +61,59 @@ class VanGenuchten:
     """van Genuchten (1980) retention with Mualem (1976) conductivity.
 
     theta_r, theta_s: residual and saturated water content; alpha (1/m); n (> 1); Ks (m/s);
-    l: pore-connectivity exponent (0.5 in Mualem's model)."""
+    l: pore-connectivity exponent (0.5 in Mualem's model).
+    h_e: air-entry head (m, <= 0) of the Ippisch, Vogel & Bastian (2006) modification. With
+    h_e < 0 the soil is saturated for psi >= h_e, retention is rescaled by S_c = Se(h_e), and the
+    Mualem integral is normalised by its value at S_c. That removes the unbounded slope of K near
+    saturation which the unmodified model has for n below about 2, and which stalls Newton's
+    method in fine soils (n ~ 1.2) under a sharp wetting front. h_e = 0 is the unmodified model;
+    Vogel et al. (2001) and HYDRUS use -0.02 m."""
     theta_r: object
     theta_s: object
     alpha: object
     n: object
     Ks: object
     l: object = 0.5
+    h_e: object = 0.0
 
     def __post_init__(self):
-        for k in ("theta_r", "theta_s", "alpha", "n", "Ks", "l"):
+        for k in ("theta_r", "theta_s", "alpha", "n", "Ks", "l", "h_e"):
             setattr(self, k, np.asarray(getattr(self, k), dtype="float64"))
         self.m = 1.0 - 1.0 / self.n
+        self.Sc = (1.0 + np.abs(self.alpha * np.minimum(self.h_e, 0.0)) ** self.n) ** (-self.m)
+        self._D = 1.0 - (1.0 - self.Sc ** (1.0 / self.m)) ** self.m   # Mualem integral at S_c
 
     def Se(self, psi):
         a = np.abs(self.alpha * np.minimum(psi, 0.0))
-        return (1.0 + a ** self.n) ** (-self.m)
+        return np.where(psi < self.h_e, (1.0 + a ** self.n) ** (-self.m) / self.Sc, 1.0)
 
     def theta(self, psi):
         return self.theta_r + (self.theta_s - self.theta_r) * self.Se(psi)
 
     def capacity(self, psi):
-        """dtheta/dpsi (1/m); zero at and above saturation."""
-        neg = psi < 0.0
+        """dtheta/dpsi (1/m); zero at and above the air-entry head."""
         a = np.abs(self.alpha * np.minimum(psi, 0.0))
         c = ((self.theta_s - self.theta_r) * self.alpha * self.n * self.m * a ** (self.n - 1.0)
-             * (1.0 + a ** self.n) ** (-self.m - 1.0))
-        return np.where(neg, c, 0.0)
+             * (1.0 + a ** self.n) ** (-self.m - 1.0)) / self.Sc
+        return np.where(psi < self.h_e, c, 0.0)
 
     def K(self, psi):
         se = np.minimum(self.Se(psi), 1.0)
-        f = 1.0 - (1.0 - se ** (1.0 / self.m)) ** self.m
+        f = (1.0 - (1.0 - (se * self.Sc) ** (1.0 / self.m)) ** self.m) / self._D
         return self.Ks * se ** self.l * f * f
 
     def dK(self, psi):
-        """dK/dpsi, evaluated with Se capped just below 1 (the exact value is infinite there)."""
-        se = np.minimum(self.Se(psi), SE_MAX)
-        g = 1.0 - se ** (1.0 / self.m)
-        f = 1.0 - g ** self.m
-        dK_dSe = self.Ks * (self.l * se ** (self.l - 1.0) * f * f
-                            + 2.0 * se ** self.l * f * g ** (self.m - 1.0) * se ** (1.0 / self.m - 1.0))
+        """dK/dpsi. Without air entry the exact value is infinite at Se = 1, so Se*S_c is capped
+        just below 1."""
+        se = np.minimum(self.Se(psi), 1.0)
+        u = np.minimum(se * self.Sc, SE_MAX)
+        g = 1.0 - u ** (1.0 / self.m)
+        fn = 1.0 - g ** self.m
+        dK_dSe = self.Ks / self._D ** 2 * (
+            self.l * np.maximum(se, 1e-300) ** (self.l - 1.0) * fn * fn
+            + 2.0 * se ** self.l * fn * g ** (self.m - 1.0) * u ** (1.0 / self.m - 1.0) * self.Sc)
         dSe_dpsi = self.capacity(psi) / (self.theta_s - self.theta_r)
-        return np.where(psi < 0.0, dK_dSe * dSe_dpsi, 0.0)
+        return np.where(psi < self.h_e, dK_dSe * dSe_dpsi, 0.0)
 
 
 @dataclass
@@ -221,7 +232,7 @@ class RichardsColumns:
         # soil parameters as full (ncol, nz) arrays, so any subset of columns can be taken
         self._params = {k: np.ascontiguousarray(np.broadcast_to(v, shape))
                         for k, v in vars(self.soil).items()
-                        if k in ("theta_r", "theta_s", "alpha", "n", "Ks", "l")}
+                        if k in ("theta_r", "theta_s", "alpha", "n", "Ks", "l", "h_e")}
         full = type(self.soil)(**self._params)
         self.soil = full
 
@@ -239,7 +250,8 @@ class RichardsColumns:
             self._P = np.ascontiguousarray(np.stack([
                 pr["theta_r"], pr["theta_s"], pr["alpha"],
                 np.full(shape, 2.0) if gard else pr["n"], pr["Ks"],
-                np.full(shape, 0.5) if gard else pr["l"]]))
+                np.full(shape, 0.5) if gard else pr["l"],
+                np.zeros(shape) if gard else pr["h_e"]]))
             self._model = 1 if gard else 0
 
     def _ctx(self, idx):
@@ -578,29 +590,32 @@ def _numba_kernels():
     import numba as nb
 
     @nb.njit(cache=True, inline="always")
-    def props(model, psi, tr, ts, al, n, ks, l, picard):
-        if model == 0:                                      # van Genuchten-Mualem
+    def props(model, psi, tr, ts, al, n, ks, l, he, picard):
+        if model == 0:                                      # van Genuchten-Mualem (Ippisch)
             m = 1.0 - 1.0 / n
-            if psi < 0.0:
+            sc = (1.0 + (al * (-he)) ** n) ** (-m) if he < 0.0 else 1.0
+            D = 1.0 - (1.0 - sc ** (1.0 / m)) ** m
+            if psi < he:
                 a = al * (-psi)
                 x = a ** n
-                se = (1.0 + x) ** (-m)
-                C = (ts - tr) * al * n * m * a ** (n - 1.0) * (1.0 + x) ** (-m - 1.0)
+                se = (1.0 + x) ** (-m) / sc
+                C = (ts - tr) * al * n * m * a ** (n - 1.0) * (1.0 + x) ** (-m - 1.0) / sc
             else:
                 se = 1.0
                 C = 0.0
             th = tr + (ts - tr) * se
             sk = min(se, 1.0)
-            g = 1.0 - sk ** (1.0 / m)
-            f = 1.0 - g ** m
+            g = 1.0 - (sk * sc) ** (1.0 / m)
+            f = (1.0 - g ** m) / D
             K = ks * sk ** l * f * f
             dK = 0.0
-            if psi < 0.0 and not picard:
-                sc = min(se, SE_MAX)
-                gc = 1.0 - sc ** (1.0 / m)
+            if psi < he and not picard:
+                u = min(sk * sc, SE_MAX)
+                gc = 1.0 - u ** (1.0 / m)
                 fc = 1.0 - gc ** m
-                dkdse = ks * (l * sc ** (l - 1.0) * fc * fc
-                              + 2.0 * sc ** l * fc * gc ** (m - 1.0) * sc ** (1.0 / m - 1.0))
+                dkdse = ks / (D * D) * (l * max(sk, 1e-300) ** (l - 1.0) * fc * fc
+                                        + 2.0 * sk ** l * fc * gc ** (m - 1.0)
+                                        * u ** (1.0 / m - 1.0) * sc)
                 dK = dkdse * C / (ts - tr)
         else:                                               # Gardner
             se = np.exp(al * min(psi, 0.0))
@@ -615,9 +630,10 @@ def _numba_kernels():
                  pond, Kpond, dry, Kdry, bottom, bhead, Kbot, kmean, mode, picard,
                  R, a, b, c, K, dK):
         nz = psi.size
-        tr, ts, al, nn, ks, ll = P[0], P[1], P[2], P[3], P[4], P[5]
+        tr, ts, al, nn, ks, ll, he = P[0], P[1], P[2], P[3], P[4], P[5], P[6]
         for i in range(nz):
-            th, C, Ki, dKi = props(model, psi[i], tr[i], ts[i], al[i], nn[i], ks[i], ll[i], picard)
+            th, C, Ki, dKi = props(model, psi[i], tr[i], ts[i], al[i], nn[i], ks[i], ll[i], he[i],
+                                   picard)
             K[i] = Ki
             dK[i] = dKi
             sw = th / ts[i]
@@ -751,8 +767,8 @@ def _numba_kernels():
                 jj = np.int64(j)
             Ej = E[:, jj]
             ecj = ec[jj]
-            Pj = np.empty((6, nz))
-            for k in range(6):
+            Pj = np.empty((P.shape[0], nz))
+            for k in range(P.shape[0]):
                 for i in range(nz):
                     Pj[k, i] = P[k, j, i]
             psin = psi[j].copy()
@@ -764,7 +780,7 @@ def _numba_kernels():
                 h = min(dt, span - tc)
                 for i in range(nz):
                     thn[i] = props(model, psin[i], Pj[0, i], Pj[1, i], Pj[2, i], Pj[3, i],
-                                   Pj[4, i], Pj[5, i], True)[0]
+                                   Pj[4, i], Pj[5, i], Pj[6, i], True)[0]
                 # evapotranspiration sink from the state at the start of the step
                 esd, tp, es = et_column(etkind, thn, psin, pet[j], h, Ej, ecj, par, sk)
                 for i in range(nz):

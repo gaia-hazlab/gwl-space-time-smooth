@@ -102,19 +102,42 @@ def run_coupled(col, lat, par, is_soil, psi0, rain, pet=None, et=None, dt=3600.0
                                            "export", "return_flow", "inflow", "outflow",
                                            "balance_error")}
     s0 = col.storage(psi)
-    for k in range(nt):
+    faces = col_faces(col)
+
+    def advance(psi, k, h):
+        """One exchange of length h seconds inside hour k; returns psi and accumulates totals."""
         theta = soil.theta(psi)
-        sink, fl = lat.exchange(psi, theta, par, is_soil, col_faces(col), dt)
-        o = col.run(psi, [0.0, dt], rain[:, k:k + 1], sink=sink, et=et,
-                    pet=None if pet is None else pet[:, k:k + 1], out_times=[dt])
-        psi = o["psi"][-1]
+        sink, fl = lat.exchange(psi, theta, par, is_soil, faces, h)
+        o = col.run(psi, [0.0, h], rain[:, k:k + 1], sink=sink, et=et,
+                    pet=None if pet is None else pet[:, k:k + 1], out_times=[h])
+        return o, fl
+
+    for k in range(nt):
+        # The exchange is explicit over the interval. Where one column cannot absorb an hour's
+        # exchange (the Richards step collapses), redo the hour with the exchange recomputed
+        # over shorter intervals; the forcing rates are unchanged.
+        for nsub in (1, 4, 16, 64):
+            try:
+                p, parts = psi, []
+                for _ in range(nsub):
+                    o, fl = advance(p, k, dt / nsub)
+                    p = o["psi"][-1]
+                    parts.append((o, fl))
+                break
+            except RuntimeError:
+                if nsub == 64:
+                    raise
+                print(f"  hour {k}: exchange split into {4 * nsub} intervals", flush=True)
+        psi = p
         tot["rain"] += rain[:, k] * dt
-        for a, b in (("infiltration", "infiltration"), ("runoff", "runoff"),
-                     ("drainage", "drainage"), ("balance_error", "balance_error")):
-            tot[a] += o[b][:, 0]
-        tot["et"] += (o["transpiration"] + o["soil_evaporation"] + o["surface_evaporation"])[:, 0]
-        for a in ("export", "return_flow", "inflow", "outflow"):
-            tot[a] += fl[a]
+        for o, fl in parts:
+            for a, b in (("infiltration", "infiltration"), ("runoff", "runoff"),
+                         ("drainage", "drainage"), ("balance_error", "balance_error")):
+                tot[a] += o[b][:, 0]
+            tot["et"] += (o["transpiration"] + o["soil_evaporation"]
+                          + o["surface_evaporation"])[:, 0]
+            for a in ("export", "return_flow", "inflow", "outflow"):
+                tot[a] += fl[a]
         keep(k, psi)
     tot["storage_change"] = col.storage(psi) - s0
     return psi, tot

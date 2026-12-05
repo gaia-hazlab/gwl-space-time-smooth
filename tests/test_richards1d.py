@@ -173,3 +173,38 @@ def test_numba_engine_matches_numpy_engine():
     assert np.abs(out["numpy"]["psi"] - out["numba"]["psi"]).max() < 1e-9
     for k in ("infiltration", "runoff", "drainage", "balance_error"):
         assert np.allclose(out["numpy"][k], out["numba"][k], rtol=1e-8, atol=1e-13), k
+
+
+# ---- air entry (Ippisch, Vogel & Bastian 2006) -------------------------------------------------
+
+FINE = dict(theta_r=0.0, theta_s=0.474, alpha=2.18, n=1.188, Ks=2.69e-6)   # column 123441, NE box
+
+
+def test_air_entry_curves():
+    """h_e = 0 is the unmodified model; with h_e < 0 the soil is saturated above h_e, theta and K
+    are continuous there, and dK/dpsi stays finite just below it."""
+    psi = -np.logspace(-6, 1, 400)
+    a, b = VanGenuchten(**FINE), VanGenuchten(**FINE, h_e=0.0)
+    assert np.array_equal(a.theta(psi), b.theta(psi)) and np.array_equal(a.K(psi), b.K(psi))
+    m = VanGenuchten(**FINE, h_e=-0.02)
+    assert np.allclose(m.theta(np.array([-0.019, 0.0, 0.5])), FINE["theta_s"])
+    assert np.allclose(m.K(np.array([-0.019, 0.0])), FINE["Ks"])
+    below = np.array([-0.02 - 1e-9])
+    assert abs(m.theta(below)[0] - FINE["theta_s"]) < 1e-6 and abs(m.K(below)[0] / FINE["Ks"] - 1) < 1e-5
+    assert np.isfinite(m.dK(below)).all() and m.dK(below)[0] < 1e3 * FINE["Ks"]
+    assert np.all(np.diff(m.theta(psi[::-1])) >= 0) and np.all(np.diff(m.K(psi[::-1])) >= 0)
+
+
+def test_air_entry_engines_agree_and_fine_soil_front_runs():
+    """A sharp wetting front into a fine soil (n = 1.19): both engines agree with h_e = -0.02 m,
+    and water balances."""
+    z = np.r_[0.0, np.cumsum([0.02] * 10 + [0.05] * 8 + [0.1] * 12 + [0.2] * 6)]
+    psi0 = np.full(z.size - 1, -3.7)
+    rain = np.array([[2.17e-6, 2.17e-6, 0.0]])          # 7.8 mm/h, about 0.8 Ks
+    out = {}
+    for eng in ("numpy", "numba"):
+        col = RichardsColumns(z, VanGenuchten(**FINE, h_e=-0.02), dt_max=3600.0, engine=eng)
+        out[eng] = col.run(psi0, [0.0, 3600.0, 7200.0, 10800.0], rain)
+    assert np.abs(out["numpy"]["psi"] - out["numba"]["psi"]).max() < 1e-8
+    inf = out["numba"]["infiltration"].sum()
+    assert inf > 0 and abs(out["numba"]["balance_error"].sum()) / inf < 1e-6
