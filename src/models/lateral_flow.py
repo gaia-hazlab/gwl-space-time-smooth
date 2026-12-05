@@ -1,0 +1,141 @@
+"""Lateral saturated flow along the soil-bedrock contact, between Richards columns.
+
+Vertical columns cannot move water sideways, so on a slope with a tight contact the water that
+reaches the contact can only wait for the bedrock to take it, and the answer is set by the bedrock
+conductivity (docs/slope_hydromechanics.md, first storm run). On real slopes the perched water
+drains downslope along the contact: spurs drain and hollows fill. This module adds that flow,
+in the way DHSVM does it (Wigmosta, Vail & Lettenmaier 1994), on top of our Richards columns:
+
+  * Each column's perched saturated thickness h above the contact is read from the pressure head
+    in its deepest soil cell, extrapolated hydrostatically to the contact.
+  * Downslope discharge per unit contour width is Darcy flow under the Dupuit assumption with the
+    hydraulic gradient equal to the surface gradient toward the D8 receiver:
+        q = K_lat * h * tan(beta)        (m2/s),   K_lat = anisotropy * Ks(soil)
+  * Over one exchange interval (an hour) a column loses q * w * dt / A of water per unit area and
+    its receiver gains the same. A column whose receiver lies outside the domain, or is a channel
+    cell, exports its outflow (baseflow to the channel network).
+  * The loss is taken from the saturated soil cells and the gain is put into the cells from the
+    contact up to one cell above the perched table, both as a prescribed sink in the next Richards
+    step. Where the gain exceeds the column's unfilled pore space, the excess leaves at the
+    surface as return flow (exfiltration), which is what makes saturation-excess runoff in
+    hollows.
+
+The exchange is explicit (computed from the state at the start of the interval). Its stability
+limit is the kinematic wave crossing a cell in one interval: c = K tan(beta) / n_e, about
+0.1-1 m/h for these soils against 90 m cells, so hourly exchange is far inside it. The outflow in
+one interval is capped at half the water above theta_r in the saturated cells.
+
+Verification (tests/test_lateral_flow.py): steady flow on a planar hillslope with uniform
+recharge against the kinematic solution h(x) = R x / (K tan beta), and conservation of water over
+a random terrain with export and return flow.
+
+Produced with AI assistance (Claude Code).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass
+class LateralFlow:
+    """receiver: (ncol,) index of the downslope column, -1 where water leaves the domain.
+    tan_slope: (ncol,) gradient toward the receiver. width: contour width (m); area: cell area
+    (m2). soil_depth: (ncol,) depth of the contact (m). anisotropy: K_lateral / K_vertical."""
+    receiver: np.ndarray
+    tan_slope: np.ndarray
+    width: float
+    area: float
+    soil_depth: np.ndarray
+    anisotropy: float = 1.0
+
+    def exchange(self, psi, theta, par, is_soil, z_faces, dt):
+        """Sink (ncol, nz) in 1/s for the next interval, and per-column depths (m) of outflow,
+        inflow, export and return flow over it, plus the perched thickness h (m)."""
+        ncol, nz = psi.shape
+        z = np.asarray(z_faces)
+        zc = 0.5 * (z[:-1] + z[1:])
+        dz = np.diff(z)
+        r = np.arange(ncol)
+        kb = is_soil.sum(1) - 1                                  # deepest soil cell
+        zcont = z[kb + 1]
+        h = np.clip(psi[r, kb] + (zcont - zc[kb]), 0.0, zcont)
+        h = np.where(psi[r, kb] > 0.0, h, 0.0)
+        K = self.anisotropy * par["Ks"][:, 0]
+        q = K * h * np.maximum(self.tan_slope, 0.0)              # m2/s
+        out = q * self.width * dt / self.area                    # m over the interval
+        sat = is_soil & (zc[None, :] >= (zcont - h)[:, None])
+        avail = (np.maximum(theta - par["theta_r"], 0.0) * dz * sat).sum(1)
+        out = np.minimum(out, 0.5 * avail)
+        inflow = np.zeros(ncol)
+        inside = self.receiver >= 0
+        np.add.at(inflow, self.receiver[inside], out[inside])
+        export = np.where(inside, 0.0, out)
+        room = (np.maximum(par["theta_s"] - theta, 0.0) * dz * is_soil).sum(1)
+        ret = np.maximum(inflow - out - 0.9 * room, 0.0)         # exfiltration at the surface
+        gain = inflow - ret
+        # where the water goes in the column
+        w_out = np.where(sat, dz, 0.0)
+        w_out = w_out / np.maximum(w_out.sum(1, keepdims=True), 1e-300)
+        top_in = zcont - np.maximum(h, dz[kb]) - 1e-9
+        into = is_soil & (zc[None, :] >= top_in[:, None]) | (np.arange(nz)[None, :] == kb[:, None])
+        w_in = np.where(into, dz, 0.0)
+        w_in = w_in / w_in.sum(1, keepdims=True)
+        sink = (out[:, None] * w_out - gain[:, None] * w_in) / dt / dz[None, :]
+        return sink, dict(outflow=out, inflow=inflow, export=export, return_flow=ret, h=h)
+
+
+def run_coupled(col, lat, par, is_soil, psi0, rain, pet=None, et=None, dt=3600.0,
+                keep=lambda k, psi: None):
+    """Hour-by-hour: exchange lateral flow, then advance every column one interval.
+    rain, pet: (ncol, nt) in m/s. keep(k, psi) is called after each interval (for outputs).
+    Returns psi at the end and per-column totals (m): rain, infiltration, runoff, drainage,
+    et, lateral export, return flow, lateral inflow and outflow, storage change."""
+    from src.models.richards1d import VanGenuchten
+    soil = VanGenuchten(**par)
+    psi = np.array(psi0, dtype="float64")
+    nt = rain.shape[1]
+    tot = {k: np.zeros(col.ncol) for k in ("rain", "infiltration", "runoff", "drainage", "et",
+                                           "export", "return_flow", "inflow", "outflow",
+                                           "balance_error")}
+    s0 = col.storage(psi)
+    for k in range(nt):
+        theta = soil.theta(psi)
+        sink, fl = lat.exchange(psi, theta, par, is_soil, col_faces(col), dt)
+        o = col.run(psi, [0.0, dt], rain[:, k:k + 1], sink=sink, et=et,
+                    pet=None if pet is None else pet[:, k:k + 1], out_times=[dt])
+        psi = o["psi"][-1]
+        tot["rain"] += rain[:, k] * dt
+        for a, b in (("infiltration", "infiltration"), ("runoff", "runoff"),
+                     ("drainage", "drainage"), ("balance_error", "balance_error")):
+            tot[a] += o[b][:, 0]
+        tot["et"] += (o["transpiration"] + o["soil_evaporation"] + o["surface_evaporation"])[:, 0]
+        for a in ("export", "return_flow", "inflow", "outflow"):
+            tot[a] += fl[a]
+        keep(k, psi)
+    tot["storage_change"] = col.storage(psi) - s0
+    return psi, tot
+
+
+def col_faces(col):
+    return np.r_[0.0, np.cumsum(col.dz)]
+
+
+def d8_routing(dem, cell_m, channel=None):
+    """Receiver (flat index, -1 = leaves the grid) and gradient toward it for a filled DEM.
+    channel: boolean grid; channel cells export what they receive from the slopes."""
+    from src.features.compute_terrain_domain import _d8_downstream_index
+    dem = np.asarray(dem, dtype="float64")
+    nxt = _d8_downstream_index(dem, cell_m)
+    flat = dem.ravel()
+    n = flat.size
+    self_ = nxt == np.arange(n)
+    rr, cc = np.divmod(np.arange(n), dem.shape[1])
+    nr, nc = np.divmod(nxt, dem.shape[1])
+    dist = cell_m * np.hypot(rr - nr, cc - nc)
+    tan = np.where(self_, 0.0, (flat - flat[nxt]) / np.maximum(dist, 1e-9))
+    rec = np.where(self_, -1, nxt)
+    if channel is not None:
+        rec = np.where(channel.ravel(), -1, rec)
+    return rec, tan
