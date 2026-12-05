@@ -30,6 +30,9 @@ BASE = "https://www.ncei.noaa.gov/pub/data/uscrn/products"
 CACHE = Path("data/cache/uscrn")
 # CRND0103 daily soil-moisture columns (1-based 19-23) and their depths (cm).
 _SM_COLS = {18: 5.0, 19: 10.0, 20: 20.0, 21: 50.0, 22: 100.0}
+# soil temperature column for each depth (cm) in the same CRND0103 file
+_ST_BY_DEPTH = {5.0: 23, 10.0: 24, 20.0: 25, 50.0: 26, 100.0: 27}
+assert set(_ST_BY_DEPTH) == set(_SM_COLS.values())
 _LAYER = {5.0: 7.5, 10.0: 7.5, 20.0: 20.0, 50.0: 40.0, 100.0: 50.0}   # representative thickness (cm)
 
 
@@ -131,7 +134,6 @@ def fetch_uscrn_daily_per_depth(bbox, start, end, cache=CACHE):
         return pd.DataFrame()
     days = pd.date_range(start, end, freq="D")
     tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
-    st_cols = {23: 5.0, 24: 10.0, 25: 20.0, 26: 50.0, 27: 100.0}
     rows = []
     for _, s in stn.iterrows():
         key = _file_key(s)
@@ -144,7 +146,8 @@ def fetch_uscrn_daily_per_depth(bbox, start, end, cache=CACHE):
         d.index = pd.to_datetime(d[1].astype(int).astype(str), format="%Y%m%d")
         d = d.reindex(days)
         x, y = tf.transform(float(s.LONGITUDE), float(s.LATITUDE))
-        for (cm_col, cm), t_col in zip(_SM_COLS.items(), st_cols):
+        for cm_col, cm in _SM_COLS.items():
+            t_col = _ST_BY_DEPTH[cm]                     # soil temperature at the same depth
             theta = d[cm_col].where(d[cm_col] > -90)
             temp = d[t_col].where(d[t_col] > -900)
             rows.append(pd.DataFrame({

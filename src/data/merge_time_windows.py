@@ -81,9 +81,10 @@ def merge_parquet(inputs, out, dedupe_on=None):
             raise ValueError(f"{p}: columns differ from {inputs[0]}")
     df = pd.concat(dfs, ignore_index=True)
     if dedupe_on:
-        dup = df.duplicated(subset=list(dedupe_on), keep=False)
-        n = int(df[dup]._win.ne(df[dup]._win.max()).sum()) if dup.any() else 0
-        df = df.sort_values("_win").drop_duplicates(subset=list(dedupe_on), keep="last")
+        n0 = len(df)
+        df = df.sort_values("_win", kind="stable").drop_duplicates(subset=list(dedupe_on),
+                                                                    keep="last")
+        n = n0 - len(df)                     # each dropped row was replaced by a later window
         logger.info("dedupe on %s: %d rows from earlier windows replaced", dedupe_on, n)
     elif df.drop(columns="_win").duplicated().any():
         raise ValueError("identical rows in more than one window; pass --dedupe-on")

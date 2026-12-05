@@ -152,7 +152,10 @@ def fetch_awdb_per_depth(start, end, bbox=None):
     if not len(st):
         return pd.DataFrame(columns=PER_DEPTH_COLUMNS)
     depths = _station_depths(list(st.triplet))
-    allst = {s["stationTriplet"]: s for s in requests.get(f"{_BASE}/stations", timeout=90).json()}
+    r = requests.get(f"{_BASE}/stations", params={"stationTriplets": ",".join(st.triplet)},
+                     timeout=90)
+    r.raise_for_status()
+    allst = {s["stationTriplet"]: s for s in r.json()}             # elevation of the chosen stations
     tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
     days = pd.date_range(start, end, freq="D")
     rows = []
