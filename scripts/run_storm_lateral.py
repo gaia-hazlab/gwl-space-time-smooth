@@ -48,6 +48,9 @@ def args():
     ap.add_argument("--channel-area", type=float, default=1.0e6)
     ap.add_argument("--no-lateral", action="store_true")
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--strength", nargs="*", default=[],
+                    help="extra strength sets phi:c_eff_Pa:c_root_Pa, each saved as a row of "
+                         "fs_min_set (cheap: FS is recomputed from the same water state)")
     return ap.parse_args()
 
 
@@ -146,6 +149,9 @@ def main():
     c_root = np.where(zc <= a.root_z, a.c_root, 0.0)
     keys = ("fs_min", "z_fs_min", "h_perched", "psi_base")
     res = {k: np.full((a.hours + 1, n), np.nan, dtype="float32") for k in keys}
+    sets = [tuple(float(v) for v in s.split(":")) for s in a.strength]
+    if sets:
+        fs_set = np.full((a.hours + 1, len(sets), n), np.nan, dtype="float32")
     r = np.arange(n)
     kb = is_soil.sum(1) - 1
 
@@ -156,6 +162,10 @@ def main():
         fs = np.where(is_soil, fs, np.inf)
         i = np.argmin(fs, -1)
         res["fs_min"][k] = fs[r, i]
+        for j, (ph, ce, cr) in enumerate(sets):
+            f2 = factor_of_safety(psi, th, soil.Se(psi), dz, cells.slope.values, ph, ce,
+                                  np.where(zc <= a.root_z, cr, 0.0), theta_s=par["theta_s"])
+            fs_set[k, j] = np.where(is_soil, f2, np.inf).min(-1)
         res["z_fs_min"][k] = zc[i]
         res["psi_base"][k] = psi[r, kb]
         res["h_perched"][k] = np.where(psi[r, kb] > 0, np.minimum(psi[r, kb] + zf[kb + 1] - zc[kb],
@@ -179,6 +189,9 @@ def main():
                                 soil_depth=("cell", soil_depth),
                                 contrib_area=("cell", g["area"][valid]),
                                 receiver=("cell", rec)))
+    if sets:
+        ds["fs_min_set"] = (("time", "strength", "cell"), fs_set)
+        ds = ds.assign_coords(strength=a.strength)
     for k, v in tot.items():
         ds[f"total_{k}"] = ("cell", v.astype("float32"))
     ds.attrs = dict(lateral=not a.no_lateral, rock_ks=a.rock_ks, phi=a.phi, c_root=a.c_root,

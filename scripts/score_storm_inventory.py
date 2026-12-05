@@ -66,14 +66,29 @@ def score(tag, rep, rng):
     r = rep[inside]
     rx = np.floor((r.x.values - x0) / 90).astype(int)
     ry = np.floor((y1 - r.y.values) / 90).astype(int)
-    fields = {
+    fields = {}
+    if "fs_min_set" in ds:                 # one storm-minimum field per strength set
+        steep = ds.slope.values >= 25
+        out_sets = {}
+        for st in ds.strength.values:
+            f = ds.fs_min_set.sel(strength=st)
+            pre = f.sel(time=slice(None, "2025-12-07T12")).min("time").values
+            fm = f.sel(time=STORM).min("time").values
+            fields[f"storm_min_fs[{st}]"] = fm
+            out_sets[str(st)] = dict(below1_prestorm=round(float((pre[steep] < 1).mean()), 4),
+                                     below1_storm=round(float((fm[steep] < 1).mean()), 4),
+                                     new_below1_storm=round(float(((fm < 1) & (pre >= 1))[steep]
+                                                                 .mean()), 4))
+    fields.update({
         "storm_min_fs": ds.fs_min.sel(time=STORM).min("time").values,
         "fs_drop": (ds.fs_min.sel(time=STORM).min("time") - ds.fs_min.sel(time="2025-12-07T12")).values,
         "neg_slope": -ds.slope.values,
         "neg_contrib_area": -ds.contrib_area.values,
-    }
+    })
     out = dict(reports_in_box=int(inside.sum()), cells=int(x.size),
                report_dates=r.date.value_counts().sort_index().to_dict())
+    if "fs_min_set" in ds:
+        out["strength_sets"] = out_sets
     for name, v in fields.items():
         v = np.where(np.isfinite(v), v, np.nan)
         img = np.full(shape, np.nan)
@@ -95,13 +110,14 @@ def score(tag, rep, rng):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tags", nargs="+")
+    ap.add_argument("--out", default="latest", help="suffix of the output json")
     a = ap.parse_args()
     rep = storm_reports()
     rng = np.random.default_rng(0)
     res = {t: score(t, rep, rng) for t in a.tags}
     out = Path("data/processed/storm_fs/compare")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "inventory_scores.json").write_text(json.dumps(res, indent=1))
+    (out / f"inventory_scores_{a.out}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 
