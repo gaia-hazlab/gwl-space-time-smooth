@@ -2,6 +2,7 @@
 
 Produced with AI assistance (Claude Code)."""
 import numpy as np
+import pytest
 
 from src.models.lateral_flow import LateralFlow, d8_routing, run_coupled
 from src.models.richards1d import RichardsColumns, VanGenuchten
@@ -38,7 +39,8 @@ def test_planar_hillslope_reaches_kinematic_steady_state():
     assert np.isclose(fl["export"].sum() / 3600.0, R * n, rtol=0.03)
 
 
-def test_water_is_conserved_with_export_and_return_flow():
+@pytest.mark.parametrize("frozen", [False, True])
+def test_water_is_conserved_with_export_and_return_flow(frozen):
     rng = np.random.default_rng(1)
     ny, nx, cell = 6, 7, 30.0
     dem = 100.0 - 3.0 * np.arange(ny)[:, None] - 1.0 * np.abs(np.arange(nx) - 3)[None, :] \
@@ -54,6 +56,9 @@ def test_water_is_conserved_with_export_and_return_flow():
     col = RichardsColumns(z, VanGenuchten(**par), ncol=n, bottom="free", dt_max=900.0)
     lat = LateralFlow(receiver=rec, tan_slope=tan, width=cell, area=cell * cell,
                       soil_depth=np.full(n, z[-6]))
+    if frozen:                                           # exchange off in a mid-slope column
+        lat.frozen = np.zeros(n, bool)
+        lat.frozen[[17, 24]] = True
     rain = np.zeros((n, 48))
     rain[:, 2:20] = 3e-5                                 # a hard storm, near Ks
     psi, tot = run_coupled(col, lat, par, soil, np.full((n, col.nz), -0.3), rain)

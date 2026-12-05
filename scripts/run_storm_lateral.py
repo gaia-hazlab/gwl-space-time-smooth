@@ -215,7 +215,8 @@ def main():
             print(f"  hour {k + 1}: {time.time() - last[0]:.0f} s for the day", flush=True)
             last[0] = time.time()
 
-    psi, tot = run_coupled(col, lat, par, is_soil, psi0, rain, pet=pet, et=et, keep=keep_log)
+    psi, tot = run_coupled(col, lat, par, is_soil, psi0, rain, pet=pet, et=et, keep=keep_log,
+                           dump=str(out / "lateral_fail"))
     import xarray as xr
     tax = pd.DatetimeIndex([pd.Timestamp(a.start)]).append(times)
     ds = xr.Dataset({k: (("time", "cell"), v) for k, v in res.items()},
@@ -239,6 +240,7 @@ def main():
     summary = dict(columns=n, wall_s=round(time.time() - t0), stage4_pixels=npix,
                    stage4_bad=bad, mean_mm={k: round(1e3 * float(v.mean()), 2)
                                            for k, v in tot.items()},
+                   lateral_off_columns=int(tot["frozen"].sum()),
                    richards_balance_error_max_m=float(np.abs(tot["balance_error"]).max()),
                    lateral_closure_m3=float(8100.0 * (tot["inflow"].sum() - tot["outflow"].sum()
                                                       + tot["export"].sum())),
