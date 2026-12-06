@@ -28,9 +28,11 @@ from src.config.domain import PUGET_CASCADES_BBOX  # noqa: E402
 
 BASE = "https://www.ncei.noaa.gov/pub/data/uscrn/products"
 CACHE = Path("data/cache/uscrn")
-# CRND0103 daily soil-moisture columns (1-based 19-23) and their depths (cm).
+# CRND0103 daily file read with header=None, so keys are 0-based pandas column indices.
+# NOAA's headers.txt numbers fields from 1: SOIL_MOISTURE_5_DAILY is field 19 -> index 18.
+# Soil moisture (fields 19-23 -> indices 18-22) and the depth of each (cm):
 _SM_COLS = {18: 5.0, 19: 10.0, 20: 20.0, 21: 50.0, 22: 100.0}
-# soil temperature column for each depth (cm) in the same CRND0103 file
+# soil temperature index for each depth (cm): SOIL_TEMP_5_DAILY is field 24 -> index 23
 _ST_BY_DEPTH = {5.0: 23, 10.0: 24, 20.0: 25, 50.0: 26, 100.0: 27}
 assert set(_ST_BY_DEPTH) == set(_SM_COLS.values())
 _LAYER = {5.0: 7.5, 10.0: 7.5, 20.0: 20.0, 50.0: 40.0, 100.0: 50.0}   # representative thickness (cm)
