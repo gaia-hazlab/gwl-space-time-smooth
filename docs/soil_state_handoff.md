@@ -4,45 +4,35 @@ Living document. Last updated 2026-12-05 evening PST. Read it before touching th
 and update it before ending a session. It was written by Claude Code (Opus 5.5) with the user, and
 it records AI-assisted work throughout.
 
-## State on 2026-12-05 (start here)
+## State on 2026-12-05, late evening (start here)
 
-- **PR #363** (`soil-state-enkf` into `main`) has CI green and a Copilot review (three medium
-  issues, fixed in b67f370). It is still blocked by the `protect-main` ruleset, which wants one
-  approving code-owner review; the user's account may bypass it (`gh pr merge --admin`), but
-  that is the user's call. Merging rebuilds the public Pages site. `gh` works for PRs as
-  `env -u GH_TOKEN gh ...` (the exported PAT cannot open or merge them; the saved login can).
-- **Docs rewrite** on branch `docs-simplify` (worktree `../gwl-docs-simplify`, commit 6896cde,
-  pushed, no PR yet): four pages (Overview, Physics, Sensors, Use cases) replace the 15-chapter
-  twin site; report.html, the audit page, the pilot demo and the old PDF are removed (history,
-  b30dcf2). Renders cleanly. Rebase onto `main` after #363 merges, then open the PR.
-- **Solver changes today.** `VanGenuchten(h_e=...)`: the Ippisch, Vogel & Bastian (2006)
-  air-entry modification; h_e = 0 is the old model exactly, the storm script defaults to
-  -0.02 m. Lateral flow now places only the net exchange per column (the gross placement
-  overfilled unsaturated cells where outflow was large), and a column that still fails is
-  switched off, logged, dumped to `lateral_fail_col<c>_hour<k>.npz` and counted in
-  `summary.json`. Every lateral run made before this used the gross placement, including the
-  Green River runs on the dashboard: rescore them.
-- **Runs in flight** (started from the 2026-12-05 session; they stop if it ends). NE box
-  (`--box -1955000 2945000 -1925000 2985000`, 31 storm reports): `ne_1d_rock1e-07`,
-  `ne_lat10_rock1e-07`, `ne_lat30_rock1e-07`, `ne_lat100_rock1e-07`, each with nine strength
-  sets (`--strength`, phi 35/38/41 x root cohesion 4/10/20 kPa). Green River profile run for the
-  talk: `talk_green_lat30` (`--profile-through -1944250 2961703`). To restart, rerun
-  `scripts/run_storm_lateral.py` with those arguments; then
-  `scripts/export_storm_dashboard.py <tags>` for the dashboard tables.
-- **Air-entry kink fix (76cc496).** The profile run stopped twice at hour 257 in column 26159
-  (saturated, ponded, light rain). It was not lateral flow: the Newton overshoot guard sat at
-  psi = 0, not at h_e, and missed draining crossings, so the surface cell cycled across the
-  air-entry kink. Guard now at h_e in both directions; regression test added.
-  `talk_green_lat30` restarted with it. The NE runs started before the fix; restart any that
-  fail with `dt_min`.
-- **Strength finding.** With the placeholder strength, under 1% of steep cells are below FS 1
-  before the storm and 82-96% during it, so "stable before the storm" does not constrain
-  strength. Show the nine sets instead of picking one.
-- **Talk material** (`scripts/talk/`, outputs in `data/processed/talk/`, gitignored):
-  `da_movie.mp4` is done (synthetic twin: water-table RMSE 0.44 m open loop, 0.14 m filter).
-  `make_storm_movie.py` needs `talk_green_lat30` and then renders the storm movie.
-- **Dashboard** "Soil-state reanalysis: EnKF runs" (private, claude.ai) has a storm section,
-  not yet seen rendered.
+- **Merged:** PR #363 (`soil-state-enkf`, merge 27810a3). **Open:** PR #364, the docs rewrite
+  (four pages; Copilot recommends approval), and the NE-results PR from branch
+  `storm-ne-results`. Both need the user's ruleset bypass to merge; Claude Code's auto mode
+  refuses `gh pr merge --admin`. `gh` works for PRs as `env -u GH_TOKEN gh ...`.
+- **Headline result.** NE corridor box, 31 storm reports, 22 clusters at 1 km. Storm-minimum FS
+  ranks the reports better than slope alone at lateral conductivity x30 (AUC +0.049
+  [+0.013, +0.082]) and x100 (+0.080 [+0.044, +0.117]); vertical only and x10 do not. Paired
+  cluster bootstrap: `scripts/paired_auc_storm.py`. Spurs drain and hollows stay wet at x100.
+  One storm, one box; x100 is the top of the sweep and the gain has not levelled off, so a
+  x300 run is the obvious next one. Details and limits: `docs/slope_hydromechanics.md`.
+- **Solver changes on 2026-12-05:** Ippisch air entry (h_e = -0.02 m in the storm script), net
+  lateral placement, a logged fallback that switches off a failing column's exchange, and the
+  Newton guard at h_e in both directions (76cc496). The guard fixed the profile run's failure
+  and the stall that had slowed the first NE runs to a crawl. No run since has switched off a
+  column.
+- **Runs** (`data/processed/storm_fs/`, gitignored): `ne_1d_rock1e-07`, `ne_lat10_rock1e-07`,
+  `ne_lat30_rock1e-07`, `ne_lat100_rock1e-07` (each with nine strength sets) and
+  `talk_green_lat30` (profile run). Tables in `compare/storm_runs.csv` and
+  `compare/storm_strength.csv`. The Green River runs on the dashboard predate both solver
+  changes; rerun before quoting them.
+- **Strength.** The nine sets change the share of steep cells below FS 1 (x100: 62% to 40%) but
+  not the ranking (AUC within 0.01); none has a steep cell below FS 1 before the storm.
+- **Talk:** `data/processed/talk/storm_movie_12fps.mp4` (30 s) and `da_movie.mp4`, sent to the
+  user. Scripts in `scripts/talk/`.
+- **Dashboard** ("Soil-state reanalysis: EnKF runs", claude.ai, slug
+  f6bdf4db-3fa2-4def-b310-2d1b7792dcba) still shows the Green River storm table, not the NE
+  results.
 
 ## Goal
 
