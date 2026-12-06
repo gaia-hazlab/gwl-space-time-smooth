@@ -21,10 +21,13 @@ sys.path.insert(0, str(ROOT / "scripts"))
 os.chdir(ROOT)                    # data paths here and in score_storm_inventory are repo-relative
 from score_storm_inventory import STORM, auc, storm_reports  # noqa: E402
 
+if len(sys.argv) < 2:
+    sys.exit("usage: python scripts/paired_auc_storm.py TAG [TAG ...]  "
+             "(run tags under data/processed/storm_fs/)")
 rep = storm_reports()
 rng = np.random.default_rng(0)
 for tag in sys.argv[1:]:
-    ds = xr.open_zarr(f"data/processed/storm_fs/{tag}/hourly.zarr")
+    ds = xr.open_zarr(ROOT / "data" / "processed" / "storm_fs" / tag / "hourly.zarr")
     x, y = ds.x.values, ds.y.values
     x0, y1 = x.min() - 45, y.max() + 45
     ix = np.floor((x - x0) / 90).astype(int); iy = np.floor((y1 - y) / 90).astype(int)
