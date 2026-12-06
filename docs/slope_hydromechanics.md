@@ -28,6 +28,15 @@ The soil curves are van Genuchten–Mualem (the default) or Gardner's exponentia
 the exact tests). Parameters may differ by cell, so layered soils and regolith over weathered
 rock are allowed.
 
+**Air entry.** For fine soils (n near 1.2, most of this domain: 78% of cells in the north-east
+box have n < 1.25) the Mualem conductivity rises with unbounded slope at saturation, and Newton's
+method stalled under sharp wetting fronts even at a 1 ms step. The storm runs therefore use the
+air-entry modification of Ippisch, Vogel & Bastian (2006) with h_e = −0.02 m, the value HYDRUS
+uses: the soil is saturated for ψ ≥ h_e, retention is rescaled by S_c = S_e(h_e), and the Mualem
+integral is normalised by its value at S_c. With h_e = 0 the model is the unmodified one exactly
+(tested). The modification puts a kink at h_e, where capacity and dK/dψ jump; see the Newton
+guard below.
+
 The storage term is differenced directly, θ(ψⁿ⁺¹) − θ(ψⁿ), not through dθ/dψ. That is the
 mixed form of Celia et al. (1990), and it conserves water across sharp wetting fronts, where the
 head form loses mass.
@@ -39,8 +48,13 @@ head form loses mass.
 - Implicit (backward Euler) time steps. Each step is solved with Newton iterations and an
   analytic tridiagonal Jacobian. Near saturation the van Genuchten–Mualem dK/dψ is unbounded
   when n < 2, and Newton can fail there; the step is then repeated with Picard iterations, which
-  drop the dK/dψ terms. A Newton update that would carry a cell across saturation from more than
-  0.1 mm below it is halved.
+  drop the dK/dψ terms. A Newton update that would carry a cell across saturation (ψ = h_e,
+  which is 0 without air entry) from more than 0.1 mm away goes halfway to it instead: from
+  below always, and from above where h_e < 0. The guard from above was added on 5 December 2026,
+  after a draining, ponded column (Green River box, hour 257) cycled across the air-entry kink
+  until its step fell below the minimum; with the guard that hour takes 9 steps and no
+  rejections. The same pathology had slowed the first north-east runs to a crawl without
+  stopping them.
 - A step converges when every cell's water residual over the step is below 10⁻¹⁰ m; the state
   is then accepted as it stands, before any further update. It also converges when an undamped
   head update is below 10⁻⁷ m and the residual below 10⁻⁷ m.
@@ -235,11 +249,18 @@ columns, the way DHSVM does it (Wigmosta et al. 1994). Every hour:
 - A column loses q w Δt / A of water per unit area (w = 90 m, A = 8,100 m²) and its receiver
   gains the same. Channel cells (contributing area ≥ 1 km², the twin's threshold) and cells that
   drain off the domain export their outflow as baseflow.
-- The loss comes from the saturated soil cells; the gain fills the column's empty pore space in
-  proportion to it (an earlier version put it into the cells at the contact, which made the
-  head spike in saturated cells and stopped the solver when lateral conductivity was 30 times
-  the matrix value). Gain beyond the column's empty pore space leaves at the
-  surface as return flow.
+- Only the net exchange of each column is placed. Water passing through the perched layer
+  enters and leaves the same saturated cells; a net loss comes from the saturated soil cells and
+  a net gain fills the column's empty pore space in proportion to it. Gain beyond the column's
+  empty pore space leaves at the surface as return flow. (Two earlier versions placed the gross
+  flows: first the inflow at the contact, which made the head spike in saturated cells, then the
+  inflow in empty space and the outflow in saturated cells, which overfilled the few unsaturated
+  cells where outflow was large. Both stopped the solver at lateral conductivity 30 times the
+  matrix value. Net placement replaced them on 5 December 2026.)
+- A column whose Richards step still fails with the hour split into 64 exchange intervals has
+  its exchange switched off for the rest of the run (its inflow leaves as return flow); the
+  failing state is saved and the count is written to `summary.json`. No run since the
+  air-entry guard (see the numerical method) has needed it.
 - The exchange is explicit. The kinematic wave moves about 0.1–1 m per hour in these soils,
   against 90 m cells, so hourly exchange is far inside the stability limit. One hour's outflow
   is capped at half the water above θ_r in the saturated cells.
@@ -289,6 +310,49 @@ water and makes hollows slightly safer than spurs, the opposite of where debris 
 runs put far too many cells below FS = 1 to be a hazard map with these placeholder strengths. The
 first two lateral runs used an earlier placement of lateral inflow (see above); they moved little
 water, so the change should not matter for them, but they have not been rerun.
+
+**Scored against the WA DNR reports, north-east corridor** (box x −1,955,000 to −1,925,000,
+y 2,945,000 to 2,985,000; 145,915 columns, 33,860 steeper than 25°; mean storm rain 410 mm; 31
+storm reports dated 8–26 December). These runs use the net placement above and the air-entry
+term with the Newton guard at h_e (5 December 2026), bedrock Ksat 10⁻⁷ m/s, and the placeholder
+strength for the table. No column had its exchange switched off, and the Richards water balance
+closed to 1.7 × 10⁻⁷ m or better.
+
+| Run | Steep cells below FS 1 (spurs / hollows) | Lateral outflow, mm | AUC, cell | AUC − slope AUC |
+|---|---|---|---|---|
+| vertical only | 92% (91 / 93%) | 0 | 0.660 [0.586–0.734] | −0.004 [−0.044, +0.032] |
+| lateral ×10 | 91% | 122 | 0.691 [0.622–0.760] | +0.027 [−0.006, +0.057] |
+| lateral ×30 | 84% | 242 | 0.713 [0.641–0.786] | +0.049 [+0.013, +0.082] |
+| lateral ×100 | 62% (40 / 86%) | 396 | 0.744 [0.669–0.817] | +0.080 [+0.044, +0.117] |
+| lateral ×300 | 59% (36 / 81%) | 521 | 0.752 [0.677–0.824] | +0.087 [+0.047, +0.129] |
+| slope alone | | | 0.664 | |
+
+The last column is a paired test (`scripts/paired_auc_storm.py`): each of 5,000 resamples draws
+whole clusters of reports (single linkage at 1 km; the 31 reports form 22 clusters) and scores
+both fields on the same draw. Resampling single reports instead gives nearly the same intervals.
+
+Here, unlike the Green River box, the storm model ranks the reports better than slope alone once
+lateral conductivity is 30 or more times the matrix value. The gain grows from ×30 to ×100 and
+then levels off: tripling the conductivity again, to ×300, adds 0.007. The
+mechanism is the one lateral flow should produce: at ×100 spurs drain (40% of steep spurs below
+FS 1) while hollows stay wet (86%); with vertical flow only, the two are the same (91% and 93%).
+
+What this does not show. It is one storm in one box. The gain levels off between ×100 and ×300,
+but the sweep does not pick a value between them, and choosing the best of five flatters it
+somewhat. The bootstrap resamples reports with the background cells held fixed. The
+reports are roadside and forest-road observations, not a complete inventory. And 40–92% of steep
+cells still fall below FS 1, so these are rankings, not a hazard map.
+
+The nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa, `storm_strength.csv`)
+change how many cells fall below FS 1 (at ×100, from 62% down to 40%) but barely change the
+ranking: within each run the AUC varies by 0.01 or less across the sets. No set has any steep cell
+below FS 1 before the storm, so "stable before the storm" does not constrain strength here
+either.
+
+The Green River runs in the previous table used the gross placement and the solver before the
+air-entry fix. One of them has been rerun with both changes (lateral ×30, `talk_green_lat30`):
+AUC − slope AUC +0.052 [−0.044, +0.138] over 14 reports in 7 clusters, the same direction as the
+north-east box but too few reports to separate from zero.
 
 This is a middle ground between vertical columns and a full 3-D Richards solve. It ignores
 lateral flow in the unsaturated zone and lateral flow in the bedrock, and it uses the surface
@@ -372,6 +436,9 @@ images and were read from those.
   Zone Journal, in review.
 - Feddes, R. A., Kowalik, P. J., & Zaradny, H. (1978). Simulation of Field Water Use and Crop
   Yield. Wiley.
+- Ippisch, O., Vogel, H.-J., & Bastian, P. (2006). Validity limits for the van Genuchten–Mualem
+  model and implications for parameter estimation and numerical simulation. Advances in Water
+  Resources, 29(12), 1780–1789.
 - Kristensen, K. J., & Jensen, S. E. (1975). A model for estimating actual evapotranspiration from
   potential evapotranspiration. Nordic Hydrology, 6, 170–188.
 - Lodge, G. M., & Murphy, S. R. (2006). Root depth of native and sown perennial grass-based
