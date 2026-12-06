@@ -22,15 +22,13 @@ Everything is served from one landing page (self-contained HTML — no build nee
 | Page | What it is |
 |------|------------|
 | **[Landing](https://gaia-hazlab.github.io/gwl-space-time-smooth/)** | Entry point linking everything below |
-| **[Documentation](https://gaia-hazlab.github.io/gwl-space-time-smooth/twin/)** | The framework as linked chapters (0 structural · 1 input · 2 evaluation data · 3 physics · 4 assimilation · 5 evaluation · 6 forecast · 7 hazards) — **start here** |
-| **[GWL + soil-moisture demo](https://gaia-hazlab.github.io/gwl-space-time-smooth/gwl_soil_moisture_demo.html)** | The two mature states produced end-to-end on real public data at 90 m, with animated GIFs |
-| **[Audit & roadmap](https://gaia-hazlab.github.io/gwl-space-time-smooth/gwl_audit_framework.html)** | Project audit + status: what has shipped, current priorities, forecast path |
-| **[Full report (archived)](https://gaia-hazlab.github.io/gwl-space-time-smooth/report.html)** | The original single-file technical report, superseded by the chapter docs |
+| **[Documentation](https://gaia-hazlab.github.io/gwl-space-time-smooth/twin/)** | Four pages: overview, physics, sensors, use cases. **Start here** |
+| **[Gaia review loop](https://gaia-hazlab.github.io/gwl-space-time-smooth/gaia-review-loop.html)** | How the research agents take an issue to merged code |
+| **[Agent run dashboards](https://gaia-hazlab.github.io/gwl-space-time-smooth/gaia-runs/)** | Per-issue records of the automated agent runs |
 
-The chapter documentation is a Quarto **website** under `docs/twin/` (built to `/twin/`) and is the
-primary deliverable. The legacy single-file report and pilot demo (sources archived under `old/docs/`)
-plus their figure generators and the exploratory notebooks live under [`old/`](old/); their
-pre-rendered self-contained HTML remains committed under `docs/` and served from the landing page.
+The documentation is a Quarto website under `docs/twin/` (built to `/twin/`). The earlier
+15-chapter version of the site, the single-file report, the audit page and the pilot demo were
+removed on 2026-12-05; they are in the repository history (last at commit b30dcf2).
 
 > **Core philosophy**: Real wells first. HAND-based terrain physics second. Climate
 > response functions third. Never trust a gridded product until validated against
@@ -55,8 +53,9 @@ Four signals modelled:
 
 ## Demo — coupled GWL + soil moisture
 
-**[📊 Open the demo dashboard →](docs/gwl_soil_moisture_demo.html)** (self-contained; published to
-`gaia-hazlab.github.io/gwl-space-time-smooth/gwl_soil_moisture_demo.html`)
+The demo dashboard was removed from the site on 2026-12-05; its last version is
+[`docs/gwl_soil_moisture_demo.html` at commit b30dcf2](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/gwl_soil_moisture_demo.html).
+`pixi run demo` still rebuilds it under `old/docs/`.
 
 Shows two of the three gaia-soil-hydromechanics state variables modelled from one data-driven
 pipeline over the Puget Sound pilot: the mature **groundwater-level** module and the new
@@ -402,10 +401,8 @@ Each stage is independent Python (`src/data/fetch_terraclimate.py`, `src/models/
 
 **Outputs & validation.** The soil-moisture θ agrees with a peer soil-water field at domain-mean
 **r ≈ 0.94** — a shared-forcing *consistency check*, not independent validation; the uncertainty budget separates static / dynamic / **downscaling**
-representativeness for both products (see `data/processed/provenance.json`). The demo page —
-`docs/gwl_soil_moisture_demo.html`, published to
-`gaia-hazlab.github.io/gwl-space-time-smooth/gwl_soil_moisture_demo.html` — is a self-contained
-Quarto dashboard (all figures/GIFs embedded) suitable for linking from the GAIA soil-reanalysis chapter.
+representativeness for both products (see `data/processed/provenance.json`). The demo page
+was a self-contained Quarto dashboard; it is no longer published (see above).
 
 See [`docs/intermediate-staging-plan.md`](docs/intermediate-staging-plan.md) for the scope,
 the static/dynamic sources, and the (deferred) rename checklist (#24).

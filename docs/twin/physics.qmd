@@ -1,0 +1,137 @@
+---
+title: "Physics"
+subtitle: "The models the twin runs, what each assumes, and how each was checked"
+---
+
+The twin runs two model chains on the same 90 m grid. A **daily water budget** carries soil
+moisture and the water table over the whole corridor; it is the model the ensemble Kalman filter
+steps forward and corrects (see [Sensors](sensors.qmd)). An **hourly soil-column model** solves the
+Richards equation in 3 m columns, moves perched water downslope between columns, and turns pore
+pressure into a factor of safety; it is what the landslide work uses (see [Use cases](use-cases.qmd)).
+A rock-physics layer turns either chain's water state into seismic velocity.
+
+None of this calls ParFlow, MODFLOW or MODHMS at run time. Where we follow their methods we
+reimplemented them and tested the reimplementation. The full technical record, with every
+equation, parameter and test, is in
+[`docs/slope_hydromechanics.md`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/slope_hydromechanics.md)
+(hourly chain) and
+[`docs/soil_state_reanalysis.md`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/soil_state_reanalysis.md)
+(daily chain and filter).
+
+## 1. Daily water budget
+
+Each 90 m cell has a 1 m root-zone store *S* above a water table at depth *d*. The two exchange
+water through recharge and capillary rise, and water leaves as runoff, interflow, evapotranspiration
+and baseflow
+([`src/models/water_budget.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/water_budget.py)):
+
+$$\Delta S = \text{capillary rise} + \text{liquid input} - \text{runoff} - \text{AET} - \text{recharge} - \text{interflow},$$
+$$S_y\,\Delta h = \text{recharge} - \text{baseflow},\qquad Q = \text{runoff} + \text{interflow} + \text{baseflow}.$$
+
+Runoff is saturation excess: it fires where the water table reaches the surface, which on this
+terrain means valley floors (low height above the nearest drainage, HAND). Drainage out of the root
+zone splits between recharge and downslope interflow by the ratio of vertical to downslope
+conductivity. The steady water-table pattern follows the TOPMODEL wetness index. Rain and snow are
+split by a degree-day snow model (all snow below 0 °C, all rain above 4 °C, melt factor
+3 mm °C⁻¹ day⁻¹), which carries snow water equivalent as state.
+
+Specific yield, interflow anisotropy and the recharge rate were calibrated against different
+observations: the seasonal amplitude of the water table at wells, the runoff ratio at gauges, and
+the baseflow index. Infiltration excess (Hortonian) runoff is not represented, because it needs
+sub-daily rain. The budget generates runoff but does not route it to a hydrograph.
+
+## 2. Hourly soil columns: the Richards equation
+
+Each column is 3 m deep on 36 cells, 2 cm thick at the surface and 20 cm at the base. Soil sits on
+top of assumed bedrock (porosity 0.15, saturated conductivity 10⁻⁷ m/s unless a run says
+otherwise). The mixed form of the 1-D Richards equation (Celia, Bouloutas & Zarba 1990) is solved
+with Newton's method and a Picard fallback, an adaptive time step in each column, and a free-drainage
+base
+([`src/models/richards1d.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/richards1d.py)):
+
+$$\frac{\partial \theta(\psi)}{\partial t} = \frac{\partial}{\partial z}\left[K(\psi)\left(\frac{\partial \psi}{\partial z} - 1\right)\right] - S_{\mathrm{ET}} - S_{\mathrm{lat}},$$
+
+with *z* positive down. Retention and conductivity are van Genuchten–Mualem. Each cell's curve is
+fitted to its SOLUS porosity, field capacity (33 kPa) and wilting point (1500 kPa), with a
+Saxton–Rawls conductivity. For fine soils, with *n* near 1.2 (most of this domain), the Mualem
+conductivity has an unbounded slope at saturation, and Newton's method stalls under a sharp wetting
+front. We use the air-entry modification of Ippisch, Vogel & Bastian (2006) with an air-entry head
+of −2 cm, as HYDRUS does: the soil is saturated above that head, and retention and conductivity are
+rescaled to it. With the air-entry head set to zero the model is the unmodified one.
+
+Rain enters at the surface up to what the soil can take; the rest ponds to a limit and then runs
+off. Each column starts from the filter's soil moisture and water table on the day the run begins.
+
+**Checks.** Steady and transient infiltration against the exact Gardner solutions, the Celia test
+problem with water balance to 10⁻⁶ and grid convergence, ponding, layered soils, and agreement
+between the compiled and the reference engine to 10⁻⁹ m.
+
+## 3. Root uptake and evaporation
+
+Plants take water from the root zone and the surface dries by evaporation, following the four
+structures compared by Cristea & Burges for MODHMS, reimplemented
+([`src/models/root_uptake.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/root_uptake.py)):
+the Kristensen & Jensen model (leaf-area and soil-moisture limits, exponential or linear root
+distribution, soil evaporation in the top 20 cm), the Feddes pressure-head reduction function, and
+the MODFLOW EVT/ETS1 water-table sink. Potential ET comes from PRISM. The storm runs use Kristensen &
+Jensen with a leaf-area index of 3 and 1 m roots.
+
+**Checks.** A wet column loses exactly the potential rate; water balance closes in drydowns for each
+structure; root weights match their closed-form mean depths. Re-running the Cristea drydown found
+five problems in the manuscript's equations and tables, listed in the technical record.
+
+## 4. Lateral flow along the soil–bedrock contact
+
+A vertical column cannot move water sideways, so on its own it lets perched water wait on the
+bedrock. On real slopes that water drains downslope: spurs drain and hollows fill. Following DHSVM
+(Wigmosta, Vail & Lettenmaier 1994), each column's perched saturated thickness *h* drains toward its
+steepest-descent (D8) neighbour once an hour, as Darcy flow under the Dupuit assumption
+([`src/models/lateral_flow.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/lateral_flow.py)):
+
+$$q = K_{\mathrm{lat}}\,h\,\tan\beta,\qquad K_{\mathrm{lat}} = a\,K_s ,$$
+
+where *a* is the ratio of lateral to vertical conductivity. Cells draining at least 1 km² are
+channels and export what reaches them. A column's net gain fills its empty pore space; what does not
+fit leaves at the surface as return flow, which is saturation-excess runoff in hollows. At *a* = 1
+the matrix drains about 12 mm a day sideways, far less than the 94 mm that fell on the wettest day of
+the December 2025 storm, so *a* (macropores, pipes, the weathered contact) is the parameter that
+matters, and we test values from 1 to 100. A column whose step still collapses with the exchange
+split into 64 intervals has its exchange switched off for the rest of the run; the count is
+reported with each run.
+
+**Checks.** Steady flow on a planar hillslope against the kinematic solution
+*h*(*x*) = *Rx* / (*K* tan β) within 3 %, and conservation of water over a random terrain with export,
+return flow and switched-off columns.
+
+## 5. Slope stability
+
+The factor of safety at each depth is the infinite-slope form with suction stress (Lu & Godt 2008):
+
+$$FS = \frac{\tan\phi'}{\tan\beta} + \frac{2(c' + c_r)}{W \sin 2\beta} - \frac{\sigma^s(\tan\beta + \cot\beta)\tan\phi'}{W},$$
+
+with *W* the weight of the soil above, σˢ the suction stress (negative when the soil is
+unsaturated, equal to the pore pressure when saturated), and *c*ᵣ root cohesion. The storm runs
+report the lowest *FS* in each column, hour by hour. Strength is a placeholder: φ′ = 35°, *c*′ = 0,
+root cohesion 4 kPa down to 1 m. With it most steep slopes fall below *FS* = 1 during the December
+2025 storm, far more than failed, so the strength values are under revision.
+
+## 6. From water to seismic velocity
+
+The water state changes the stiffness of the top 30 m, and so seismic velocity
+([`src/models/near_surface_mechanics.py`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/src/models/near_surface_mechanics.py)).
+Each cell is a column of SOLUS soil over one of four substrates (unconsolidated sediment, fractured
+bedrock, young volcanic rock, Columbia River Basalt) from the WA DNR geology. Density follows the
+water content; effective stress includes suction stress above the water table and pore pressure
+below it; the shear modulus scales as a power of mean effective stress (exponent 1/3 for soil, 0.5
+for sediment); *Vs* = √(*G*/ρ); and *Vp* follows from Gassmann fluid substitution with Brie mixing of
+water and air. Each column is scaled so that its *Vs*30 at the run-mean state matches a static *Vs*30
+map, so the model predicts changes in velocity, not its absolute value. The rock-physics parameters
+are nominal and not yet calibrated against boreholes or measured dv/v.
+
+## 7. Groundwater below the soil
+
+The regional aquifers are outside both chains. The USGS southeast Puget Sound groundwater model
+(SIR 2024-5026) is being rebuilt in MODFLOW 6 as a benchmark for the water table
+([`docs/usgs_sepuget_benchmark.md`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/main/docs/usgs_sepuget_benchmark.md)).
+
+Written with AI assistance (Claude Code).

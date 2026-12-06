@@ -4,7 +4,7 @@ project:
 
 website:
   title: "GAIA Digital Twin of Soil"
-  description: "A GAIA HazLab digital twin of soil — a coupled 90 m soil reanalysis for the Pacific Northwest."
+  description: "Soil moisture, the water table and near-surface stiffness on a 90 m grid, kept current with sensors."
   reader-mode: true
   page-navigation: true
   navbar:
@@ -24,50 +24,19 @@ website:
     contents:
       - text: "Overview"
         href: index.qmd
-
-      - section: "The twin"
-        contents:
-          - text: "0 · Digital twins and digital shadows"
-            href: 00a-digital-twins-review.qmd
-          - text: "1 · Structural model"
-            href: 00-structural-model.qmd
-          - text: "2 · Input data"
-            href: 01-input-data.qmd
-          - text: "3 · Cyberinfrastructure"
-            href: 02b-cyberinfrastructure.qmd
-          - text: "4 · Physics — Hydrology"
-            href: 03a-physics-hydrology.qmd
-          - text: "5 · Physics — Hydromechanics"
-            href: 03b-physics-hydromechanics.qmd
-          - text: "6 · Memory & disturbance"
-            href: 03c-memory-disturbance.qmd
-          - text: "7 · Assimilation"
-            href: 04-assimilation.qmd
-          - text: "8 · Evaluation of the soil state"
-            href: 05-state-evaluation.qmd
-          - text: "9 · Forecast"
-            href: 06-forecast.qmd
-          - text: "10 · Hazard integration"
-            href: 07-hazard-integration.qmd
-          - text: "11 · Resolution requirements"
-            href: 07b-resolution-requirements.qmd
-
-      - section: "Reference"
-        contents:
-          - text: "Evaluation data"
-            href: 02-evaluation-data.qmd
-
-      - section: "Appendices"
-        contents:
-          - text: "A · Compute and deployment"
-            href: A-compute-and-deployment.qmd
+      - text: "Physics"
+        href: physics.qmd
+      - text: "Sensors"
+        href: sensors.qmd
+      - text: "Use cases"
+        href: use-cases.qmd
 
 format:
   html:
     theme: cosmo
     toc: true
     toc-depth: 3
-    number-sections: true
+    number-sections: false
     fig-format: svg
     fig-dpi: 150
     html-math-method: katex

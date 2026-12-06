@@ -9,29 +9,12 @@ project:
 
 book:
   title: "GAIA Digital Twin of Soil"
-  subtitle: "A coupled 90 m soil reanalysis for the Pacific Northwest — GAIA HazLab"
+  subtitle: "Soil moisture, the water table and near-surface stiffness on a 90 m grid, kept current with sensors"
   chapters:
     - index.qmd
-    - part: "The twin"
-      chapters:
-        - ../twin/00a-digital-twins-review.qmd
-        - ../twin/00-structural-model.qmd
-        - ../twin/01-input-data.qmd
-        - ../twin/02b-cyberinfrastructure.qmd
-        - ../twin/03a-physics-hydrology.qmd
-        - ../twin/03b-physics-hydromechanics.qmd
-        - ../twin/03c-memory-disturbance.qmd
-        - ../twin/04-assimilation.qmd
-        - ../twin/05-state-evaluation.qmd
-        - ../twin/06-forecast.qmd
-        - ../twin/07-hazard-integration.qmd
-        - ../twin/07b-resolution-requirements.qmd
-    - part: "Reference"
-      chapters:
-        - ../twin/02-evaluation-data.qmd
-    - part: "Appendices"
-      chapters:
-        - ../twin/A-compute-and-deployment.qmd
+    - ../twin/physics.qmd
+    - ../twin/sensors.qmd
+    - ../twin/use-cases.qmd
 
 format:
   pdf:
@@ -39,7 +22,7 @@ format:
     documentclass: report
     toc: true
     toc-depth: 3
-    number-sections: true
+    number-sections: false
     fig-format: png
     fig-dpi: 150
     colorlinks: true

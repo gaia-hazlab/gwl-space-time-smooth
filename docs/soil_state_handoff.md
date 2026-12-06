@@ -62,7 +62,7 @@ The user's decisions on 2026-12-03:
   below. Push again before working from another machine.
 - **Methods doc**, for geophysicists, hydrologists and atmospheric scientists:
   `docs/soil_state_reanalysis.md`. Keep it current with every technical change.
-- **Twin doc on assimilation:** `docs/twin/04-assimilation.qmd`. It includes the sections on sensors
+- **Twin doc on assimilation:** [`docs/twin/04-assimilation.qmd`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd) (removed from the site on 2026-12-05; kept at commit b30dcf2). It includes the sections on sensors
   that never coincide and on day alignment.
 - **Panel review of trial 3** (five AI reviewers, 2026-12-03): `docs/reviews/2026-12-03-soil-state-panel/`.
   It holds the five reports, the brief, and the inputs used (`inputs/ckpt_dates.txt`,

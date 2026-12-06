@@ -170,7 +170,7 @@ between the water table and soil moisture), and the model carries it forward to 
 is assimilated after PRISM day D: that state (04:00 PST on D) is 8 h from the observation's centre,
 against 16 h for PRISM day D + 1. A one-day shift used in trial 3 was wrong; the lag test in
 `scripts/check_day_alignment.py` showed it on the 2025 run (see "Checks on the 2025 run" below).
-The full explanation is in the twin docs: `docs/twin/04-assimilation.qmd`, section "Sensors that never sample the same place at the same
+The full explanation is in the twin docs: [`docs/twin/04-assimilation.qmd`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd) (removed from the site; kept at commit b30dcf2), section "Sensors that never sample the same place at the same
 time".
 
 **Scoring.** About 30% of stations and wells are held out and never assimilated. Each held-out
