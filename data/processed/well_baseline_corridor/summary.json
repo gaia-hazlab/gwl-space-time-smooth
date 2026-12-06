@@ -1,0 +1,37 @@
+{
+  "wells_all": 4389,
+  "wells_shallow": 1917,
+  "shallow_m": 30.0,
+  "readings": 15957,
+  "single_reading_frac": 0.7603098655730235,
+  "all_shallow": {
+    "wells": 1917.0,
+    "dtw_obs_median": 7.010400000000001,
+    "wt0_model_median": 4.344065259466478,
+    "bias_median": -2.882086074151686,
+    "mae": 3.2978751793762946,
+    "p10": -12.039277615136792,
+    "p90": 2.277735964727709,
+    "spearman": 0.17277350727515922
+  },
+  "shallow_vs_2025_model_mean": {
+    "wells": 1916,
+    "bias_median": -2.6439852186584476,
+    "mae": 3.3435634183959966,
+    "spearman": 0.28283417465185245
+  },
+  "dtw_obs_vs_hand_spearman": 0.33752758560339285,
+  "wt0_model_vs_hand_spearman": 0.6430317529274219,
+  "all_deep": {
+    "wells": 2417.0,
+    "dtw_obs_median": 27.432000000000002,
+    "wt0_model_median": 4.608107923040698,
+    "bias_median": -22.870662935723953,
+    "mae": 22.870662935723953,
+    "p10": -57.588686786004715,
+    "p90": -3.2869878522949962,
+    "spearman": 0.23748973580882307
+  },
+  "wt0_source": null,
+  "note": "median per well; shallow = total well depth <= shallow_m (proxy for a water-table well). Produced with AI assistance (Claude Code)."
+}

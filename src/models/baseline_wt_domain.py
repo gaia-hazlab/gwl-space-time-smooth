@@ -84,6 +84,9 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(description="Baseline water table + extrapolation mask (D5).")
     p.add_argument("--out", default=f"{PROC}/baseline_wt_domain_90m.zarr")
+    p.add_argument("--wells", default=f"{PROC}/nwis_sites_clean.parquet",
+                   help="one row per well with lon, lat, median_dtw_m (e.g. the corridor water-table "
+                        "wells written by scripts/well_baseline_corridor.py)")
     a = p.parse_args()
 
     from sklearn.ensemble import RandomForestRegressor
@@ -94,7 +97,7 @@ def main():
     x0, y0, x1, y1 = DOMAIN.bounds()
 
     # --- wells ---------------------------------------------------------------------------------
-    w = pd.read_parquet(f"{PROC}/nwis_sites_clean.parquet").dropna(subset=["median_dtw_m"])
+    w = pd.read_parquet(a.wells).dropna(subset=["median_dtw_m"])
     w = w[w.median_dtw_m > 0]
     tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
     wx, wy = tf.transform(w.lon.values, w.lat.values)
@@ -165,7 +168,7 @@ def main():
         coords={"y": tmpl.y, "x": tmpl.x},
     ).rio.write_crs(DOMAIN.crs)
     ds.attrs.update(
-        grid=DOMAIN.name, n_wells=int(len(y)), block_cv_rmse_m=float(np.mean(err)),
+        grid=DOMAIN.name, n_wells=int(len(y)), wells_source=str(a.wells), block_cv_rmse_m=float(np.mean(err)),
         note=("dtw_m = confidence-weighted blend of the RF (where wells constrain it) and a TOPMODEL "
               "subdued-replica prior (where they do not). confidence is distance in STANDARDISED "
               "COVARIATE space to the nearest training well -- not a spatial distance. rf_std_m is a "

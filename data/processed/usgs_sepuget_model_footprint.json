@@ -1,0 +1,59 @@
+{
+  "corridor_bbox_5070": [
+    -2000000.0,
+    2900000.0,
+    -1925000.0,
+    2985000.0
+  ],
+  "corridor_area_km2": 6375.0,
+  "grid_rectangle_area_km2": 4183.902531631839,
+  "active_area_km2": 2295.9867300227993,
+  "corridor_fraction_in_grid_rectangle": 0.5048182284192643,
+  "corridor_fraction_in_active_area": 0.30798290530140426,
+  "active_area_fraction_in_corridor": 0.8551404046124237,
+  "note": "Areas are EPSG:5070 (Albers equal-area) planar areas.",
+  "places": {
+    "Tacoma": {
+      "x_5070": -1986883.3,
+      "y_5070": 2973901.4,
+      "in_corridor": true,
+      "in_grid_rectangle": true,
+      "in_active_area": true
+    },
+    "Orting": {
+      "x_5070": -1973979.7,
+      "y_5070": 2952411.1,
+      "in_corridor": true,
+      "in_grid_rectangle": true,
+      "in_active_area": true
+    },
+    "Enumclaw": {
+      "x_5070": -1955174.1,
+      "y_5070": 2959339.3,
+      "in_corridor": true,
+      "in_grid_rectangle": true,
+      "in_active_area": true
+    },
+    "Newaukum Cr gauge 12108500": {
+      "x_5070": -1958028.4,
+      "y_5070": 2968336.6,
+      "in_corridor": true,
+      "in_grid_rectangle": true,
+      "in_active_area": true
+    },
+    "Paradise": {
+      "x_5070": -1948767.7,
+      "y_5070": 2909493.3,
+      "in_corridor": true,
+      "in_grid_rectangle": false,
+      "in_active_area": false
+    },
+    "Rainier summit": {
+      "x_5070": -1948641.3,
+      "y_5070": 2917077.1,
+      "in_corridor": true,
+      "in_grid_rectangle": false,
+      "in_active_area": false
+    }
+  }
+}

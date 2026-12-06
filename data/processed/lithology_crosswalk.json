@@ -1,14 +1,504 @@
 {
   "_README": "Geology-unit -> standardized lithology-class crosswalk for src/data/rasterize_geology.py ONLY (vector polygons -> lithology_90m.tif). Classes: 0 unconsolidated, 1 fractured_bedrock, 2 young_volcanic, 3 crbg. NOTE: this is NOT the schema used by src/features/hydrogeologic_domains --geology/--crosswalk, which expects a flat numeric map {\"<raster_code>\": <class>} with float-castable keys (a raw geology *raster* fallback). Do not pass this string-keyed vector crosswalk to that CLI.",
-  "_status": "STARTER TEMPLATE — NOT an authoritative DNR table. The 'mapping' below covers the common controlled-vocabulary values of the WA DNR 1:100,000 Geologic Map 'LITHOLOGY' field, but you MUST verify and extend it against your actual extract: run `python -m src.data.rasterize_geology --geology <file> --list-units` and map every value that appears. Unmapped values become nodata (255), never silently misclassified. Have a geologist review the basalt age split before any hazard run.",
-  "attribute_column": "LITHOLOGY",
+  "_status": "PROVISIONAL, rule-based, not yet reviewed by a geologist. Keyed on the WA DNR 1:100,000 unit code (MAP_UNIT_100K) of the 2026 GeMS-style release, which has no LITHOLOGY field. Input file: data/raw/geology/wa_dnr_geol.gpkg from src/data/prepare_dnr_geology.py (map-unit polygons joined to the DMU table for age/name/geomaterial). Every unit in the western-cascades-v0.4 domain is mapped except water and ice. Units over 0.1% of the domain area were checked one by one against their DMU age, name and geomaterial; smaller units take the class from the code rules in _rules. See _review_table and _age_split_decisions.",
+  "_added_by": "2026-12-03, Claude (AI assistant, acting as the gaia Data Engineer agent), from WA DNR ger_portal_surface_geology_100k.zip (Last-Modified 2026-02-19). The earlier starter mapping on the LITHOLOGY vocabulary is kept, unused, under _starter_mapping_LITHOLOGY_unused.",
+  "attribute_column": "MAP_UNIT_100K",
   "classes": {
     "0": "unconsolidated",
     "1": "fractured_bedrock",
     "2": "young_volcanic",
     "3": "crbg"
   },
+  "_rules": [
+    "wtr, ice -> not mapped (nodata 255), on purpose",
+    "DMU name matches Grande Ronde / Wanapum / Saddle Mountains / Columbia River Basalt -> 3",
+    "QPLv* (Pleistocene-Pliocene lava flows) -> 2; QPLcg (Pleistocene-Pliocene terrace/fan gravel) -> 0",
+    "PLv* (Pliocene lava flows) -> 2; PLcg (Pliocene gravel) -> 1; PL*i* (Pliocene or Pliocene-older intrusives) -> 1",
+    "Qvl*, Qvp*, Qvt(w) (lahars, debris flows, pyroclastic-flow deposits, volcaniclastic valley fill) -> 0",
+    "Qva, Qvb, Qvd, Qvba, Qvt (Quaternary lava flows, basaltic tuff/breccia) -> 2",
+    "Qi* (Pleistocene plugs and dikes) -> 1",
+    "all other Q* and af (glacial, alluvial, mass-wasting, lacustrine, peat, loess, fill) -> 0",
+    "everything else (Miocene and older sedimentary, volcanic, intrusive, metamorphic, ultramafic, incl. p-prefixed pre-Jurassic/pre-Devonian units) -> 1"
+  ],
+  "_age_split_decisions": [
+    "Fifes Peak Fm (Mva(fp), Mvt(fps), Mir(fp)), Stevens Ridge Fm (Mvt(sr), MOvt(sr)), Ohanapecosh Fm (Ovc(oh), Ova(oh)), Northcraft Fm, Eagle Gorge, Mount Persis, Barlow Pass, Naches, Teanaway, Crescent Fm volcanics: Western Cascades / older arc and Eocene rocks -> 1.",
+    "Miocene-Oligocene plutons (Snoqualmie, Grotto, Index, Tatoosh, White River, Carbon River, Bumping Lake) -> 1.",
+    "Mount Rainier andesite (Qva(mr), Qva(mo)), Tumac Mountain basalt, Hogback Mountain, Glacier Peak lava flows (Qvd(g*)), other Qva/Qvb/Qvd -> 2.",
+    "Pliocene lava flows (PLvd, PLvb(dr), PLva) and Pleistocene-Pliocene lava flows (QPLva(bf), QPLvb(hm)) -> 2. Together 0.048% of the domain.",
+    "Pliocene and Pliocene-Miocene intrusives (PLOian, PLMiad, PLMida(1,2), Cool Glacier stock PL*(c)) and Mount Rainier plugs and dikes Qian(mr) -> 1, on lithology not age. Together 0.18% of the domain.",
+    "Grande Ronde (Mv(gN2), Mv(gR2), Mv(g)) and Wanapum Frenchman Springs (Mv(wfs)) -> 3.",
+    "Ellensburg Fm (Mc(e), Mc(ev), Mvc(e)) interbeds with CRBG but is sediment and volcaniclastic rock -> 1, not 3.",
+    "Thorp Gravel PLcg(t), Pliocene and weakly consolidated -> 1 (rule: pre-Quaternary sedimentary). QPLcg terrace/fan gravel -> 0. Miocene fluvial sand-gravel Mc -> 1.",
+    "Osceola, Electron, Round Pass, Greenwater, Paradise, Lily Creek mudflows and Glacier Peak Qvl/Qvp/Qvt(w) deposits -> 0, not 2.",
+    "Qvt (Quaternary basaltic tuff and breccia, 0.0055%) -> 2 as rock.",
+    "Ols(d), Oligocene mass-wasting breccia of Mount Daniel -> 1 (lithified, Tertiary)."
+  ],
+  "_unmapped_on_purpose": {
+    "wtr": "water (Puget Sound, lakes, reservoirs)",
+    "ice": "glaciers and permanent snow"
+  },
+  "_source_caveats": [
+    "MAP_UNIT_100K_SYMBOL (legend text) is wrong for some units in this release: 457 of 478 Qgo polygons in the domain say 'Mesozoic metavolcanic rocks'. Do not key on it.",
+    "Port Townsend | Qc(o)? has no DMU row (one polygon, 0.0006% of the domain); mapped to 0 by its Q code.",
+    "The superseded Port Townsend layers in superceded_100k_2025.gdb are not used."
+  ],
   "mapping": {
+    "Ec": 1,
+    "Ec(1f)": 1,
+    "Ec(1g)": 1,
+    "Ec(1m)": 1,
+    "Ec(1s)": 1,
+    "Ec(1sc)": 1,
+    "Ec(2b)": 1,
+    "Ec(2lo)": 1,
+    "Ec(2na)": 1,
+    "Ec(2nag)": 1,
+    "Ec(2nas)": 1,
+    "Ec(2pg)": 1,
+    "Ec(2r)": 1,
+    "Ec(2rl)": 1,
+    "Ec(2rm)": 1,
+    "Ec(2ru)": 1,
+    "Ec(2ss)": 1,
+    "Ec(2t)": 1,
+    "Ec(b)": 1,
+    "Ec(s)": 1,
+    "Ei": 1,
+    "Eian": 1,
+    "Eib": 1,
+    "Eig(p)": 1,
+    "Eigb": 1,
+    "Eigb(b)": 1,
+    "Eigd(f)": 1,
+    "Eigd(g)": 1,
+    "Eir": 1,
+    "Eit": 1,
+    "Em(1)": 1,
+    "Em(1c)": 1,
+    "Em(1sb)": 1,
+    "Em(2a)": 1,
+    "Em(2c)": 1,
+    "Em(2l)": 1,
+    "Em(2lc)": 1,
+    "Em(2lcu)": 1,
+    "Em(2lu)": 1,
+    "Em(2q)": 1,
+    "Em(2r)": 1,
+    "Em(2tr)": 1,
+    "Ev(b)": 1,
+    "Ev(c)": 1,
+    "Ev(na)": 1,
+    "Ev(p)": 1,
+    "Eva": 1,
+    "Eva(mp)": 1,
+    "Eva(n)": 1,
+    "Eva(p)": 1,
+    "Eva(ss)": 1,
+    "Eva(t)": 1,
+    "Evb(b)": 1,
+    "Evb(fm)": 1,
+    "Evb(na)": 1,
+    "Evb(nap)": 1,
+    "Evb(s)": 1,
+    "Evb(t)": 1,
+    "Evc": 1,
+    "Evc(l)": 1,
+    "Evc(n)": 1,
+    "Evc(t)": 1,
+    "Evr": 1,
+    "Evr(b)": 1,
+    "Evr(h)": 1,
+    "Evr(na)": 1,
+    "Evs(b)": 1,
+    "Evt": 1,
+    "Evt(l)": 1,
+    "Evt(na)": 1,
+    "Evx(fm)": 1,
+    "Evx(p)": 1,
+    "JMmt(t)": 1,
+    "JPMmc(b)": 1,
+    "JTRam(t)": 1,
+    "JTRhm(c)": 1,
+    "JTRhm(t)": 1,
+    "JTRmc(e)": 1,
+    "JTRmt(e)": 1,
+    "JTRmt(t)": 1,
+    "JTRsc(c)": 1,
+    "JTRu": 1,
+    "JTRu(c)": 1,
+    "JTRu(t)": 1,
+    "Jam(c)": 1,
+    "Jam(i)": 1,
+    "Jam(lm)": 1,
+    "Jar(e)": 1,
+    "Jar(ip)": 1,
+    "Jbg": 1,
+    "Jgn(e)": 1,
+    "Jhmc(i)": 1,
+    "Jib(e)": 1,
+    "Jib(i)": 1,
+    "Jib(w)": 1,
+    "Jigb(e)": 1,
+    "Jigb(i)": 1,
+    "Jigb(lm)": 1,
+    "Jigb(w)": 1,
+    "Jigbd(w)": 1,
+    "Jiq(i)": 1,
+    "Jit(e)": 1,
+    "Jit(h)": 1,
+    "Jit(qm)": 1,
+    "Jit(w)": 1,
+    "Jmb(c)": 1,
+    "Jmv(h)": 1,
+    "Jmv(ih)": 1,
+    "Jmv(w)": 1,
+    "Jog(hb)": 1,
+    "Jog(i)": 1,
+    "Jog(t)": 1,
+    "Jph(d)": 1,
+    "Jph(ds)": 1,
+    "Jsc(c)": 1,
+    "Jsc(lm)": 1,
+    "Jsh(s)": 1,
+    "Jsh(tz)": 1,
+    "Ju(e)": 1,
+    "Ju(i)": 1,
+    "Ju(is)": 1,
+    "Ju(isc)": 1,
+    "Ju(w)": 1,
+    "KJam(h)": 1,
+    "KJhm(tz)": 1,
+    "KJm(r)": 1,
+    "KJmc(w)": 1,
+    "KJmm(w)": 1,
+    "KJmm(wa)": 1,
+    "KJmm(wk)": 1,
+    "KJmv(r)": 1,
+    "KJmv(w)": 1,
+    "KJph(w)": 1,
+    "KJu(tz)": 1,
+    "KJvb(r)": 1,
+    "Kbg(n)": 1,
+    "Kbg(w)": 1,
+    "Khm(cs)": 1,
+    "Kid(h)": 1,
+    "Kigb(s)": 1,
+    "Kigd(d)": 1,
+    "Kigd(fc)": 1,
+    "Kigd(s)": 1,
+    "Kigd(sb)": 1,
+    "Kigd(su)": 1,
+    "Kiq(s)": 1,
+    "Kit": 1,
+    "Kit(g)": 1,
+    "Kit(sc)": 1,
+    "Kit(se)": 1,
+    "Kit(sh)": 1,
+    "Kit(sw)": 1,
+    "Kog(b)": 1,
+    "Kog(p)": 1,
+    "Kog(sc)": 1,
+    "Kog(su)": 1,
+    "Kog(t)": 1,
+    "Kog(tc)": 1,
+    "Kog(td)": 1,
+    "Kog(tl)": 1,
+    "Kog(w)": 1,
+    "Ku": 1,
+    "MOi": 1,
+    "MOiad": 1,
+    "MOian": 1,
+    "MOib": 1,
+    "MOid": 1,
+    "MOig(g)": 1,
+    "MOig(s)": 1,
+    "MOig(sh)": 1,
+    "MOigb(g)": 1,
+    "MOigb(s)": 1,
+    "MOigd(d)": 1,
+    "MOigd(g)": 1,
+    "MOigd(m)": 1,
+    "MOigd(s)": 1,
+    "MOit(g)": 1,
+    "MOiv(mx)": 1,
+    "MOix(s)": 1,
+    "MOva": 1,
+    "MOva(eg)": 1,
+    "MOvt": 1,
+    "MOvt(bm)": 1,
+    "MOvt(br)": 1,
+    "MOvt(rt)": 1,
+    "MOvt(sr)": 1,
+    "MZPZigb": 1,
+    "MZPZms(r)": 1,
+    "MZu(h)": 1,
+    "Mc": 1,
+    "Mc(2)": 1,
+    "Mc(e)": 1,
+    "Mc(ev)": 1,
+    "Mc(h)": 1,
+    "Mc(m)": 1,
+    "Mia(bl)": 1,
+    "Mia(t)": 1,
+    "Mia(tr)": 1,
+    "Mian": 1,
+    "Mida": 1,
+    "Mig(c)": 1,
+    "Mig(s)": 1,
+    "Mig(wr)": 1,
+    "Migb(bx)": 1,
+    "Migd": 1,
+    "Migd(bl)": 1,
+    "Migd(c)": 1,
+    "Migd(cd)": 1,
+    "Migd(cr)": 1,
+    "Migd(n)": 1,
+    "Migd(s)": 1,
+    "Migd(t)": 1,
+    "Migd(wr)": 1,
+    "Mim(s)": 1,
+    "Miq(jl)": 1,
+    "Miq(n)": 1,
+    "Miq(t)": 1,
+    "Miqm(t)": 1,
+    "Mir": 1,
+    "Mir(cw)": 1,
+    "Mir(fp)": 1,
+    "Mit": 1,
+    "Mit(b)": 1,
+    "Mit(cp)": 1,
+    "Mit(d)": 1,
+    "Mit(s)": 1,
+    "Miv(sx)": 1,
+    "Mix(cg)": 1,
+    "Mix(cp)": 1,
+    "Mv(g)": 3,
+    "Mv(gN2)": 3,
+    "Mv(gR2)": 3,
+    "Mv(wfs)": 3,
+    "Mva(1)": 1,
+    "Mva(fp)": 1,
+    "Mva(fpb)": 1,
+    "Mva(h)": 1,
+    "Mvb(1)": 1,
+    "Mvba(1)": 1,
+    "Mvc(1)": 1,
+    "Mvc(2)": 1,
+    "Mvc(cp)": 1,
+    "Mvc(e)": 1,
+    "Mvc(fp)": 1,
+    "Mvc(k)": 1,
+    "Mvdb(r)": 1,
+    "Mvr(fp)": 1,
+    "Mvt": 1,
+    "Mvt(e)": 1,
+    "Mvt(fp)": 1,
+    "Mvt(fpc)": 1,
+    "Mvt(fps)": 1,
+    "Mvt(p)": 1,
+    "Mvt(sr)": 1,
+    "OEc": 1,
+    "OEcg": 1,
+    "OEida(s)": 1,
+    "OEm": 1,
+    "OEm(b)": 1,
+    "OEm(q)": 1,
+    "OEn": 1,
+    "OEn(b)": 1,
+    "OEva": 1,
+    "OEva(g)": 1,
+    "OEvb": 1,
+    "OEvba": 1,
+    "OEvc": 1,
+    "OEvc(g)": 1,
+    "OEvt": 1,
+    "Oc": 1,
+    "Oc(w)": 1,
+    "Oian(d)": 1,
+    "Oian(it)": 1,
+    "Oida": 1,
+    "Oigd(i)": 1,
+    "Oigd(ig)": 1,
+    "Oigd(is)": 1,
+    "Oir(d)": 1,
+    "Oit(s)": 1,
+    "Oit(ss)": 1,
+    "Oit(sv)": 1,
+    "Ols(d)": 1,
+    "Ov(d)": 1,
+    "Ova": 1,
+    "Ova(oh)": 1,
+    "Ovc": 1,
+    "Ovc(oh)": 1,
+    "Ovc(wc)": 1,
+    "Ovd(d)": 1,
+    "Ovr(d)": 1,
+    "Ovr(oh)": 1,
+    "Ovt(d)": 1,
+    "Ovt(oh)": 1,
+    "PDmv(np)": 1,
+    "PLMiad": 1,
+    "PLMida(1)": 1,
+    "PLMida(2)": 1,
+    "PLOian": 1,
+    "PLcg(t)": 1,
+    "PLida(c)": 1,
+    "PLigd(c)": 1,
+    "PLix(c)": 1,
+    "PLv(g)": 2,
+    "PLva": 2,
+    "PLvb(b)": 2,
+    "PLvb(dr)": 2,
+    "PLvd": 2,
+    "PLvd(g)": 2,
+    "PMDmb(c)": 1,
+    "PMDms(c)": 1,
+    "PMDmv(c)": 1,
+    "PMmb(e)": 1,
+    "PMmb(w)": 1,
+    "Pigd(t)": 1,
+    "QPLcg": 0,
+    "QPLva": 2,
+    "QPLva(bf)": 2,
+    "QPLvb(hm)": 2,
+    "Qa": 0,
+    "Qa(c)": 0,
+    "Qa(m)": 0,
+    "Qad": 0,
+    "Qad(b)": 0,
+    "Qad(e)": 0,
+    "Qad(g)": 0,
+    "Qad(mn)": 0,
+    "Qad(p)": 0,
+    "Qaf": 0,
+    "Qao(e)": 0,
+    "Qao(lb)": 0,
+    "Qao(ld)": 0,
+    "Qao(lr)": 0,
+    "Qap": 0,
+    "Qap(h)": 0,
+    "Qap(l)": 0,
+    "Qap(w)": 0,
+    "Qap(wh)": 0,
+    "Qapo(h)": 0,
+    "Qapo(ki)": 0,
+    "Qapo(ks)": 0,
+    "Qapo(lh)": 0,
+    "Qapt(h)": 0,
+    "Qapt(ki)": 0,
+    "Qapt(ks)": 0,
+    "Qapt(wh)": 0,
+    "Qat(e)": 0,
+    "Qat(lb)": 0,
+    "Qat(lh)": 0,
+    "Qb": 0,
+    "Qc": 0,
+    "Qc(o)": 0,
+    "Qc(p)": 0,
+    "Qcg": 0,
+    "Qf": 0,
+    "Qga": 0,
+    "Qga(t)": 0,
+    "Qga(tb)": 0,
+    "Qgas": 0,
+    "Qgd": 0,
+    "Qgdm": 0,
+    "Qgdm(e)": 0,
+    "Qgic": 0,
+    "Qgl": 0,
+    "Qgm": 0,
+    "Qgo": 0,
+    "Qgo(i)": 0,
+    "Qgo(sg)": 0,
+    "Qgod": 0,
+    "Qgog": 0,
+    "Qgom": 0,
+    "Qgos": 0,
+    "Qgos(s)": 0,
+    "Qgp": 0,
+    "Qgp(d)": 0,
+    "Qgp(o)": 0,
+    "Qgp(p)": 0,
+    "Qgp(s)": 0,
+    "Qgpc": 0,
+    "Qgpc(pd)": 0,
+    "Qgpc(po)": 0,
+    "Qgpc(ps)": 0,
+    "Qgt": 0,
+    "Qgu": 0,
+    "Qian(mr)": 1,
+    "Ql": 0,
+    "Qla(ki)": 0,
+    "Qla(kso)": 0,
+    "Qla(ksy)": 0,
+    "Qls": 0,
+    "Qls(a)": 0,
+    "Qls(i)": 0,
+    "Qls(m)": 0,
+    "Qp": 0,
+    "Qs": 0,
+    "Qt": 0,
+    "Qta": 0,
+    "Qva": 2,
+    "Qva(dp)": 2,
+    "Qva(jl)": 2,
+    "Qva(lc)": 2,
+    "Qva(mo)": 2,
+    "Qva(mr)": 2,
+    "Qva(pl)": 2,
+    "Qvb": 2,
+    "Qvb(c)": 2,
+    "Qvb(hm)": 2,
+    "Qvb(kl)": 2,
+    "Qvb(lv)": 2,
+    "Qvb(tm)": 2,
+    "Qvb(wc)": 2,
+    "Qvba": 2,
+    "Qvd(cf)": 2,
+    "Qvd(g)": 2,
+    "Qvd(gd)": 2,
+    "Qvd(go)": 2,
+    "Qvd(gy)": 2,
+    "Qvd(sp)": 2,
+    "Qvl": 0,
+    "Qvl(e)": 0,
+    "Qvl(g)": 0,
+    "Qvl(gp)": 0,
+    "Qvl(lc)": 0,
+    "Qvl(o)": 0,
+    "Qvl(p)": 0,
+    "Qvl(r)": 0,
+    "Qvl(s)": 0,
+    "Qvl(w)": 0,
+    "Qvp(gp)": 0,
+    "Qvt": 2,
+    "Qvt(w)": 0,
+    "TRPMhmc(n)": 1,
+    "TRPMmb(n)": 1,
+    "TRPMu(n)": 1,
+    "TRmb(e)": 1,
+    "TRv(ew)": 1,
+    "af": 0,
+    "pDgn(y)": 1,
+    "pDi(y)": 1,
+    "pJph": 1,
+    "pJsh": 1,
+    "pKhm(b)": 1,
+    "pTigb": 1,
+    "pTigd(b)": 1,
+    "pTigd(bs)": 1,
+    "pTmv(h)": 1,
+    "pTvr(r)": 1
+  },
+  "refine": [
+    {
+      "_comment": "Safety net, redundant with the explicit mapping: any mapped unit whose DMU name is a CRBG formation goes to 3. Replaces the starter rule GEOLOGIC_AGE contains 'miocene', which would have sent Fifes Peak, Stevens Ridge and the Miocene plutons to 3.",
+      "column": "DMU_100K_NAME",
+      "contains": "grande ronde|wanapum|saddle mountains|columbia river basalt",
+      "set_class": 3
+    }
+  ],
+  "_starter_mapping_LITHOLOGY_unused": {
     "alluvium": 0,
     "alluvial fan": 0,
     "alluvium and colluvium": 0,
@@ -27,7 +517,6 @@
     "landslide": 0,
     "artificial fill": 0,
     "fill": 0,
-
     "sandstone": 1,
     "siltstone": 1,
     "mudstone": 1,
@@ -55,7 +544,6 @@
     "intrusive rock": 1,
     "ultramafic rock": 1,
     "serpentinite": 1,
-
     "basalt": 2,
     "basalt flows": 2,
     "andesite": 2,
@@ -68,12 +556,4046 @@
     "tephra": 2,
     "pyroclastic rock": 2
   },
-  "refine": [
+  "_starter_refine_unused": [
     {
       "_comment": "Columbia River Basalt Group: Miocene basalt/flood basalt is class 3, not 2. Adjust 'column'/'contains' to your schema (e.g. a UNIT/FORMATION field matching 'columbia river' or 'wanapum'/'grande ronde'/'saddle mountains', or a GEOLOGIC_AGE of 'miocene').",
       "column": "GEOLOGIC_AGE",
       "contains": "miocene",
       "set_class": 3
     }
-  ]
+  ],
+  "_review_table": {
+    "Qgt": {
+      "class": 0,
+      "pct_domain": 14.8875,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "wtr": {
+      "class": null,
+      "pct_domain": 7.5826,
+      "age": "Holocene",
+      "name": "water",
+      "geomaterial": "Water or ice",
+      "rule": "water/ice: left unmapped (nodata)",
+      "checked_by_eye": true
+    },
+    "Ovc(oh)": {
+      "class": 1,
+      "pct_domain": 6.5986,
+      "age": "Oligocene",
+      "name": "Ohanapecosh Formation",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qa": {
+      "class": 0,
+      "pct_domain": 5.6217,
+      "age": "Quaternary",
+      "name": "unconsolidated clay, silt, sand, and gravel",
+      "geomaterial": "------Alluvial sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qgo": {
+      "class": 0,
+      "pct_domain": 5.3464,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Mva(fp)": {
+      "class": 1,
+      "pct_domain": 3.0455,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mv(gN2)": {
+      "class": 3,
+      "pct_domain": 2.5951,
+      "age": "Miocene, middle",
+      "name": "Grande Ronde Basalt, Columbia River Basalt, N2",
+      "geomaterial": "----Lava flows",
+      "rule": "CRBG member/formation in DMU name",
+      "checked_by_eye": true
+    },
+    "Qls": {
+      "class": 0,
+      "pct_domain": 2.2959,
+      "age": "Quaternary",
+      "name": "boulders, cobbles, and gravel",
+      "geomaterial": "Mass movement sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Kbg(n)": {
+      "class": 1,
+      "pct_domain": 1.7802,
+      "age": "Cretaceous",
+      "name": "Nason Ridge Migmatitic Gneiss",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qga": {
+      "class": 0,
+      "pct_domain": 1.6884,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "MOigd(s)": {
+      "class": 1,
+      "pct_domain": 1.4827,
+      "age": "Miocene-Oligocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgo(i)": {
+      "class": 0,
+      "pct_domain": 1.4502,
+      "age": "Pleistocene",
+      "name": "ice-contact recessional outwash",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qgo(sg)": {
+      "class": 0,
+      "pct_domain": 1.3595,
+      "age": "Pleistocene",
+      "name": "Steilacoom Gravel, Vashon Drift, Fraser age",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "OEvba": {
+      "class": 1,
+      "pct_domain": 1.3297,
+      "age": "Oligocene-Eocene",
+      "name": "basaltic andesite and andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(2pg)": {
+      "class": 1,
+      "pct_domain": 1.3175,
+      "age": "Eocene",
+      "name": "Puget Group",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(1s)": {
+      "class": 1,
+      "pct_domain": 1.2181,
+      "age": "Eocene",
+      "name": "Swauk Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qad": {
+      "class": 0,
+      "pct_domain": 1.1977,
+      "age": "Quaternary",
+      "name": "boulders to gravel or sand",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qad(e)": {
+      "class": 0,
+      "pct_domain": 1.0674,
+      "age": "Pleistocene",
+      "name": "Evans Creek Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Eva(n)": {
+      "class": 1,
+      "pct_domain": 1.0107,
+      "age": "Eocene",
+      "name": "Northcraft Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qap(h)": {
+      "class": 0,
+      "pct_domain": 0.97,
+      "age": "Pleistocene",
+      "name": "Hayden Creek Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Ev(p)": {
+      "class": 1,
+      "pct_domain": 0.933,
+      "age": "Eocene",
+      "name": "Mount Persis, volcanic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qvl(o)": {
+      "class": 0,
+      "pct_domain": 0.879,
+      "age": "Holocene",
+      "name": "Osceola Mudflow",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": true
+    },
+    "Oigd(i)": {
+      "class": 1,
+      "pct_domain": 0.8408,
+      "age": "Oligocene",
+      "name": "Index Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qva(mr)": {
+      "class": 2,
+      "pct_domain": 0.8022,
+      "age": "Pleistocene",
+      "name": "Mount Rainier, andesite of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": true
+    },
+    "Jsc(c)": {
+      "class": 1,
+      "pct_domain": 0.7917,
+      "age": "Jurassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "JTRhm(c)": {
+      "class": 1,
+      "pct_domain": 0.7665,
+      "age": "Jurassic-Triassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Kit(se)": {
+      "class": 1,
+      "pct_domain": 0.7586,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith, eastern pluton",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Kit(sw)": {
+      "class": 1,
+      "pct_domain": 0.7405,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith, western pluton",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "KJmm(w)": {
+      "class": 1,
+      "pct_domain": 0.7366,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ev(b)": {
+      "class": 1,
+      "pct_domain": 0.7083,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ova(oh)": {
+      "class": 1,
+      "pct_domain": 0.5973,
+      "age": "Oligocene",
+      "name": "Ohanapecosh Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(2na)": {
+      "class": 1,
+      "pct_domain": 0.5964,
+      "age": "Eocene",
+      "name": "Naches Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Migd(s)": {
+      "class": 1,
+      "pct_domain": 0.5888,
+      "age": "Miocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "MOigd(g)": {
+      "class": 1,
+      "pct_domain": 0.542,
+      "age": "Miocene-Oligocene",
+      "name": "Grotto Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mv(gR2)": {
+      "class": 3,
+      "pct_domain": 0.5294,
+      "age": "Miocene, middle",
+      "name": "Grande Ronde Basalt, R2, Columbia River Basalt",
+      "geomaterial": "----Lava flows",
+      "rule": "CRBG member/formation in DMU name",
+      "checked_by_eye": true
+    },
+    "Evb(t)": {
+      "class": 1,
+      "pct_domain": 0.5229,
+      "age": "Eocene",
+      "name": "Teanaway Basalt",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "ice": {
+      "class": null,
+      "pct_domain": 0.4813,
+      "age": null,
+      "name": "ice",
+      "geomaterial": "Water or ice",
+      "rule": "water/ice: left unmapped (nodata)",
+      "checked_by_eye": true
+    },
+    "KJmm(wa)": {
+      "class": 1,
+      "pct_domain": 0.4769,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, argillite and graywacke of the",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ova": {
+      "class": 1,
+      "pct_domain": 0.4761,
+      "age": "Oligocene",
+      "name": "andesite and basaltic andesite flows",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgd": {
+      "class": 0,
+      "pct_domain": 0.4709,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "JTRmt(e)": {
+      "class": 1,
+      "pct_domain": 0.4289,
+      "age": "Jurassic-Triassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "OEvc": {
+      "class": 1,
+      "pct_domain": 0.4202,
+      "age": "Oligocene-Eocene",
+      "name": "volcanic-lithic conglomerate",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "MOva(eg)": {
+      "class": 1,
+      "pct_domain": 0.3987,
+      "age": "Miocene-Oligocene",
+      "name": "Eagle Gorge, volcanic rocks of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Jph(d)": {
+      "class": 1,
+      "pct_domain": 0.3976,
+      "age": "Jurassic",
+      "name": "Darrington Phyllite",
+      "geomaterial": "Slate and phyllite of sedimentary rock origin",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mc(e)": {
+      "class": 1,
+      "pct_domain": 0.3918,
+      "age": "Miocene, middle to upper",
+      "name": "Ellensburg Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Jsh(s)": {
+      "class": 1,
+      "pct_domain": 0.3881,
+      "age": "Jurassic",
+      "name": "Shuksan Greenschist",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ju(i)": {
+      "class": 1,
+      "pct_domain": 0.3799,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(1f)": {
+      "class": 1,
+      "pct_domain": 0.3751,
+      "age": "Eocene",
+      "name": "Swauk Formation, unidentified subdivision of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Evb(nap)": {
+      "class": 1,
+      "pct_domain": 0.3518,
+      "age": "Eocene",
+      "name": "Naches Formation, glomeroporphyritic basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(2b)": {
+      "class": 1,
+      "pct_domain": 0.3382,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(2rl)": {
+      "class": 1,
+      "pct_domain": 0.3335,
+      "age": "Eocene",
+      "name": "Roslyn Formation, lower member of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "KJph(w)": {
+      "class": 1,
+      "pct_domain": 0.3303,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Slate and phyllite of sedimentary rock origin",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgpc": {
+      "class": 0,
+      "pct_domain": 0.3261,
+      "age": "Pleistocene",
+      "name": "gravel, sand, silt and clay",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Ec(2nas)": {
+      "class": 1,
+      "pct_domain": 0.3119,
+      "age": "Eocene",
+      "name": "Naches Formation, sandstone and volcanic rocks of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "JTRmc(e)": {
+      "class": 1,
+      "pct_domain": 0.3093,
+      "age": "Jurassic-Triassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ev(c)": {
+      "class": 1,
+      "pct_domain": 0.3056,
+      "age": "Eocene, lower to middle",
+      "name": "Crescent Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qf": {
+      "class": 0,
+      "pct_domain": 0.293,
+      "age": "Holocene",
+      "name": "debris and fill",
+      "geomaterial": "\"Made\" or human-engineered land",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Kog(sc)": {
+      "class": 1,
+      "pct_domain": 0.2891,
+      "age": "Cretaceous",
+      "name": "Sloan Creek plutons",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgl": {
+      "class": 0,
+      "pct_domain": 0.2827,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Lacustrine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Evc(t)": {
+      "class": 1,
+      "pct_domain": 0.2823,
+      "age": "Eocene",
+      "name": "Tukwila Formation, Puget Group",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mvt(fps)": {
+      "class": 1,
+      "pct_domain": 0.2704,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, Sun Top unit, Clear West Peak",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mir(fp)": {
+      "class": 1,
+      "pct_domain": 0.2617,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, rhyolite of Clear West Peak",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "JTRhm(t)": {
+      "class": 1,
+      "pct_domain": 0.2592,
+      "age": "Jurassic-Triassic",
+      "name": "Tonga Formation",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgom": {
+      "class": 0,
+      "pct_domain": 0.2561,
+      "age": "Pleistocene",
+      "name": "Marine recessional outwash",
+      "geomaterial": "Marine sediment, mostly fine-grained",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Oit(s)": {
+      "class": 1,
+      "pct_domain": 0.2536,
+      "age": "Oligocene",
+      "name": "Squire Creek stock and related rocks",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Evr(na)": {
+      "class": 1,
+      "pct_domain": 0.2471,
+      "age": "Eocene",
+      "name": "Naches Formation",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "KJmm(wk)": {
+      "class": 1,
+      "pct_domain": 0.2448,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, K-feldspar sandstone of the",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mvba(1)": {
+      "class": 1,
+      "pct_domain": 0.2426,
+      "age": "Miocene, lower",
+      "name": "basaltic andesite flows and flow breccia",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ovc(wc)": {
+      "class": 1,
+      "pct_domain": 0.2287,
+      "age": "Oligocene",
+      "name": "Wildcat Creek, volcaniclastic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "MOvt(sr)": {
+      "class": 1,
+      "pct_domain": 0.2128,
+      "age": "Miocene-Oligocene",
+      "name": "Stevens Ridge Formation south of Mount Rainier",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgu": {
+      "class": 0,
+      "pct_domain": 0.2081,
+      "age": "Pleistocene",
+      "name": "uncertain facies",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Ovc": {
+      "class": 1,
+      "pct_domain": 0.2043,
+      "age": "Oligocene",
+      "name": "volcaniclastic rocks",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(2rm)": {
+      "class": 1,
+      "pct_domain": 0.2026,
+      "age": "Eocene",
+      "name": "Roslyn Formation, middle member of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mia(tr)": {
+      "class": 1,
+      "pct_domain": 0.2001,
+      "age": "Miocene, lower",
+      "name": "Tatoosh pluton, rocks related to the",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qap(wh)": {
+      "class": 0,
+      "pct_domain": 0.1965,
+      "age": "Pleistocene",
+      "name": "Wingate Hill Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Mia(bl)": {
+      "class": 1,
+      "pct_domain": 0.1938,
+      "age": "Miocene",
+      "name": "Bumping Lake pluton",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mvt(sr)": {
+      "class": 1,
+      "pct_domain": 0.1904,
+      "age": "Miocene",
+      "name": "Stevens Ridge Formation north of Mount Rainier",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qp": {
+      "class": 0,
+      "pct_domain": 0.1872,
+      "age": "Quaternary",
+      "name": "silt",
+      "geomaterial": "Peat and muck",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "MOig(s)": {
+      "class": 1,
+      "pct_domain": 0.1805,
+      "age": "Miocene-Oligocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ovd(d)": {
+      "class": 1,
+      "pct_domain": 0.175,
+      "age": "Oligocene",
+      "name": "Mount Daniel, rocks of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qvl(gp)": {
+      "class": 0,
+      "pct_domain": 0.1695,
+      "age": "Holocene-Pleistocene",
+      "name": "Glacier Peak, volcanic rocks of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": true
+    },
+    "Qaf": {
+      "class": 0,
+      "pct_domain": 0.1689,
+      "age": "Quaternary",
+      "name": "boulder gravel to gravelly sand and silt",
+      "geomaterial": "Alluvial sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Eva(t)": {
+      "class": 1,
+      "pct_domain": 0.1675,
+      "age": "Eocene",
+      "name": "Taneum Andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qap": {
+      "class": 0,
+      "pct_domain": 0.163,
+      "age": "Pleistocene",
+      "name": "alpine moraine deposit",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qgog": {
+      "class": 0,
+      "pct_domain": 0.1625,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Migd(cr)": {
+      "class": 1,
+      "pct_domain": 0.1594,
+      "age": "Miocene",
+      "name": "Carbon River stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "KJm(r)": {
+      "class": 1,
+      "pct_domain": 0.1564,
+      "age": "Cretaceous-Jurassic",
+      "name": "Russell Ranch Formation, clastic subunit",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qga(t)": {
+      "class": 0,
+      "pct_domain": 0.1561,
+      "age": "Pleistocene",
+      "name": "transitional beds of Menard (1985)",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Ec(2ru)": {
+      "class": 1,
+      "pct_domain": 0.1554,
+      "age": "Eocene",
+      "name": "Roslyn Formation, upper member of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qgic": {
+      "class": 0,
+      "pct_domain": 0.1514,
+      "age": "Pleistocene",
+      "name": "Nonmarine ice-contact deposits",
+      "geomaterial": "Ice-contact and ice-marginal sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qvb(tm)": {
+      "class": 2,
+      "pct_domain": 0.1471,
+      "age": "Pleistocene",
+      "name": "Tumac Mountain, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": true
+    },
+    "Migd(wr)": {
+      "class": 1,
+      "pct_domain": 0.1431,
+      "age": "Miocene, middle",
+      "name": "White River pluton",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ju(is)": {
+      "class": 1,
+      "pct_domain": 0.1406,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex, serpentinite of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(b)": {
+      "class": 1,
+      "pct_domain": 0.1355,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "MOiv(mx)": {
+      "class": 1,
+      "pct_domain": 0.1344,
+      "age": "Miocene-Oligocene",
+      "name": "Mount Aix, volcanic complex of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Ec(1m)": {
+      "class": 1,
+      "pct_domain": 0.1314,
+      "age": "Eocene",
+      "name": "Manastash Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Evb(na)": {
+      "class": 1,
+      "pct_domain": 0.1311,
+      "age": "Eocene",
+      "name": "Naches Formation, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Jigb(w)": {
+      "class": 1,
+      "pct_domain": 0.1267,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qapt(ks)": {
+      "class": 0,
+      "pct_domain": 0.123,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Swauk Prairie subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "JMmt(t)": {
+      "class": 1,
+      "pct_domain": 0.1221,
+      "age": "Jurassic-Mississippian",
+      "name": "Trafton terrane of Whetten and others (1988)",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "OEn": {
+      "class": 1,
+      "pct_domain": 0.1197,
+      "age": "Oligocene-Eocene",
+      "name": "sandy pebble conglomerate",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "PMDms(c)": {
+      "class": 1,
+      "pct_domain": 0.1188,
+      "age": "Permian-Devonian",
+      "name": "Chilliwack Group of Cairnes (1944)",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "MOian": {
+      "class": 1,
+      "pct_domain": 0.1163,
+      "age": "Miocene-Oligocene",
+      "name": "basaltic-andesite or basalt",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mir": {
+      "class": 1,
+      "pct_domain": 0.1121,
+      "age": "Miocene",
+      "name": "small stocks, plugs, dikes, and sills",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Eva(mp)": {
+      "class": 1,
+      "pct_domain": 0.1096,
+      "age": "Eocene",
+      "name": "Mount Persis, volcanic rocks of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Qls(m)": {
+      "class": 0,
+      "pct_domain": 0.1082,
+      "age": "Holocene-Pleistocene",
+      "name": "mass-wasting deposits, other than landslides",
+      "geomaterial": "Mass movement sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qta": {
+      "class": 0,
+      "pct_domain": 0.1072,
+      "age": "Quaternary",
+      "name": "rubble accumulations",
+      "geomaterial": "Residual material",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Qapo(ks)": {
+      "class": 0,
+      "pct_domain": 0.1052,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Swauk Prairie subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": true
+    },
+    "Ec(2nag)": {
+      "class": 1,
+      "pct_domain": 0.1029,
+      "age": "Eocene",
+      "name": "Guye Sedimentary Member, Naches Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Mig(s)": {
+      "class": 1,
+      "pct_domain": 0.1025,
+      "age": "Miocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "Eib": {
+      "class": 1,
+      "pct_domain": 0.1004,
+      "age": "Eocene",
+      "name": "gabbroic sill complex",
+      "geomaterial": "--Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": true
+    },
+    "PLOian": {
+      "class": 1,
+      "pct_domain": 0.0987,
+      "age": "Pliocene-Oligocene",
+      "name": "hornblende andesite",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "MOvt": {
+      "class": 1,
+      "pct_domain": 0.0985,
+      "age": "Miocene-Oligocene",
+      "name": "package of rocks",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvr(fp)": {
+      "class": 1,
+      "pct_domain": 0.0971,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, tuff of Clear West Peak",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jog(hb)": {
+      "class": 1,
+      "pct_domain": 0.0964,
+      "age": "Jurassic",
+      "name": "Hicks Butte, tonalite gneiss of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "TRPMhmc(n)": {
+      "class": 1,
+      "pct_domain": 0.0964,
+      "age": "Triassic-Permian",
+      "name": "Napeequa unit, Chelan Mountains terrane, Napeequa Schist",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvt(e)": {
+      "class": 1,
+      "pct_domain": 0.0958,
+      "age": "Miocene",
+      "name": "Eagle, tuff of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eva(ss)": {
+      "class": 1,
+      "pct_domain": 0.0945,
+      "age": "Eocene",
+      "name": "Silver Pass Member, Swauk Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvc(1)": {
+      "class": 1,
+      "pct_domain": 0.0937,
+      "age": "Miocene, lower",
+      "name": "volcanic breccia",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kit(sh)": {
+      "class": 1,
+      "pct_domain": 0.0929,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith, Harding Mountain, tonalite of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JTRsc(c)": {
+      "class": 1,
+      "pct_domain": 0.0927,
+      "age": "Jurassic-Triassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mc(m)": {
+      "class": 1,
+      "pct_domain": 0.0922,
+      "age": "Miocene, middle to upper",
+      "name": "Mashel Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgos(s)": {
+      "class": 0,
+      "pct_domain": 0.0912,
+      "age": "Pleistocene",
+      "name": "Stillaguamish Sand Member, Vashon Drift",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evb(s)": {
+      "class": 1,
+      "pct_domain": 0.0905,
+      "age": "Eocene, lower to middle",
+      "name": "Summit Creek basalt",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOva": {
+      "class": 1,
+      "pct_domain": 0.0865,
+      "age": "Miocene-Oligocene",
+      "name": "andesite and basaltic andesite flows and flow breccia",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evc(n)": {
+      "class": 1,
+      "pct_domain": 0.0843,
+      "age": "Eocene",
+      "name": "Northcraft Formation, Puget Group",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "QPLcg": {
+      "class": 0,
+      "pct_domain": 0.0842,
+      "age": "Pleistocene-Pliocene",
+      "name": "sand and gravel; alluvial fan and terrace remnants",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Pleistocene-Pliocene gravel (terrace/fan remnants)",
+      "checked_by_eye": false
+    },
+    "Qvl(e)": {
+      "class": 0,
+      "pct_domain": 0.0827,
+      "age": "Holocene",
+      "name": "Electron Mudflow",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Qvb(hm)": {
+      "class": 2,
+      "pct_domain": 0.0814,
+      "age": "Pleistocene",
+      "name": "Hogback Mountain, mafic rocks of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Mvt": {
+      "class": 1,
+      "pct_domain": 0.0806,
+      "age": "Miocene, lower",
+      "name": "tuff breccia",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mian": {
+      "class": 1,
+      "pct_domain": 0.0796,
+      "age": "Miocene",
+      "name": "hypersthene and (or) clinopyroxene andesite",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2tr)": {
+      "class": 1,
+      "pct_domain": 0.0789,
+      "age": "Eocene, upper",
+      "name": "Twin River Formation",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Miqm(t)": {
+      "class": 1,
+      "pct_domain": 0.0788,
+      "age": "Miocene, lower to middle",
+      "name": "Tatoosh pluton",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jsc(lm)": {
+      "class": 1,
+      "pct_domain": 0.0742,
+      "age": "Jurassic",
+      "name": "Lookout Mountain Formation of Stout (1964)",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "KJmv(w)": {
+      "class": 1,
+      "pct_domain": 0.074,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qao(lb)": {
+      "class": 0,
+      "pct_domain": 0.0727,
+      "age": "Pleistocene",
+      "name": "Lakedale Drift, Bullfrog subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Jigb(e)": {
+      "class": 1,
+      "pct_domain": 0.0724,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evc": {
+      "class": 1,
+      "pct_domain": 0.0712,
+      "age": "Eocene",
+      "name": "volcanic breccia, sandstone and siltstone, tuff, conglomerate",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvt(fpc)": {
+      "class": 1,
+      "pct_domain": 0.0706,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, Chenuis Ridge unit, Clear West Peak",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(1g)": {
+      "class": 1,
+      "pct_domain": 0.0705,
+      "age": "Eocene",
+      "name": "Swauk Formation, unidentified subdivision of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvc(fp)": {
+      "class": 1,
+      "pct_domain": 0.0699,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pTigd(b)": {
+      "class": 1,
+      "pct_domain": 0.0696,
+      "age": "pre-Tertiary",
+      "name": "Bald Mountain pluton",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qva(dp)": {
+      "class": 2,
+      "pct_domain": 0.068,
+      "age": "Pleistocene",
+      "name": "Deep Creek, andesite of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qvl": {
+      "class": 0,
+      "pct_domain": 0.0668,
+      "age": "Holocene",
+      "name": "mudflows",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Evb(fm)": {
+      "class": 1,
+      "pct_domain": 0.0663,
+      "age": "Eocene",
+      "name": "Frost Mountain, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOigb(s)": {
+      "class": 1,
+      "pct_domain": 0.0649,
+      "age": "Miocene-Oligocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kigd(sb)": {
+      "class": 1,
+      "pct_domain": 0.0638,
+      "age": "Cretaceous",
+      "name": "Beckler Peak stocks, Mount Stuart batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qc": {
+      "class": 0,
+      "pct_domain": 0.0622,
+      "age": "Quaternary",
+      "name": "clay, silt, sand, pebble to cobble gravel, and local peat",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Eva": {
+      "class": 1,
+      "pct_domain": 0.0595,
+      "age": "Eocene",
+      "name": "pyroxene andesite or basaltic andesite, hornblende-andesite tuff, and volcanic breccia",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pJph": {
+      "class": 1,
+      "pct_domain": 0.059,
+      "age": "pre-Jurassic",
+      "name": "phyllite",
+      "geomaterial": "Slate and phyllite of sedimentary rock origin",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvl(lc)": {
+      "class": 0,
+      "pct_domain": 0.0586,
+      "age": "Pleistocene",
+      "name": "Lily Creek Formation, mudflows of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Ov(d)": {
+      "class": 1,
+      "pct_domain": 0.0584,
+      "age": "Oligocene",
+      "name": "Mount Daniel, volcanic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOigd(m)": {
+      "class": 1,
+      "pct_domain": 0.058,
+      "age": "Miocene-Oligocene",
+      "name": "Monte Cristo stock, Grotto Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mida": {
+      "class": 1,
+      "pct_domain": 0.0578,
+      "age": "Miocene",
+      "name": "sills, dikes, and plugs",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qad(g)": {
+      "class": 0,
+      "pct_domain": 0.0567,
+      "age": "Holocene",
+      "name": "Garda Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qgm": {
+      "class": 0,
+      "pct_domain": 0.0557,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Jib(i)": {
+      "class": 1,
+      "pct_domain": 0.055,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex",
+      "geomaterial": "--Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgdm": {
+      "class": 0,
+      "pct_domain": 0.0542,
+      "age": "Pleistocene",
+      "name": "Everson Interstade, may correlate with",
+      "geomaterial": "Marine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qapo(ki)": {
+      "class": 0,
+      "pct_domain": 0.0537,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Indian John subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qgos": {
+      "class": 0,
+      "pct_domain": 0.053,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Kiq(s)": {
+      "class": 1,
+      "pct_domain": 0.0518,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOvt(br)": {
+      "class": 1,
+      "pct_domain": 0.0514,
+      "age": "Miocene-Oligocene",
+      "name": "Bumping River, tuff of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLMiad": {
+      "class": 1,
+      "pct_domain": 0.0508,
+      "age": "Pliocene-Miocene",
+      "name": "dacite domes, sills, plugs, and stocks",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Mva(fpb)": {
+      "class": 1,
+      "pct_domain": 0.0508,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, andesite and basalt megabreccia",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mit": {
+      "class": 1,
+      "pct_domain": 0.0504,
+      "age": "Miocene",
+      "name": "tonalite",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEvt": {
+      "class": 1,
+      "pct_domain": 0.0492,
+      "age": "Oligocene-Eocene",
+      "name": "altered tuff and tuff breccia",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOid": {
+      "class": 1,
+      "pct_domain": 0.0489,
+      "age": "Miocene-Oligocene",
+      "name": "pyroxene diorite dikes",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qc(o)": {
+      "class": 0,
+      "pct_domain": 0.0463,
+      "age": "Pleistocene",
+      "name": "sand, silt, clay, and peat",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qao(lr)": {
+      "class": 0,
+      "pct_domain": 0.0457,
+      "age": "Pleistocene",
+      "name": "Lakedale Drift, Ronald subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qvd(g)": {
+      "class": 2,
+      "pct_domain": 0.0445,
+      "age": "Holocene-Pleistocene",
+      "name": "Glacier Peak, volcanic rocks of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Migd": {
+      "class": 1,
+      "pct_domain": 0.044,
+      "age": "Miocene",
+      "name": "diorite, biotite granodiorite, quartz diorite",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mc": {
+      "class": 1,
+      "pct_domain": 0.0428,
+      "age": "Miocene",
+      "name": "fluvial sand, clay, silt, and gravel",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qb": {
+      "class": 0,
+      "pct_domain": 0.0424,
+      "age": "Quaternary",
+      "name": "sand, gravel and cobble",
+      "geomaterial": "Sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "pTigb": {
+      "class": 1,
+      "pct_domain": 0.0421,
+      "age": "pre-Tertiary",
+      "name": "gabbro",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jhmc(i)": {
+      "class": 1,
+      "pct_domain": 0.0419,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOig(sh)": {
+      "class": 1,
+      "pct_domain": 0.04,
+      "age": "Miocene-Oligocene",
+      "name": "Snoqualmie Batholith, granite of Mount Hinman",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kigd(s)": {
+      "class": 1,
+      "pct_domain": 0.0399,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgp": {
+      "class": 0,
+      "pct_domain": 0.0398,
+      "age": "Pleistocene",
+      "name": "till, outwash sand and gravel",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qla(ki)": {
+      "class": 0,
+      "pct_domain": 0.0397,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Indian John subdrift",
+      "geomaterial": "Lacustrine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Em(2lcu)": {
+      "class": 1,
+      "pct_domain": 0.039,
+      "age": "Eocene, upper",
+      "name": "Lyre Formation, upper conglomerate member of",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oigd(ig)": {
+      "class": 1,
+      "pct_domain": 0.0388,
+      "age": "Oligocene",
+      "name": "Index Batholith, Goblin Peak stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evt(na)": {
+      "class": 1,
+      "pct_domain": 0.0384,
+      "age": "Eocene",
+      "name": "Mount Catherine Rhyolite Member, Naches Formation",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Migb(bx)": {
+      "class": 1,
+      "pct_domain": 0.0383,
+      "age": "Miocene, lower",
+      "name": "Box Canyon, intrusive diabase and basalt of",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qa(m)": {
+      "class": 0,
+      "pct_domain": 0.0379,
+      "age": "Holocene-Pleistocene",
+      "name": "alluvial fan deposits",
+      "geomaterial": "------Alluvial sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Ec(2r)": {
+      "class": 1,
+      "pct_domain": 0.0372,
+      "age": "Eocene",
+      "name": "Renton Formation, Puget Group",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qapt(h)": {
+      "class": 0,
+      "pct_domain": 0.0361,
+      "age": "Pleistocene",
+      "name": "Hayden Creek Drift, till deposits of",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Mvc(k)": {
+      "class": 1,
+      "pct_domain": 0.0361,
+      "age": "Miocene",
+      "name": "Kyes Peak, breccia of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qs": {
+      "class": 0,
+      "pct_domain": 0.0359,
+      "age": "Pleistocene",
+      "name": "gravel, sand, silt, and clay",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evs(b)": {
+      "class": 1,
+      "pct_domain": 0.0356,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Sedimentary and extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(b)": {
+      "class": 1,
+      "pct_domain": 0.035,
+      "age": "Cretaceous",
+      "name": "Black Peak batholith, main phase",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mig(wr)": {
+      "class": 1,
+      "pct_domain": 0.0343,
+      "age": "Miocene, middle",
+      "name": "White River pluton",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(2lo)": {
+      "class": 1,
+      "pct_domain": 0.0331,
+      "age": "Eocene, middle to upper",
+      "name": "Lookout Creek, sandstone of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jib(w)": {
+      "class": 1,
+      "pct_domain": 0.0327,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "--Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qapt(wh)": {
+      "class": 0,
+      "pct_domain": 0.0321,
+      "age": "Pleistocene",
+      "name": "Wingate Hill Drift, till deposits of",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qvt(w)": {
+      "class": 0,
+      "pct_domain": 0.032,
+      "age": "Holocene-Pleistocene",
+      "name": "White Chuck fill, Glacier Peak volcanic rocks",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary volcaniclastic valley fill",
+      "checked_by_eye": false
+    },
+    "Qva(mo)": {
+      "class": 2,
+      "pct_domain": 0.0315,
+      "age": "Pleistocene",
+      "name": "Mt Rainier, andesite of, Observation and Echo Rocks andesites",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Migd(n)": {
+      "class": 1,
+      "pct_domain": 0.0311,
+      "age": "Miocene, lower to middle",
+      "name": "Nisqually, granodiorite of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evr(b)": {
+      "class": 1,
+      "pct_domain": 0.031,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvdb(r)": {
+      "class": 1,
+      "pct_domain": 0.0308,
+      "age": "Miocene",
+      "name": "Round Lake, breccia of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgod": {
+      "class": 0,
+      "pct_domain": 0.0304,
+      "age": "Pleistocene",
+      "name": "delta deposits, Vashon Drift, Fraser age",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "MZPZms(r)": {
+      "class": 1,
+      "pct_domain": 0.0304,
+      "age": "Mesozoic-Paleozoic",
+      "name": "Rinker Ridge, slate of",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Miv(sx)": {
+      "class": 1,
+      "pct_domain": 0.0303,
+      "age": "Miocene, lower",
+      "name": "Skyscraper Mountain complex",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvt(fp)": {
+      "class": 1,
+      "pct_domain": 0.0302,
+      "age": "Miocene",
+      "name": "Fifes Peak Formation, tuff of Clear West Peak",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2l)": {
+      "class": 1,
+      "pct_domain": 0.0301,
+      "age": "Eocene, upper",
+      "name": "Lyre Formation",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qao(e)": {
+      "class": 0,
+      "pct_domain": 0.0298,
+      "age": "Pleistocene",
+      "name": "Evans Creek Drift, outwash deposits of",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "PLvd": {
+      "class": 2,
+      "pct_domain": 0.0296,
+      "age": "Pliocene",
+      "name": "dacite flows",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "Jog(i)": {
+      "class": 1,
+      "pct_domain": 0.0295,
+      "age": "Jurassic",
+      "name": "Indian Creek, complex of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jam(lm)": {
+      "class": 1,
+      "pct_domain": 0.0289,
+      "age": "Jurassic",
+      "name": "Lookout Mountain Formation of Stout (1964)",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evx(fm)": {
+      "class": 1,
+      "pct_domain": 0.0285,
+      "age": "Eocene",
+      "name": "Frost Mountain, basalt of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLcg(t)": {
+      "class": 1,
+      "pct_domain": 0.0284,
+      "age": "Pliocene",
+      "name": "Thorp Gravel",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Pliocene sedimentary rock (pre-Quaternary sedimentary)",
+      "checked_by_eye": false
+    },
+    "pTmv(h)": {
+      "class": 1,
+      "pct_domain": 0.0278,
+      "age": "pre-Tertiary",
+      "name": "Helena Haystack melange",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgas": {
+      "class": 0,
+      "pct_domain": 0.0278,
+      "age": "Pleistocene",
+      "name": "mostly Vashon Stade in western WA; unnamed in eastern WA",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evr(h)": {
+      "class": 1,
+      "pct_domain": 0.027,
+      "age": "Eocene",
+      "name": "Hansen Lake, rhyolite of",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oc": {
+      "class": 1,
+      "pct_domain": 0.0265,
+      "age": "Oligocene",
+      "name": "sandy pebble conglomerate",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec": {
+      "class": 1,
+      "pct_domain": 0.0264,
+      "age": "Eocene",
+      "name": "fluviatile arkosic sandstone and interbedded argillite and siltstone",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qad(p)": {
+      "class": 0,
+      "pct_domain": 0.0262,
+      "age": "Pleistocene",
+      "name": "glacial and protalus deposits",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qvb(c)": {
+      "class": 2,
+      "pct_domain": 0.026,
+      "age": "Pleistocene",
+      "name": "Canyon Creek, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "MZu(h)": {
+      "class": 1,
+      "pct_domain": 0.0258,
+      "age": "Mesozoic",
+      "name": "Helena Haystack melange",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEida(s)": {
+      "class": 1,
+      "pct_domain": 0.0248,
+      "age": "Oligocene-Eocene",
+      "name": "Sauk ring dike of Squire Creek stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvl(p)": {
+      "class": 0,
+      "pct_domain": 0.0243,
+      "age": "Holocene",
+      "name": "Paradise, debris flow of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Kigb(s)": {
+      "class": 1,
+      "pct_domain": 0.0241,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "KJhm(tz)": {
+      "class": 1,
+      "pct_domain": 0.0236,
+      "age": "Cretaceous-Jurassic",
+      "name": "tectonic complex of Stout (1964)",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mva(1)": {
+      "class": 1,
+      "pct_domain": 0.0236,
+      "age": "Miocene, lower",
+      "name": "hypersthene andesite and basaltic andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jit(w)": {
+      "class": 1,
+      "pct_domain": 0.0236,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jgn(e)": {
+      "class": 1,
+      "pct_domain": 0.0234,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jib(e)": {
+      "class": 1,
+      "pct_domain": 0.0233,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "--Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PDmv(np)": {
+      "class": 1,
+      "pct_domain": 0.0233,
+      "age": "Pennsylvanian-Devonian",
+      "name": "North Peak, metavolcanic rocks of",
+      "geomaterial": "Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvl(w)": {
+      "class": 0,
+      "pct_domain": 0.0227,
+      "age": "Holocene-Pleistocene",
+      "name": "White Chuck fill, Glacier Peak volcanic rocks",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "MOix(s)": {
+      "class": 1,
+      "pct_domain": 0.0227,
+      "age": "Miocene-Oligocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jar(ip)": {
+      "class": 1,
+      "pct_domain": 0.0225,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex, Peshastin Formation",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLMida(1)": {
+      "class": 1,
+      "pct_domain": 0.0225,
+      "age": "Pliocene-Miocene",
+      "name": "dacite dikes",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Mia(t)": {
+      "class": 1,
+      "pct_domain": 0.0225,
+      "age": "Miocene, lower to middle",
+      "name": "Tatoosh pluton",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEn(b)": {
+      "class": 1,
+      "pct_domain": 0.0223,
+      "age": "Eocene to Oligocene",
+      "name": "Nearshore and marine facies",
+      "geomaterial": "Clastic sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oit(sv)": {
+      "class": 1,
+      "pct_domain": 0.0223,
+      "age": "Oligocene",
+      "name": "Squire Creek stock on Vesper Peak",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mir(cw)": {
+      "class": 1,
+      "pct_domain": 0.0222,
+      "age": "Miocene, lower",
+      "name": "Clear West, soda rhyolite of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jmv(w)": {
+      "class": 1,
+      "pct_domain": 0.0218,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(p)": {
+      "class": 1,
+      "pct_domain": 0.0216,
+      "age": "Cretaceous",
+      "name": "Pear Lake, gneissic tonalite of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvc(e)": {
+      "class": 1,
+      "pct_domain": 0.0213,
+      "age": "Miocene",
+      "name": "Ellensburg Formation",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qapo(lh)": {
+      "class": 0,
+      "pct_domain": 0.0212,
+      "age": "Pleistocene",
+      "name": "Logan Hill Formation",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Oigd(is)": {
+      "class": 1,
+      "pct_domain": 0.0207,
+      "age": "Oligocene",
+      "name": "Index Batholith, Sunday Creek stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qap(w)": {
+      "class": 0,
+      "pct_domain": 0.0207,
+      "age": "Pleistocene",
+      "name": "Wingate Hill Drift",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Eig(p)": {
+      "class": 1,
+      "pct_domain": 0.0203,
+      "age": "Eocene",
+      "name": "Mount Pilchuck stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2r)": {
+      "class": 1,
+      "pct_domain": 0.0203,
+      "age": "Eocene",
+      "name": "Raging River Formation",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eigb": {
+      "class": 1,
+      "pct_domain": 0.0199,
+      "age": "Eocene",
+      "name": "plagioclase-pyroxene gabbro or diabase",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pTigd(bs)": {
+      "class": 1,
+      "pct_domain": 0.0199,
+      "age": "pre-Tertiary",
+      "name": "Bald Mountain pluton, sills",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qad(mn)": {
+      "class": 0,
+      "pct_domain": 0.0194,
+      "age": "Pleistocene",
+      "name": "McNeely Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qt": {
+      "class": 0,
+      "pct_domain": 0.019,
+      "age": "Quaternary",
+      "name": "clay, silt, sand, and gravel",
+      "geomaterial": "Alluvial sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qap(l)": {
+      "class": 0,
+      "pct_domain": 0.0188,
+      "age": "Pleistocene",
+      "name": "Lookout Mountain Ranch Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Jog(t)": {
+      "class": 1,
+      "pct_domain": 0.0183,
+      "age": "Jurassic",
+      "name": "Tonga Formation, gneissic tonalite of Excelsior Mountain",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEm(b)": {
+      "class": 1,
+      "pct_domain": 0.0182,
+      "age": "Oligocene-Eocene",
+      "name": "Blakeley Formation",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jsh(tz)": {
+      "class": 1,
+      "pct_domain": 0.0181,
+      "age": "Jurassic",
+      "name": "tectonic zone, rocks of a",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jit(qm)": {
+      "class": 1,
+      "pct_domain": 0.0179,
+      "age": "Jurassic",
+      "name": "Quartz Mountain stock, eastern melange belt",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pKhm(b)": {
+      "class": 1,
+      "pct_domain": 0.0175,
+      "age": "pre-Cretaceous",
+      "name": "Bell Pass melange",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qapt(ki)": {
+      "class": 0,
+      "pct_domain": 0.0172,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Indian John subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evx(p)": {
+      "class": 1,
+      "pct_domain": 0.0171,
+      "age": "Eocene",
+      "name": "Mount Persis, volcanic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ovt(oh)": {
+      "class": 1,
+      "pct_domain": 0.0167,
+      "age": "Oligocene",
+      "name": "Ohanapecosh Formation, Lake Keechelus tuff member",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgpc(pd)": {
+      "class": 0,
+      "pct_domain": 0.0164,
+      "age": "Pleistocene",
+      "name": "composite geologic unit",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "TRv(ew)": {
+      "class": 1,
+      "pct_domain": 0.0162,
+      "age": "Triassic",
+      "name": "eastern melange belt, volcanic rocks of Whitehorse Mountain",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ovt(d)": {
+      "class": 1,
+      "pct_domain": 0.016,
+      "age": "Oligocene",
+      "name": "Mount Daniel, volcanic rocks of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qls(a)": {
+      "class": 0,
+      "pct_domain": 0.0148,
+      "age": "Holocene-Pleistocene",
+      "name": "rock avalanche deposits",
+      "geomaterial": "Mass movement sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "KJvb(r)": {
+      "class": 1,
+      "pct_domain": 0.0147,
+      "age": "Cretaceous-Jurassic",
+      "name": "Russell Ranch Formation",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qls(i)": {
+      "class": 0,
+      "pct_domain": 0.0145,
+      "age": "Holocene",
+      "name": "incipient blockslides",
+      "geomaterial": "Mass movement sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Jigb(i)": {
+      "class": 1,
+      "pct_domain": 0.0143,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvba": {
+      "class": 2,
+      "pct_domain": 0.0143,
+      "age": "Quaternary",
+      "name": "basalt and basaltic andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Evr": {
+      "class": 1,
+      "pct_domain": 0.0139,
+      "age": "Eocene",
+      "name": "ash-flow tuff",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eva(p)": {
+      "class": 1,
+      "pct_domain": 0.0136,
+      "age": "Eocene",
+      "name": "Peoh Point, andesite of",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvd(cf)": {
+      "class": 2,
+      "pct_domain": 0.0136,
+      "age": "Pleistocene",
+      "name": "Clear Fork, dacite of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Migd(c)": {
+      "class": 1,
+      "pct_domain": 0.0136,
+      "age": "Miocene",
+      "name": "Cloudy Pass batholith and associated rocks",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(2t)": {
+      "class": 1,
+      "pct_domain": 0.0129,
+      "age": "Eocene",
+      "name": "Tiger Mountain Formation, Puget Group",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(1sc)": {
+      "class": 1,
+      "pct_domain": 0.0126,
+      "age": "Eocene",
+      "name": "Swauk Formation, conglomerate facies",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qao(ld)": {
+      "class": 0,
+      "pct_domain": 0.0125,
+      "age": "Pleistocene",
+      "name": "Lakedale Drift, Domerie subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Eir": {
+      "class": 1,
+      "pct_domain": 0.0125,
+      "age": "Eocene",
+      "name": "biotite rhyolite dikes",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mv(wfs)": {
+      "class": 3,
+      "pct_domain": 0.0117,
+      "age": "Miocene, middle",
+      "name": "Frenchman Springs Member, Wanapum Basalt",
+      "geomaterial": "----Lava flows",
+      "rule": "CRBG member/formation in DMU name",
+      "checked_by_eye": false
+    },
+    "Mit(cp)": {
+      "class": 1,
+      "pct_domain": 0.0116,
+      "age": "Miocene",
+      "name": "Cloudy Pass Pluton and associated rocks",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jmb(c)": {
+      "class": 1,
+      "pct_domain": 0.0115,
+      "age": "Jurassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgp(s)": {
+      "class": 0,
+      "pct_domain": 0.0112,
+      "age": "Pleistocene",
+      "name": "Salmon Springs Drift, pre-Fraser age",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qvl(r)": {
+      "class": 0,
+      "pct_domain": 0.0111,
+      "age": "Holocene",
+      "name": "Round Pass mudflow",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Ql": {
+      "class": 0,
+      "pct_domain": 0.0111,
+      "age": "Holocene-Pleistocene",
+      "name": "Palouse Formation",
+      "geomaterial": "Loess",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qvb(wc)": {
+      "class": 2,
+      "pct_domain": 0.0108,
+      "age": "Quaternary",
+      "name": "White Chuck cinder cone, Glacier Peak",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Ev(na)": {
+      "class": 1,
+      "pct_domain": 0.0107,
+      "age": "Eocene",
+      "name": "Naches Formation",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOig(g)": {
+      "class": 1,
+      "pct_domain": 0.0105,
+      "age": "Miocene-Oligocene",
+      "name": "Grotto Batholith, granite of San Juan Creek",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kid(h)": {
+      "class": 1,
+      "pct_domain": 0.0105,
+      "age": "Cretaceous",
+      "name": "Hardtack Lake, metadiorite at",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qcg": {
+      "class": 0,
+      "pct_domain": 0.0105,
+      "age": "Quaternary",
+      "name": "pebble and cobble gravel",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Miq(t)": {
+      "class": 1,
+      "pct_domain": 0.0104,
+      "age": "Miocene, lower to middle",
+      "name": "Tatoosh pluton",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qva": {
+      "class": 2,
+      "pct_domain": 0.0102,
+      "age": "Pleistocene",
+      "name": "andesite flows",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Kit(sc)": {
+      "class": 1,
+      "pct_domain": 0.0101,
+      "age": "Cretaceous",
+      "name": "Mount Stuart batholith, contact complex of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mim(s)": {
+      "class": 1,
+      "pct_domain": 0.01,
+      "age": "Miocene",
+      "name": "Snoqualmie Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(2ss)": {
+      "class": 1,
+      "pct_domain": 0.0097,
+      "age": "Eocene, middle to upper",
+      "name": "Summit Creek, sandstone of",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kigd(d)": {
+      "class": 1,
+      "pct_domain": 0.0089,
+      "age": "Cretaceous",
+      "name": "Downey Creek, sill complex of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ju(e)": {
+      "class": 1,
+      "pct_domain": 0.0086,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jam(c)": {
+      "class": 1,
+      "pct_domain": 0.0086,
+      "age": "Jurassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kit": {
+      "class": 1,
+      "pct_domain": 0.0084,
+      "age": "Cretaceous",
+      "name": "hornblende-biotite tonalite",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oir(d)": {
+      "class": 1,
+      "pct_domain": 0.0082,
+      "age": "Oligocene",
+      "name": "Mount Daniel, volcanic rocks of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(1)": {
+      "class": 1,
+      "pct_domain": 0.0081,
+      "age": "Eocene, middle",
+      "name": "sandstone",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLvb(dr)": {
+      "class": 2,
+      "pct_domain": 0.0081,
+      "age": "Pliocene",
+      "name": "Dalles Ridge, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "Em(2lc)": {
+      "class": 1,
+      "pct_domain": 0.0081,
+      "age": "Eocene, upper",
+      "name": "Lyre Formation, conglomerate member of",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oit(ss)": {
+      "class": 1,
+      "pct_domain": 0.0076,
+      "age": "Oligocene",
+      "name": "Shake Creek stock of Squire Creek stock",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "af": {
+      "class": 0,
+      "pct_domain": 0.0076,
+      "age": "Holocene",
+      "name": "Artifical fill",
+      "geomaterial": "\"Made\" or human-engineered land",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qva(jl)": {
+      "class": 2,
+      "pct_domain": 0.0074,
+      "age": "Pleistocene",
+      "name": "Jess Lake complex, andesite of the",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qvb": {
+      "class": 2,
+      "pct_domain": 0.0072,
+      "age": "Quaternary",
+      "name": "basalt flows",
+      "geomaterial": "Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qla(ksy)": {
+      "class": 0,
+      "pct_domain": 0.0071,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Swauk Prairie subdrift, younger",
+      "geomaterial": "Lacustrine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Miq(n)": {
+      "class": 1,
+      "pct_domain": 0.0071,
+      "age": "Miocene, lower to middle",
+      "name": "Nisqually, quartz diorite of",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mit(d)": {
+      "class": 1,
+      "pct_domain": 0.0071,
+      "age": "Miocene",
+      "name": "Downey Mountain stock",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEcg": {
+      "class": 1,
+      "pct_domain": 0.007,
+      "age": "Oligocene-Eocene",
+      "name": "sandtone, siltstone, basalt",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOigd(d)": {
+      "class": 1,
+      "pct_domain": 0.007,
+      "age": "Miocene-Oligocene",
+      "name": "Dead Duck pluton, Grotto Batholith",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kigd(su)": {
+      "class": 1,
+      "pct_domain": 0.0068,
+      "age": "Cretaceous",
+      "name": "Sulphur Mountain pluton",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(td)": {
+      "class": 1,
+      "pct_domain": 0.0067,
+      "age": "Cretaceous",
+      "name": "Tenpeak pluton, dark-colored rocks of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ovr(oh)": {
+      "class": 1,
+      "pct_domain": 0.0066,
+      "age": "Oligocene, upper",
+      "name": "Ohanapecosh Formation",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Migd(bl)": {
+      "class": 1,
+      "pct_domain": 0.0066,
+      "age": "Miocene",
+      "name": "Bumping Lake pluton, associated stocks of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mig(c)": {
+      "class": 1,
+      "pct_domain": 0.0065,
+      "age": "Miocene",
+      "name": "Cloudy Pass batholith and associated rocks",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLMida(2)": {
+      "class": 1,
+      "pct_domain": 0.0065,
+      "age": "Pliocene-Miocene",
+      "name": "dacite plugs",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Mc(ev)": {
+      "class": 1,
+      "pct_domain": 0.0065,
+      "age": "Miocene, middle",
+      "name": "Ellensburg Formation, Vantage Member",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mc(2)": {
+      "class": 1,
+      "pct_domain": 0.0064,
+      "age": "Miocene",
+      "name": "pebble, cobble, and boulder conglomerate",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mit(s)": {
+      "class": 1,
+      "pct_domain": 0.0062,
+      "age": "Miocene",
+      "name": "Silver Creek, tonalite of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jiq(i)": {
+      "class": 1,
+      "pct_domain": 0.006,
+      "age": "Jurassic",
+      "name": "Indian Creek, complex of",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2a)": {
+      "class": 1,
+      "pct_domain": 0.0059,
+      "age": "Eocene, middle to upper",
+      "name": "Aldwell Formation",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvb(kl)": {
+      "class": 2,
+      "pct_domain": 0.0058,
+      "age": "Pleistocene",
+      "name": "Kincaid Lake, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qvd(gy)": {
+      "class": 2,
+      "pct_domain": 0.0057,
+      "age": "Holocene-Pleistocene",
+      "name": "Glacier Peak, younger flows of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Ovr(d)": {
+      "class": 1,
+      "pct_domain": 0.0055,
+      "age": "Oligocene",
+      "name": "Mount Daniel, volcanic rocks of",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JTRu": {
+      "class": 1,
+      "pct_domain": 0.0055,
+      "age": "Jurassic-Triassic",
+      "name": "peridotite and metaperidotite",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvt": {
+      "class": 2,
+      "pct_domain": 0.0055,
+      "age": "Quaternary",
+      "name": "basaltic tuff and breccia",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary basaltic tuff and breccia (rock)",
+      "checked_by_eye": false
+    },
+    "Qvp(gp)": {
+      "class": 0,
+      "pct_domain": 0.0055,
+      "age": "Quaternary",
+      "name": "Glacier Peak, volcanic rocks of",
+      "geomaterial": "Pyroclastic flows",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "pDi(y)": {
+      "class": 1,
+      "pct_domain": 0.0054,
+      "age": "pre-Devonian",
+      "name": "Yellow Aster Complex of Misch (1966)",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kit(g)": {
+      "class": 1,
+      "pct_domain": 0.0052,
+      "age": "Cretaceous",
+      "name": "Grassy Point stock",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOib": {
+      "class": 1,
+      "pct_domain": 0.0051,
+      "age": "Miocene-Oligocene",
+      "name": "plagioclase-augite phyric basalt",
+      "geomaterial": "--Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JTRam(t)": {
+      "class": 1,
+      "pct_domain": 0.0051,
+      "age": "Jurassic-Triassic",
+      "name": "Tonga Formation",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jar(e)": {
+      "class": 1,
+      "pct_domain": 0.0049,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "QPLva(bf)": {
+      "class": 2,
+      "pct_domain": 0.0049,
+      "age": "Pleistocene-Pliocene",
+      "name": "Bee Flat, andesite of",
+      "geomaterial": "----Lava flows",
+      "rule": "Pleistocene-Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "pTvr(r)": {
+      "class": 1,
+      "pct_domain": 0.0047,
+      "age": "pre-Tertiary",
+      "name": "Russell Ranch Formation",
+      "geomaterial": "Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvd(gd)": {
+      "class": 2,
+      "pct_domain": 0.0047,
+      "age": "Holocene-Pleistocene",
+      "name": "Glacier Peak, dacite of Disappointment Peak",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qc(p)": {
+      "class": 0,
+      "pct_domain": 0.0046,
+      "age": "Pleistocene",
+      "name": "Puyallup Formation, pre-Fraser age",
+      "geomaterial": "Sedimentary rock",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Mvt(p)": {
+      "class": 1,
+      "pct_domain": 0.0046,
+      "age": "Miocene, lower",
+      "name": "Palisades, welded tuff of the",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "KJam(h)": {
+      "class": 1,
+      "pct_domain": 0.0046,
+      "age": "Cretaceous-Jurassic",
+      "name": "Helena Haystack melange",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kigd(fc)": {
+      "class": 1,
+      "pct_domain": 0.0046,
+      "age": "Cretaceous",
+      "name": "Foam Creek stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgp(p)": {
+      "class": 0,
+      "pct_domain": 0.0045,
+      "age": "Pleistocene",
+      "name": "Possession Drift",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Oian(it)": {
+      "class": 1,
+      "pct_domain": 0.0045,
+      "age": "Oligocene",
+      "name": "Index Batholith, metaporphyry on Troublesome Mountain",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "KJmc(w)": {
+      "class": 1,
+      "pct_domain": 0.0045,
+      "age": "Cretaceous-Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEvc(g)": {
+      "class": 1,
+      "pct_domain": 0.0044,
+      "age": "Oligocene-Eocene",
+      "name": "Goble Volcanics",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOiad": {
+      "class": 1,
+      "pct_domain": 0.0044,
+      "age": "Miocene-Oligocene",
+      "name": "andesite or dacite bodies",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "QPLvb(hm)": {
+      "class": 2,
+      "pct_domain": 0.0042,
+      "age": "Pleistocene-Pliocene",
+      "name": "Hogback Mountain, mafic rocks of",
+      "geomaterial": "----Lava flows",
+      "rule": "Pleistocene-Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "Em(1c)": {
+      "class": 1,
+      "pct_domain": 0.0041,
+      "age": "Eocene",
+      "name": "Conglomerate",
+      "geomaterial": "Conglomerate",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kbg(w)": {
+      "class": 1,
+      "pct_domain": 0.004,
+      "age": "Cretaceous",
+      "name": "Wenatchee Ridge, banded gneiss of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEm": {
+      "class": 1,
+      "pct_domain": 0.0038,
+      "age": "Oligocene-Eocene",
+      "name": "sandstone",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Migd(t)": {
+      "class": 1,
+      "pct_domain": 0.0038,
+      "age": "Miocene, lower to middle",
+      "name": "Tatoosh pluton",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eigb(b)": {
+      "class": 1,
+      "pct_domain": 0.0038,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qva(pl)": {
+      "class": 2,
+      "pct_domain": 0.0038,
+      "age": "Pleistocene",
+      "name": "Pear Lake, andesite of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Kog(w)": {
+      "class": 1,
+      "pct_domain": 0.0037,
+      "age": "Cretaceous",
+      "name": "Wenatchee Ridge, biotite granodiorite gneiss of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eigd(g)": {
+      "class": 1,
+      "pct_domain": 0.0037,
+      "age": "Eocene",
+      "name": "Granite Falls stock and associated plutons",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jigbd(w)": {
+      "class": 1,
+      "pct_domain": 0.0037,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOigb(g)": {
+      "class": 1,
+      "pct_domain": 0.0036,
+      "age": "Miocene-Oligocene",
+      "name": "Grotto Batholith",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ols(d)": {
+      "class": 1,
+      "pct_domain": 0.0036,
+      "age": "Oligocene",
+      "name": "Mount Daniel, rocks of",
+      "geomaterial": "Mass movement sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jmv(ih)": {
+      "class": 1,
+      "pct_domain": 0.0036,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex, Hawkins Formation",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "KJmv(r)": {
+      "class": 1,
+      "pct_domain": 0.0035,
+      "age": "Cretaceous-Jurassic",
+      "name": "Russell Ranch Formation",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOit(g)": {
+      "class": 1,
+      "pct_domain": 0.0035,
+      "age": "Miocene-Oligocene",
+      "name": "Grotto Batholith",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oian(d)": {
+      "class": 1,
+      "pct_domain": 0.0035,
+      "age": "Oligocene",
+      "name": "Mount Daniel, rocks of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qat(lb)": {
+      "class": 0,
+      "pct_domain": 0.0034,
+      "age": "Pleistocene",
+      "name": "Lakedale Drift, Bullfrog subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Jit(e)": {
+      "class": 1,
+      "pct_domain": 0.0033,
+      "age": "Jurassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvl(g)": {
+      "class": 0,
+      "pct_domain": 0.0029,
+      "age": "Holocene",
+      "name": "Greenwater, lahar of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Ju(w)": {
+      "class": 1,
+      "pct_domain": 0.0028,
+      "age": "Jurassic",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvc(2)": {
+      "class": 1,
+      "pct_domain": 0.0028,
+      "age": "Miocene",
+      "name": "marine sandstone, siltstone, volcaniclastic sandstone, basalt",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgpc(po)": {
+      "class": 0,
+      "pct_domain": 0.0028,
+      "age": "Pleistocene",
+      "name": "composite geologic unit",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Mvc(cp)": {
+      "class": 1,
+      "pct_domain": 0.0028,
+      "age": "Miocene",
+      "name": "Cooper Pass, volcaniclastic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jmv(h)": {
+      "class": 1,
+      "pct_domain": 0.0028,
+      "age": "Jurassic",
+      "name": "Helena Haystack melange",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qad(b)": {
+      "class": 0,
+      "pct_domain": 0.0027,
+      "age": "Holocene",
+      "name": "Burroughs Mountain Drift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Eit": {
+      "class": 1,
+      "pct_domain": 0.0026,
+      "age": "Eocene",
+      "name": "light gray rock",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qgp(o)": {
+      "class": 0,
+      "pct_domain": 0.0026,
+      "age": "Pleistocene",
+      "name": "Orting Drift, pre-fraser age",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evb(b)": {
+      "class": 1,
+      "pct_domain": 0.0025,
+      "age": "Eocene",
+      "name": "Barlow Pass Volcanics",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOvt(rt)": {
+      "class": 1,
+      "pct_domain": 0.0023,
+      "age": "Miocene-Oligocene",
+      "name": "Rattlesnake Creek, tuff of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evt(l)": {
+      "class": 1,
+      "pct_domain": 0.0022,
+      "age": "Eocene",
+      "name": "Dacitic tuff and breccia",
+      "geomaterial": "Felsic-composition pyroclastic flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eigd(f)": {
+      "class": 1,
+      "pct_domain": 0.0022,
+      "age": "Eocene",
+      "name": "Fuller Mountain plug",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Miq(jl)": {
+      "class": 1,
+      "pct_domain": 0.0022,
+      "age": "Miocene, middle to upper",
+      "name": "Jug Lake, sills of",
+      "geomaterial": "Igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MZPZigb": {
+      "class": 1,
+      "pct_domain": 0.0021,
+      "age": "Mesozoic-Paleozoic",
+      "name": "metagabbro",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qat(lh)": {
+      "class": 0,
+      "pct_domain": 0.0021,
+      "age": "Pleistocene",
+      "name": "Lakedale Drift, Hyak subdrift",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Mva(h)": {
+      "class": 1,
+      "pct_domain": 0.0021,
+      "age": "Miocene",
+      "name": "Howson Andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ei": {
+      "class": 1,
+      "pct_domain": 0.002,
+      "age": "Eocene",
+      "name": "varied dikes",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLva": {
+      "class": 2,
+      "pct_domain": 0.0019,
+      "age": "Pliocene",
+      "name": "andesite and (or) dacite in flows and breccias",
+      "geomaterial": "----Lava flows",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "Qgpc(ps)": {
+      "class": 0,
+      "pct_domain": 0.0018,
+      "age": "Pleistocene",
+      "name": "composite geologic unit",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Mv(g)": {
+      "class": 3,
+      "pct_domain": 0.0017,
+      "age": "Miocene, middle",
+      "name": "Grande Ronde Basalt, Columbia River Basalt, undivided",
+      "geomaterial": "----Lava flows",
+      "rule": "CRBG member/formation in DMU name",
+      "checked_by_eye": false
+    },
+    "Mc(h)": {
+      "class": 1,
+      "pct_domain": 0.0017,
+      "age": "Miocene",
+      "name": "Hammer Bluff Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2lu)": {
+      "class": 1,
+      "pct_domain": 0.0017,
+      "age": "Eocene, upper",
+      "name": "Lyre Formation, upper sandstone member of",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLida(c)": {
+      "class": 1,
+      "pct_domain": 0.0017,
+      "age": "Pliocene",
+      "name": "Cool Glacier stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Qian(mr)": {
+      "class": 1,
+      "pct_domain": 0.0016,
+      "age": "Pleistocene",
+      "name": "Mount Rainier, plugs and dikes of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pleistocene intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Migd(cd)": {
+      "class": 1,
+      "pct_domain": 0.0016,
+      "age": "Miocene",
+      "name": "Cloudy Pass batholith, dark-colored rocks of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pJsh": {
+      "class": 1,
+      "pct_domain": 0.0015,
+      "age": "pre-Jurassic",
+      "name": "epidote-chlorite-quartz schist",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2q)": {
+      "class": 1,
+      "pct_domain": 0.0015,
+      "age": "Eocene, upper",
+      "name": "Quimper Sandstone",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oc(w)": {
+      "class": 1,
+      "pct_domain": 0.0014,
+      "age": "Oligocene",
+      "name": "Wenatchee Formation",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ku": {
+      "class": 1,
+      "pct_domain": 0.0014,
+      "age": "Cretaceous",
+      "name": "serpentinized orthopyroxenite",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ju(isc)": {
+      "class": 1,
+      "pct_domain": 0.0013,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex, silicate-carbonate rock of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEc": {
+      "class": 1,
+      "pct_domain": 0.0012,
+      "age": "Oligocene-Eocene",
+      "name": "sandy pebble conglomerate",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEm(q)": {
+      "class": 1,
+      "pct_domain": 0.0012,
+      "age": "Oligocene-Eocene",
+      "name": "Quimper Sandstone of Durham (1944)",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "TRPMu(n)": {
+      "class": 1,
+      "pct_domain": 0.0011,
+      "age": "Triassic-Permian",
+      "name": "Napeequa unit, Chelan Mountains terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "MOi": {
+      "class": 1,
+      "pct_domain": 0.0011,
+      "age": "Miocene-Oligocene",
+      "name": "latite",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PMmb(e)": {
+      "class": 1,
+      "pct_domain": 0.0011,
+      "age": "Permian",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jbg": {
+      "class": 1,
+      "pct_domain": 0.001,
+      "age": "Jurassic",
+      "name": "pyroxene granofelsic gneiss",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Oida": {
+      "class": 1,
+      "pct_domain": 0.001,
+      "age": "Oligocene",
+      "name": "basaltic, andesitic, or dacitic rocks",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jam(i)": {
+      "class": 1,
+      "pct_domain": 0.001,
+      "age": "Jurassic",
+      "name": "Ingalls tectonic complex",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Eian": {
+      "class": 1,
+      "pct_domain": 0.0009,
+      "age": "Eocene",
+      "name": "intrusive rocks and a sill of porphyritic andesite",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qga(tb)": {
+      "class": 0,
+      "pct_domain": 0.0009,
+      "age": "Pleistocene",
+      "name": "transitional beds of Booth (1989)",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qgp(d)": {
+      "class": 0,
+      "pct_domain": 0.0009,
+      "age": "Pleistocene",
+      "name": "Double Bluff Drift",
+      "geomaterial": "Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "KJu(tz)": {
+      "class": 1,
+      "pct_domain": 0.0008,
+      "age": "Cretaceous-Jurassic",
+      "name": "tectonic zone, rocks of a",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jit(h)": {
+      "class": 1,
+      "pct_domain": 0.0007,
+      "age": "Jurassic",
+      "name": "Helena Haystack melange",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jigb(lm)": {
+      "class": 1,
+      "pct_domain": 0.0006,
+      "age": "Jurassic",
+      "name": "Lookout Mountain Formation of Stout (1964)",
+      "geomaterial": "Igneous and metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(1sb)": {
+      "class": 1,
+      "pct_domain": 0.0006,
+      "age": "Eocene",
+      "name": "Sandstone of Scow Bay",
+      "geomaterial": "Sandstone",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Evt": {
+      "class": 1,
+      "pct_domain": 0.0005,
+      "age": "Eocene",
+      "name": "basalt lapilli tuff, basalt breccia, amygdaloidal pillow basalt, and basaltic sandstone and conglomerate",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JTRu(c)": {
+      "class": 1,
+      "pct_domain": 0.0004,
+      "age": "Jurassic-Triassic",
+      "name": "Chiwaukum Schist, Nason terrane",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEvb": {
+      "class": 1,
+      "pct_domain": 0.0004,
+      "age": "Oligocene-Eocene",
+      "name": "pillow basalt",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "TRmb(e)": {
+      "class": 1,
+      "pct_domain": 0.0004,
+      "age": "Triassic",
+      "name": "eastern melange belt, rocks of the",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Jph(ds)": {
+      "class": 1,
+      "pct_domain": 0.0004,
+      "age": "Jurassic",
+      "name": "Darrington Phyllite, silver colored",
+      "geomaterial": "Slate and phyllite of sedimentary rock origin",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mix(cg)": {
+      "class": 1,
+      "pct_domain": 0.0003,
+      "age": "Miocene",
+      "name": "Conglomerate Point, intrusive breccia of",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvd(go)": {
+      "class": 2,
+      "pct_domain": 0.0003,
+      "age": "Holocene-Pleistocene",
+      "name": "Glacier Peak, older flows of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "PMDmb(c)": {
+      "class": 1,
+      "pct_domain": 0.0002,
+      "age": "Permian-Devonian",
+      "name": "Chilliwack Group of Cairnes (1944)",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JTRu(t)": {
+      "class": 1,
+      "pct_domain": 0.0002,
+      "age": "Jurassic-Triassic",
+      "name": "Tonga Formation",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Ec(s)": {
+      "class": 1,
+      "pct_domain": 0.0001,
+      "age": "Eocene",
+      "name": "Straight Creek Fault, unnamed rocks along the",
+      "geomaterial": "Sedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "JPMmc(b)": {
+      "class": 1,
+      "pct_domain": 0.0001,
+      "age": "Jurassic-Permian",
+      "name": "Bell Pass melange",
+      "geomaterial": "Metasedimentary rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PMmb(w)": {
+      "class": 1,
+      "pct_domain": 0.0001,
+      "age": "Permian",
+      "name": "western melange belt, rocks of the",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "TRPMmb(n)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Triassic-Permian",
+      "name": "Napeequa unit, Chelan Mountains terrane, Napeequa Schist",
+      "geomaterial": "----Meta-carbonate rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "pDgn(y)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "pre-Devonian",
+      "name": "Yellow Aster Complex of Misch (1966)",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qa(c)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Holocene",
+      "name": "silt, clay, sand, pebble gravel",
+      "geomaterial": "------Alluvial sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qgdm(e)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Everson Glaciomarine Drift",
+      "geomaterial": "Marine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "OEva": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Oligocene-Eocene",
+      "name": "hornblende andesite",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qvd(sp)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Spiral Butte, dacite of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qvl(s)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Holocene",
+      "name": "Suiattle fill deposits, Glacier Peak",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "Quaternary lahar/debris-flow/pyroclastic-flow deposit",
+      "checked_by_eye": false
+    },
+    "Mix(cp)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Miocene",
+      "name": "Cloudy Pass batholith and associated rocks",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mvb(1)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Miocene, lower",
+      "name": "basalt flows and flow breccia",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "OEva(g)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Oligocene-Eocene",
+      "name": "Goble Volcanics",
+      "geomaterial": "----Lava flows",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Mit(b)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Miocene",
+      "name": "Mount Buckindy pluton",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLvb(b)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pliocene",
+      "name": "Bethel Ridge, olivine basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "PLv(g)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pliocene",
+      "name": "Gamma Ridge, volcanic rocks of",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "PLix(c)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Pliocene",
+      "name": "Cool Glacier stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "Pigd(t)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Pennsylvanian",
+      "name": "Trafton terrane of Whetten and others (1988)",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "QPLva": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pleistocene-Pliocene",
+      "name": "pyroxene andesites",
+      "geomaterial": "----Lava flows",
+      "rule": "Pleistocene-Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "MOvt(bm)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Miocene-Oligocene",
+      "name": "Burnt Mountain, tuff of",
+      "geomaterial": "Volcaniclastic (fragmental) material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(tl)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Cretaceous",
+      "name": "Tenpeak pluton, light-colored rocks of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(tc)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Cretaceous",
+      "name": "Tenpeak pluton, contact zone of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qapo(h)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Hayden Creek Drift, outwash deposits of",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Qat(e)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Evans Creek Drift, till deposits",
+      "geomaterial": "------Glacial till",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Kog(su)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Cretaceous",
+      "name": "Sulphur Mountain pluton",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Khm(cs)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Cretaceous",
+      "name": "Chaval pluton, sills and dikes of",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Kog(t)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Cretaceous",
+      "name": "Tenpeak pluton",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLigd(c)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Pliocene",
+      "name": "Cool Glacier stock",
+      "geomaterial": "Intrusive igneous rock",
+      "rule": "Pliocene(-older) intrusive: intrusive -> fractured bedrock",
+      "checked_by_eye": false
+    },
+    "PMDmv(c)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Permian-Devonian",
+      "name": "Chilliwack Group of Cairnes (1944)",
+      "geomaterial": "----Meta-volcaniclastic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "PLvd(g)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pliocene",
+      "name": "Gamma Ridge, volcanic rocks of",
+      "geomaterial": "Intermediate-composition lava flows",
+      "rule": "Pliocene lava flows",
+      "checked_by_eye": false
+    },
+    "JTRmt(t)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Triassic to Jurassic",
+      "name": "Metasedimentary and metavolcanic rocks",
+      "geomaterial": "Metamorphic rock",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Em(2c)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Eocene, middle to upper",
+      "name": "pebble to cobble conglomerate",
+      "geomaterial": "Marine sediment",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qla(kso)": {
+      "class": 0,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Kittitas Drift, Swauk Prairie subdrift, older",
+      "geomaterial": "Lacustrine sediment",
+      "rule": "Quaternary unconsolidated deposit",
+      "checked_by_eye": false
+    },
+    "Evc(l)": {
+      "class": 1,
+      "pct_domain": 0.0,
+      "age": "Eocene",
+      "name": "Lyre Formation",
+      "geomaterial": "Extrusive igneous material",
+      "rule": "pre-Pliocene rock (Tertiary/Mesozoic/Paleozoic sedimentary, volcanic, intrusive, metamorphic)",
+      "checked_by_eye": false
+    },
+    "Qva(lc)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Holocene-Pleistocene",
+      "name": "Lightning Creek, andesite at, Glacier Peak",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    },
+    "Qvb(lv)": {
+      "class": 2,
+      "pct_domain": 0.0,
+      "age": "Pleistocene",
+      "name": "Lava Creek, basalt of",
+      "geomaterial": "----Lava flows",
+      "rule": "Quaternary lava flows",
+      "checked_by_eye": false
+    }
+  }
 }

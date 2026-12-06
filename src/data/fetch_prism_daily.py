@@ -122,6 +122,7 @@ def open_prism_daily(start, end, bbox=PUGET_CASCADES_BBOX, catalog_url=PRISM_STA
     import pystac
 
     ds = None
+    used = "PRISM web service (services.nacse.org), 4 km daily"
     if source in ("auto", "stac"):
         odc.stac.configure_rio(cloud_defaults=True)
         cat = pystac.Catalog.from_file(catalog_url)
@@ -132,6 +133,7 @@ def open_prism_daily(start, end, bbox=PUGET_CASCADES_BBOX, catalog_url=PRISM_STA
             w, s, e, n = bbox
             ds = odc.stac.load(items, bands=["ppt", "tmean"], bbox=[w, s, e, n], chunks={})
             ds = ds.rename({"ppt": "precip_mm", "tmean": "tmean_c"})
+            used = "PRISM daily via gaia-hazlab/prism-stac (ppt, tmean); tmax/tmin from PRISM service"
         elif source == "auto":
             logger.info("prism-stac covers only part of %s..%s; using the PRISM service instead",
                         start, end)
@@ -161,7 +163,7 @@ def open_prism_daily(start, end, bbox=PUGET_CASCADES_BBOX, catalog_url=PRISM_STA
     ds["tmean_c"].attrs.update(units="degC", long_name="PRISM daily mean temperature")
     ds["pet_mm"].attrs.update(units="mm/day",
                               long_name="Hargreaves-Samani (1985) reference ET (FAO-56 Eq. 52)")
-    ds.attrs.update(source="PRISM daily via gaia-hazlab/prism-stac", dt_days=1.0,
+    ds.attrs.update(source=used, dt_days=1.0,
                     role="OBSERVED forcing -- hindcast / verification truth, not a forecast",
                     catalog=catalog_url)
     return ds

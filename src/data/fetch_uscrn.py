@@ -28,8 +28,13 @@ from src.config.domain import PUGET_CASCADES_BBOX  # noqa: E402
 
 BASE = "https://www.ncei.noaa.gov/pub/data/uscrn/products"
 CACHE = Path("data/cache/uscrn")
-# CRND0103 daily soil-moisture columns (1-based 19-23) and their depths (cm).
+# CRND0103 daily file read with header=None, so keys are 0-based pandas column indices.
+# NOAA's headers.txt numbers fields from 1: SOIL_MOISTURE_5_DAILY is field 19 -> index 18.
+# Soil moisture (fields 19-23 -> indices 18-22) and the depth of each (cm):
 _SM_COLS = {18: 5.0, 19: 10.0, 20: 20.0, 21: 50.0, 22: 100.0}
+# soil temperature index for each depth (cm): SOIL_TEMP_5_DAILY is field 24 -> index 23
+_ST_BY_DEPTH = {5.0: 23, 10.0: 24, 20.0: 25, 50.0: 26, 100.0: 27}
+assert set(_ST_BY_DEPTH) == set(_SM_COLS.values())
 _LAYER = {5.0: 7.5, 10.0: 7.5, 20.0: 20.0, 50.0: 40.0, 100.0: 50.0}   # representative thickness (cm)
 
 
@@ -104,7 +109,9 @@ def fetch_uscrn(bbox=PUGET_CASCADES_BBOX, start_year=2015, end_year=2025, cache=
         mon["date"] = pd.to_datetime(dict(year=mon.year, month=mon.month, day=1))
         mon["network"] = "USCRN"; mon["station"] = key; mon["name"] = str(s.NAME)
         mon["lat"] = float(s.LATITUDE); mon["lon"] = float(s.LONGITUDE)
-        mon["elev_m"] = float(s.ELEVATION) if "ELEVATION" in s and pd.notna(s.ELEVATION) else np.nan
+        # stations.tsv gives ELEVATION in feet (e.g. Boulder 14 W: 9828)
+        mon["elev_m"] = (float(s.ELEVATION) * 0.3048 if "ELEVATION" in s and pd.notna(s.ELEVATION)
+                         else np.nan)
         rows.append(mon)
         logger.info("USCRN %s: %d months", key, len(mon))
     if not rows:
@@ -112,6 +119,50 @@ def fetch_uscrn(bbox=PUGET_CASCADES_BBOX, start_year=2015, end_year=2025, cache=
                                      "year", "month", "date", "theta_obs"])
     return pd.concat(rows, ignore_index=True)[
         ["network", "station", "name", "lat", "lon", "elev_m", "year", "month", "date", "theta_obs"]]
+
+
+def fetch_uscrn_daily_per_depth(bbox, start, end, cache=CACHE):
+    """DAILY per-depth USCRN theta in the in-situ long-table schema (fetch_insitu_sm.PER_DEPTH_COLUMNS).
+
+    CRND0103 soil moisture is already volumetric m3/m3; -99 = missing. Soil temperature at the same
+    depths is columns 24-28 (1-based); used for the frozen flag.
+    """
+    from pyproj import Transformer
+
+    from src.config.domain import DOMAIN
+    from src.data.fetch_insitu_sm import qc_flags
+
+    stn = _stations(bbox)
+    logger.info("USCRN stations in %s: %d", bbox, len(stn))
+    if stn.empty:
+        return pd.DataFrame()
+    days = pd.date_range(start, end, freq="D")
+    tf = Transformer.from_crs("EPSG:4326", DOMAIN.crs, always_xy=True)
+    rows = []
+    for _, s in stn.iterrows():
+        key = _file_key(s)
+        recs = [pd.read_csv(f, sep=r"\s+", header=None)
+                for yr in range(days[0].year, days[-1].year + 1)
+                if (f := _fetch_daily(key, yr, cache)) is not None]
+        if not recs:
+            continue
+        d = pd.concat(recs)
+        d.index = pd.to_datetime(d[1].astype(int).astype(str), format="%Y%m%d")
+        d = d.reindex(days)
+        x, y = tf.transform(float(s.LONGITUDE), float(s.LATITUDE))
+        for cm_col, cm in _SM_COLS.items():
+            t_col = _ST_BY_DEPTH[cm]                     # soil temperature at the same depth
+            theta = d[cm_col].where(d[cm_col] > -90)
+            temp = d[t_col].where(d[t_col] > -900)
+            rows.append(pd.DataFrame({
+                "network": "USCRN", "station": key, "name": str(s.NAME),
+                "lon": float(s.LONGITUDE), "lat": float(s.LATITUDE), "x_5070": x, "y_5070": y,
+                "elev_m": float(s.ELEVATION) * 0.3048 if pd.notna(s.ELEVATION) else np.nan,  # ft
+                "date": days, "depth_in": -cm / 2.54, "depth_m": cm / 100.0,
+                "theta_m3m3": theta.values, "theta_source": "CRND0103_daily_mean",
+                "theta_inst_m3m3": np.nan, "soil_temp_c": temp.values,
+                "qc_flag": qc_flags(theta, temp).values}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
 
 
 def main():
