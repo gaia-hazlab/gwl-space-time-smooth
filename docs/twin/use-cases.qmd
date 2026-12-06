@@ -54,21 +54,35 @@ the baseline to beat.
 | lateral ×30, bedrock 10⁻⁷ m/s | 94% | 0.66 [0.56–0.76] |
 | slope alone | | 0.63 [0.53–0.73] |
 
-**The result.** No run shows skill over slope alone. The run with lateral conductivity 30 times the
+**The result in this box.** No run shows skill over slope alone. The run with lateral conductivity 30 times the
 matrix value scores highest, 0.66, and is the only one that makes hollows wetter than spurs, but
 its interval overlaps slope alone (0.63), and 14 road reports cannot separate them. The strengths
 are placeholders (φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre). With them, under 1% of steep
 cells are below FS = 1 before the storm and 82–96% during it. So "stable before the storm" does not
 constrain the strength, and these runs are not a hazard map.
 
-**Being redone now.** On 5 December 2026 we added an air-entry term for fine soils (see
-[Physics](physics.qmd)) and changed how lateral water is placed: each column now
-receives only its net exchange, because the earlier gross placement overfilled unsaturated cells
-where outflow was large. Every lateral run behind the table above predates that fix, and they are
-being rescored. Runs over a larger box north-east of Rainier, which holds 31 dated storm reports,
-are in progress: vertical only and lateral conductivity 10, 30 and 100 times the matrix value, each
-with nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa). The plan is to show the
-nine strength sets side by side instead of picking one.
+**The larger test.** A box north-east of Rainier (145,915 columns, 31 dated storm reports) was
+run on 5 December 2026 with two solver changes: an air-entry term for fine soils (see
+[Physics](physics.qmd)) and lateral water placed as each column's net exchange. Scores are the
+AUC minus slope's AUC, with 95% intervals from a paired bootstrap that resamples whole clusters
+of reports (22 clusters at 1 km):
+
+| Run | Steep cells below FS 1 | AUC, cell | AUC − slope AUC |
+|---|---|---|---|
+| vertical only | 92% | 0.66 | −0.004 [−0.044, +0.032] |
+| lateral ×10 | 91% | 0.69 | +0.027 [−0.006, +0.057] |
+| lateral ×30 | 84% | 0.71 | +0.049 [+0.013, +0.082] |
+| lateral ×100 | 62% | 0.74 | +0.080 [+0.044, +0.117] |
+| slope alone | | 0.66 | |
+
+Here the model ranks the reports better than slope alone once lateral conductivity is 30 or more
+times the matrix value. At ×100 spurs drain (40% of steep spurs below FS 1) while hollows stay
+wet (86%); with vertical flow only the two are the same. That is one storm in one box, ×100 is the
+top of the values tried and the gain had not levelled off, and picking the best of four flatters
+it. The nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa) change how many cells
+fall below FS 1 but not the ranking. Even the best run puts 40–62% of steep cells below FS 1, so
+these are rankings, not a hazard map. The Green River runs above predate both solver changes and
+have not been rerun.
 
 **Handoff to debris-flow models.** Runout is planned with LandLab, and maybe AvaFrame. The twin
 would hand over pore pressure, water-table depth and FS with its failure depth. The input format is
@@ -221,7 +235,7 @@ Sources: [reanalysis methods, Section 6](https://github.com/gaia-hazlab/gwl-spac
 
 | Use | Delivered quantity | Status |
 |---|---|---|
-| Landslides, debris flows | pore pressure, suction, FS and failure depth; hourly, 90 m steep cells | runs on the December 2025 storm; no skill over slope alone in the first scoring (14 reports); lateral runs being rescored; larger 31-report test running |
+| Landslides, debris flows | pore pressure, suction, FS and failure depth; hourly, 90 m steep cells | runs on the December 2025 storm; beats slope alone in the 31-report box at lateral conductivity ×30 and ×100 (one storm, one box); not a hazard map with placeholder strength |
 | Runout handoff | pore pressure, water-table depth, FS | planned (LandLab, maybe AvaFrame); input format not settled |
 | Site response | Vs30, Vp30, ρ30 change; daily, 90 m | runs; uncalibrated, nominal rock physics |
 | Liquefaction | seasonal-high water-table depth | not usable yet: 2.9 m too shallow at corridor wells, RMSE 6.65 m |
