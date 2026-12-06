@@ -8,9 +8,19 @@ resamples with no gain, for each run tag under data/processed/storm_fs/.
     PYTHONPATH=. python scripts/paired_auc_storm.py ne_1d_rock1e-07 ne_lat100_rock1e-07
 
 Produced with AI assistance (Claude Code)."""
-import sys, numpy as np, xarray as xr
-sys.path.insert(0, "scripts")
-from score_storm_inventory import storm_reports, auc, STORM
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import xarray as xr
+from scipy.cluster.hierarchy import fcluster, linkage
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+os.chdir(ROOT)                    # data paths here and in score_storm_inventory are repo-relative
+from score_storm_inventory import STORM, auc, storm_reports  # noqa: E402
+
 rep = storm_reports()
 rng = np.random.default_rng(0)
 for tag in sys.argv[1:]:
@@ -29,8 +39,10 @@ for tag in sys.argv[1:]:
         out[name] = (img[ry, rx], v[np.isfinite(v)])
     ok = np.isfinite(out["fs"][0]) & np.isfinite(out["slope"][0])
     pf, ps = out["fs"][0][ok], out["slope"][0][ok]
+    if ok.sum() < 2:
+        print(f"{tag}: {int(ok.sum())} report(s) in finite cells; need at least 2, skipped")
+        continue
     d0 = auc(pf, out["fs"][1]) - auc(ps, out["slope"][1])
-    from scipy.cluster.hierarchy import fcluster, linkage
     xy = np.c_[r.x.values, r.y.values][ok]
     lab = fcluster(linkage(xy, "single"), 1000, "distance")      # 1 km clusters
     groups = [np.flatnonzero(lab == g) for g in np.unique(lab)]

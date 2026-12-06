@@ -348,7 +348,9 @@ below FS 1 before the storm, so "stable before the storm" does not constrain str
 either.
 
 The Green River runs in the previous table used the gross placement and the solver before the
-air-entry fix, and have not been rerun.
+air-entry fix. One of them has been rerun with both changes (lateral ×30, `talk_green_lat30`):
+AUC − slope AUC +0.052 [−0.044, +0.138] over 14 reports in 7 clusters, the same direction as the
+north-east box but too few reports to separate from zero.
 
 This is a middle ground between vertical columns and a full 3-D Richards solve. It ignores
 lateral flow in the unsaturated zone and lateral flow in the bedrock, and it uses the surface
