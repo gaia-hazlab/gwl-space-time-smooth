@@ -324,6 +324,7 @@ closed to 1.7 × 10⁻⁷ m or better.
 | lateral ×10 | 91% | 122 | 0.691 [0.622–0.760] | +0.027 [−0.006, +0.057] |
 | lateral ×30 | 84% | 242 | 0.713 [0.641–0.786] | +0.049 [+0.013, +0.082] |
 | lateral ×100 | 62% (40 / 86%) | 396 | 0.744 [0.669–0.817] | +0.080 [+0.044, +0.117] |
+| lateral ×300 | 59% (36 / 81%) | 521 | 0.752 [0.677–0.824] | +0.087 [+0.047, +0.129] |
 | slope alone | | | 0.664 | |
 
 The last column is a paired test (`scripts/paired_auc_storm.py`): each of 5,000 resamples draws
@@ -331,13 +332,14 @@ whole clusters of reports (single linkage at 1 km; the 31 reports form 22 cluste
 both fields on the same draw. Resampling single reports instead gives nearly the same intervals.
 
 Here, unlike the Green River box, the storm model ranks the reports better than slope alone once
-lateral conductivity is 30 or more times the matrix value, and the gain grows with it. The
+lateral conductivity is 30 or more times the matrix value. The gain grows from ×30 to ×100 and
+then levels off: tripling the conductivity again, to ×300, adds 0.007. The
 mechanism is the one lateral flow should produce: at ×100 spurs drain (40% of steep spurs below
 FS 1) while hollows stay wet (86%); with vertical flow only, the two are the same (91% and 93%).
 
-What this does not show. It is one storm in one box. ×100 is the top of the four values tried,
-and the gain has not levelled off, so the best value is not known; choosing the best of four also
-flatters it somewhat. The bootstrap resamples reports with the background cells held fixed. The
+What this does not show. It is one storm in one box. The gain levels off between ×100 and ×300,
+but the sweep does not pick a value between them, and choosing the best of five flatters it
+somewhat. The bootstrap resamples reports with the background cells held fixed. The
 reports are roadside and forest-road observations, not a complete inventory. And 40–92% of steep
 cells still fall below FS 1, so these are rankings, not a hazard map.
 

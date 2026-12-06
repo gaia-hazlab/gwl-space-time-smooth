@@ -12,17 +12,17 @@ it records AI-assisted work throughout.
   refuses `gh pr merge --admin`. `gh` works for PRs as `env -u GH_TOKEN gh ...`.
 - **Headline result.** NE corridor box, 31 storm reports, 22 clusters at 1 km. Storm-minimum FS
   ranks the reports better than slope alone at lateral conductivity x30 (AUC +0.049
-  [+0.013, +0.082]) and x100 (+0.080 [+0.044, +0.117]); vertical only and x10 do not. Paired
+  [+0.013, +0.082]), x100 (+0.080 [+0.044, +0.117]) and x300 (+0.087 [+0.047, +0.129]);
+  vertical only and x10 do not. Paired
   cluster bootstrap: `scripts/paired_auc_storm.py`. Spurs drain and hollows stay wet at x100.
-  One storm, one box; x100 is the top of the sweep and the gain has not levelled off, so a
-  x300 run is the obvious next one. Details and limits: `docs/slope_hydromechanics.md`.
+  One storm, one box; the gain levels off between x100 and x300. Details and limits: `docs/slope_hydromechanics.md`.
 - **Solver changes on 2026-12-05:** Ippisch air entry (h_e = -0.02 m in the storm script), net
   lateral placement, a logged fallback that switches off a failing column's exchange, and the
   Newton guard at h_e in both directions (76cc496). The guard fixed the profile run's failure
   and the stall that had slowed the first NE runs to a crawl. No run since has switched off a
   column.
 - **Runs** (`data/processed/storm_fs/`, gitignored): `ne_1d_rock1e-07`, `ne_lat10_rock1e-07`,
-  `ne_lat30_rock1e-07`, `ne_lat100_rock1e-07` (each with nine strength sets) and
+  `ne_lat30_rock1e-07`, `ne_lat100_rock1e-07`, `ne_lat300_rock1e-07` (each with nine strength sets) and
   `talk_green_lat30` (profile run). Tables in `compare/storm_runs.csv` and
   `compare/storm_strength.csv`. The Green River runs on the dashboard predate both solver
   changes; rerun before quoting them.
