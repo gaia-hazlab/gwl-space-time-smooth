@@ -165,9 +165,9 @@ def frame(k):
              fontsize=13, color="#bdbdbd")
     fig.text(0.03, 0.85, tl.strftime("%a %d %b %Y, %H:%M %Z"), fontsize=20, color="#ffffff",
              family="DejaVu Sans Mono")
-    cax = fig.add_axes([0.04, 0.2, 0.012, 0.18])
+    cax = fig.add_axes([0.031, 0.785, 0.115, 0.012])
     sm = plt.cm.ScalarMappable(cmap=G["rcm"], norm=Normalize(0, 12))
-    cb = fig.colorbar(sm, cax=cax)
+    cb = fig.colorbar(sm, cax=cax, orientation="horizontal")
     cb.set_label("rain, mm/h", fontsize=11)
     cb.outline.set_edgecolor("#6a6a6a")
 
@@ -229,19 +229,23 @@ def frame(k):
         a3.spines[sp].set_visible(False)
 
     # ---- time series ----
-    a4 = fig.add_axes([0.06, 0.06, 0.88, 0.15], facecolor="#0e0e10")
-    tt = G["rain_t"]
+    a4 = fig.add_axes([0.06, 0.06, 0.88, 0.13], facecolor="#0e0e10")
+    tt = G["rain_t"] - pd.Timedelta(hours=8)               # UTC -> PST, to match the clock
+    day = (pd.Timestamp("2025-12-11"), pd.Timestamp("2025-12-12"))
+    a4.axvspan(*day, color="#ff6b6b", alpha=0.12, lw=0)
+    a4.text(day[0] + pd.Timedelta(hours=12), 1.0, "slide\nreported", color="#ff8a8a", fontsize=9,
+            ha="center", va="top", bbox=dict(facecolor="#0e0e10", alpha=0.8, lw=0, pad=1))
     a4.bar(tt, G["rain_slide"] / np.nanmax(G["rain_slide"]), width=1 / 24, color="#4292c6",
            alpha=0.55, label="rain at the slide (Stage IV)")
     a4.plot(tt, G["gauge"], color="#e8e8e8", lw=1.6, label="Puyallup River stage, USGS gauge at Electron")
-    a4.plot(tt, G["proxy"], color="#ffd166", lw=1.6, label="2–8 Hz seismic power, PR03, 0.2 km away")
-    a4.axvline(t, color="#ff6b6b", lw=2)
-    a4.axvline(pd.Timestamp("2025-12-11T08"), color="#ff6b6b", lw=0.8, ls=":")
+    a4.plot(tt, G["proxy"], color="#ffd166", lw=1.6, label="2–8 Hz seismic power, PR03, 0.2 km from the gauge")
+    a4.axvline(t - pd.Timedelta(hours=8), color="#ff6b6b", lw=2)
     a4.set_xlim(tt[0], tt[-1]); a4.set_ylim(0, 1.05)
     a4.set_yticks([0, 1]); a4.set_ylabel("scaled to\nstorm max", fontsize=10)
     import matplotlib.dates as mdates
     a4.xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
-    a4.legend(loc="upper left", fontsize=10, frameon=False, ncol=3)
+    a4.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), fontsize=10, frameon=False, ncol=3,
+              borderaxespad=0.0)
     for sp in ("top", "right"):
         a4.spines[sp].set_visible(False)
     fig.text(0.94, 0.012, "Denolle group · GAIA HazLab · model output, placeholder soil strength · made with AI assistance (Claude Code)",
