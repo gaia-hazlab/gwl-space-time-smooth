@@ -116,9 +116,15 @@ def main():
           (lat <= PARADISE_BOX[3]) & inp.valid
     if box.sum() == 0:
         raise SystemExit("the Paradise box is outside this run's area")
-    pbar = np.mean([inp.forcing(d)[0] for d in inp.days], axis=0)
+    # one pass over the days, keeping a running sum, not one full grid per day
+    psum, pb = None, []
+    for d in inp.days:
+        p = inp.forcing(d)[0]
+        psum = p.astype("float64") if psum is None else psum + p
+        pb.append(float(p[box].mean()))
+    pbar = psum / len(inp.days)
     pattern = np.where(inp.valid, pbar / pbar[box].mean(), 0.0)
-    prism_box = pd.Series([inp.forcing(d)[0][box].mean() for d in inp.days], index=inp.days)
+    prism_box = pd.Series(pb, index=inp.days)
     log.info("Paradise box: %d cells; pattern range on valid cells %.2f-%.2f",
              box.sum(), np.nanmin(pattern[inp.valid]), np.nanmax(pattern[inp.valid]))
 

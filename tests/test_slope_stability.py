@@ -64,3 +64,19 @@ def test_storm_lowers_fs_through_time():
     fmin, zmin = failure_summary(fs, col.zc, max_depth=1.5)
     assert fmin[5] < fmin[0]                      # wetter after six hours of rain
     assert overburden(th[0], col.dz, LOAM["theta_s"]).shape == (col.nz,)
+
+
+def test_flat_ground_is_infinitely_stable():
+    """Slope 0 has no driving stress: FS is +inf, with no division warning, and min() over a
+    grid that includes flat cells still finds the steep ones."""
+    import warnings
+    from src.models.slope_stability import factor_of_safety
+    dz = np.full(5, 0.2)
+    psi = np.full((2, 5), -0.5)
+    theta = np.full((2, 5), 0.3)
+    Se = np.full((2, 5), 0.7)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fs = factor_of_safety(psi, theta, Se, dz, np.array([0.0, 35.0]), 35.0, theta_s=0.45)
+    assert np.isinf(fs[0]).all() and np.isfinite(fs[1]).all()
+    assert fs.min() == fs[1].min()

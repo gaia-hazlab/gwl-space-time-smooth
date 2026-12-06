@@ -60,16 +60,20 @@ def factor_of_safety(psi, theta, Se, dz, slope_deg, phi_deg, c_eff=0.0, c_root=0
                      theta_s=0.4, gamma_s=26500.0):
     """FS at every cell centre. psi, theta, Se: (..., nz); dz: (nz,); slope, friction angle in
     degrees; cohesions in Pa (may vary with depth, e.g. root cohesion fading with depth).
-    Returns FS with the same shape as psi."""
+    Returns FS with the same shape as psi. On flat ground (slope below 0.01 deg) there is no
+    driving shear stress and FS is +inf."""
     beta = np.deg2rad(np.asarray(slope_deg, dtype="float64"))[..., None]
     phi = np.deg2rad(np.asarray(phi_deg, dtype="float64"))
     phi = phi[..., None] if np.ndim(phi) == np.ndim(beta) - 1 else phi
     W = overburden(theta, dz, theta_s, gamma_s)
     ss = suction_stress(psi, Se)
-    tb = np.tan(beta)
+    flat = beta < np.deg2rad(0.01)
+    b = np.where(flat, np.pi / 4, beta)                     # any value; replaced by inf below
+    tb = np.tan(b)
     c = np.asarray(c_eff, dtype="float64") + np.asarray(c_root, dtype="float64")
-    return (np.tan(phi) / tb + 2.0 * c / (W * np.sin(2.0 * beta))
-            - ss * (tb + 1.0 / tb) * np.tan(phi) / W)
+    fs = (np.tan(phi) / tb + 2.0 * c / (W * np.sin(2.0 * b))
+          - ss * (tb + 1.0 / tb) * np.tan(phi) / W)
+    return np.where(flat, np.inf, fs)
 
 
 def failure_summary(fs, zc, max_depth=None):

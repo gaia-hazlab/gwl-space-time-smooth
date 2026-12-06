@@ -107,7 +107,9 @@ def fetch_uscrn(bbox=PUGET_CASCADES_BBOX, start_year=2015, end_year=2025, cache=
         mon["date"] = pd.to_datetime(dict(year=mon.year, month=mon.month, day=1))
         mon["network"] = "USCRN"; mon["station"] = key; mon["name"] = str(s.NAME)
         mon["lat"] = float(s.LATITUDE); mon["lon"] = float(s.LONGITUDE)
-        mon["elev_m"] = float(s.ELEVATION) if "ELEVATION" in s and pd.notna(s.ELEVATION) else np.nan
+        # stations.tsv gives ELEVATION in feet (e.g. Boulder 14 W: 9828)
+        mon["elev_m"] = (float(s.ELEVATION) * 0.3048 if "ELEVATION" in s and pd.notna(s.ELEVATION)
+                         else np.nan)
         rows.append(mon)
         logger.info("USCRN %s: %d months", key, len(mon))
     if not rows:
