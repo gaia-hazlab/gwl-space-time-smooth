@@ -46,7 +46,7 @@ def crps_ensemble(x, y):
 def assimilated_wells(run_dir):
     """site_no of the wells the run's filter could assimilate (its training wells)."""
     p = Path(run_dir) / "sites.csv"
-    if not p.exists():
+    if not p.exists() or p.stat().st_size < 10:
         return set()
     s = pd.read_csv(p, dtype={"site": str})
     s = s[(s["kind"] == "well") & (s["role"] == "assimilated")]
@@ -69,6 +69,56 @@ def well_table(run_dir, wells, window="year2025", pas="da"):
         rows.append(dict(site_no=site, block=int(obs.loc[site, "block"]), obs=y, mean=x.mean(),
                          spread=x.std(ddof=1), err=x.mean() - y, crps=crps_ensemble(x, y)))
     return pd.DataFrame(rows)
+
+
+def dry_season_drop(run_dir, wells, pas="da", wet="year2025", dry="augsep2025"):
+    """Median over wells of the ensemble-mean depth in the dry window minus that over the year (m;
+    > 0: the table is deeper in late summer). A proxy for the seasonal amplitude of the model."""
+    m = pd.read_parquet(Path(run_dir) / "well_scores_members.parquet")
+    m = m[(m["run"] == pas) & m["site_no"].astype(str).isin(set(wells["site_no"]))]
+    e = m.groupby(["window", "site_no"])["wt_depth_mean"].mean().unstack(0)
+    if wet not in e or dry not in e:
+        return None
+    d = (e[dry] - e[wet]).dropna()
+    return dict(median=float(d.median()), p10=float(d.quantile(0.1)), p90=float(d.quantile(0.9)),
+                n=int(len(d)))
+
+
+def basin_extras(run_dir, s0="2025-01-01", s1="2025-12-31"):
+    """Per gauge basin, mm/yr over the score year of capillary rise and return flow, when the
+    gauge scorer kept them."""
+    p = Path(run_dir) / "gauge_budget" / "basin_fluxes_mean.parquet"
+    if not p.exists():
+        return {}
+    m = pd.read_parquet(p)
+    m = m[(m["date"] >= s0) & (m["date"] <= s1)]
+    cols = [c for c in ("cap_rise", "exfiltration", "baseflow", "recharge") if c in m]
+    yrs = m["date"].nunique() / 365.25
+    return {g: {c: float(v) for c, v in (sub[cols].sum() / yrs).items()}
+            for g, sub in m.groupby("site_no")}
+
+
+def static_map_errors(maps, wells, bbox, manifest="data/processed/soil_state_inputs.json"):
+    """Starting depth alone (no model) at the wells: {name: DataFrame(site_no, block, obs, err)}.
+    ``maps`` is {name: zarr path or "terrain" for the default TOPMODEL start}."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.run_soil_state_enkf import site_cells
+    from scripts.soil_state_inputs import load_inputs
+    out = {}
+    for name, path in maps.items():
+        inp = load_inputs(manifest, "2025-01-01", "2025-01-02", bbox=bbox, smap=False,
+                          wt0_zarr=None if path == "terrain" else path)
+        c = site_cells(inp, wells).to_numpy()
+        ok = c >= 0
+        hand = inp.hand.ravel()[c[ok]]
+        wt0 = inp.wt0.ravel()[c[ok]]
+        out[name] = pd.DataFrame({"site_no": wells["site_no"].to_numpy()[ok],
+                                  "block": wells["block"].to_numpy()[ok],
+                                  "obs": wells["median_dtw_m"].to_numpy()[ok],
+                                  "err": wt0 - wells["median_dtw_m"].to_numpy()[ok],
+                                  "hand_le_wt0": hand <= wt0})
+    return out
 
 
 def well_metrics(t):
@@ -172,6 +222,11 @@ def main():
     ap.add_argument("--wells", required=True, help="held-out wells (wt_well_holdout.py)")
     ap.add_argument("--window", default="year2025")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--static-maps", nargs="*", default=[],
+                    help="NAME=ZARR (or NAME=terrain): score these starting maps alone at the wells")
+    ap.add_argument("--bbox", type=float, nargs=4, default=[-2000000, 2900000, -1925000, 2985000])
+    ap.add_argument("--train-wells", default=None,
+                    help="map-building wells; their median depth is scored as a constant")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     out = Path(a.out)
@@ -201,12 +256,28 @@ def main():
             gt[n] = gauge_table(d)
             gt[n].to_csv(out / f"gauges_{n}.csv", index=False)
         res["insitu"][n] = insitu(d)
+        res.setdefault("dry_season_drop_m", {})[n] = dry_season_drop(d, wells)
+        res.setdefault("basin_mm_yr", {})[n] = basin_extras(d)
     ref = names[0]
     for n in names[1:]:
         res["paired_wells"][n], j = paired_wells(wt[ref], wt[n], rng)
         j.to_csv(out / f"paired_wells_{n}_vs_{ref}.csv", index=False)
         if ref in gt and n in gt:
             res["paired_gauges"][n] = paired_gauges(gt[ref], gt[n], rng)
+    if a.static_maps:
+        st = static_map_errors(dict(m.split("=", 1) for m in a.static_maps), wells, a.bbox)
+        res["static_maps"] = {}
+        for n, t in st.items():
+            e = t["err"].to_numpy()
+            res["static_maps"][n] = dict(n_wells=int(len(t)), rmse=float(np.sqrt(np.mean(e ** 2))),
+                                         bias=float(e.mean()), median_err=float(np.median(e)),
+                                         mae_median=float(np.median(np.abs(e))),
+                                         frac_wells_hand_le_wt0=float(t["hand_le_wt0"].mean()))
+    if a.train_wells:
+        k = float(pd.read_parquet(a.train_wells)["median_dtw_m"].median())
+        e = k - wells["median_dtw_m"].to_numpy()
+        res["constant_train_median"] = dict(value_m=k, rmse=float(np.sqrt(np.mean(e ** 2))),
+                                            bias=float(e.mean()))
     res["note"] = ("wells: analysis (da) pass, mean over the window per member; err = model - "
                    "observed depth (m). Block bootstrap over held-out 10 km blocks, 10,000 draws. "
                    "Gauges: open loop, 2025; bootstrap over gauges. Produced with AI assistance "
@@ -241,6 +312,15 @@ def main():
                 q = pg[k]
                 lines.append(f"  - {k}: {q['mean_diff']:+.3f} {fmt(q['ci'], 3)}, better at "
                              f"{q['improved']}/{pg['n_gauges']} gauges")
+    if "static_maps" in res:
+        lines += ["", "Starting depth alone, no model, at the same wells:", ""]
+        for n, v in res["static_maps"].items():
+            lines.append(f"- {n}: RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m, "
+                         f"{100 * v['frac_wells_hand_le_wt0']:.0f}% of wells in cells with HAND <= wt0")
+    if "constant_train_median" in res:
+        v = res["constant_train_median"]
+        lines.append(f"- constant {v['value_m']:.2f} m (median of the map-building wells): "
+                     f"RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m")
     (out / "ablation_table.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 
