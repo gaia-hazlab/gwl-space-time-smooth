@@ -16,6 +16,12 @@ operators are linear in the state:
   - ``theta``: mean root-zone theta (S / z) over a set of cells. A station uses one cell; a SMAP
     pixel uses every cell in its footprint.
   - ``wt_depth``: water-table depth below land surface (wt0 - h) at one cell.
+  - ``dvv`` (optional, ``attach_dvv``): band dv/v at a seismic station, through the nonlinear
+    ``hydroseismic_operator`` applied member by member: d = g_s H_b(stack of x) + o_{s,b}. The gain
+    g_s (one per station) and offset o_{s,b} (one per station and band) are augmented state: each
+    member carries its own value and the analysis updates them (Moradkhani et al. 2005; Dee & da
+    Silva 1998). H_b is the N-day mean of the operator's daily output, from a per-member history
+    buffer (``push_dvv_history``). With no operator attached the filter is unchanged, bit for bit.
 
 Both variables sit in one state vector, so a well can move theta and a soil-moisture sensor could
 move the water table, through the ensemble cross-covariance. ``update_vars`` restricts that. By
@@ -127,14 +133,17 @@ class ForcingPerturber:
 @dataclass
 class Obs:
     """One observation on one day. ``cells`` are flat indices into the (ny, nx) grid."""
-    kind: str                  # 'insitu', 'smap', 'well' -- for bookkeeping and per-kind settings
-    var: str                   # 'theta' or 'wt_depth'
+    kind: str                  # 'insitu', 'smap', 'well', 'dvv' -- bookkeeping and per-kind settings
+    var: str                   # 'theta', 'wt_depth' or 'dvv'
     value: float
     sigma: float               # observation-error standard deviation, in the units of ``var``
     cells: np.ndarray
     x: float                   # EPSG:5070 metres, for localization
     y: float
     site: str = ""
+    station: int = -1          # dv/v only: index into the attached operator's stations
+    band: int = -1             # dv/v only: index into the operator's bands
+    weights: np.ndarray | None = None   # dv/v only: footprint weights over ``cells`` (None: equal)
 
 
 def gaspari_cohn(r_over_c):
@@ -184,6 +193,24 @@ class FilterConfig:
                                                        "well": ("S", "h")})
     rtps_alpha: float = 0.5           # relaxation to prior spread (Whitaker & Hamill 2012)
     gross_error_k: float = 5.0
+
+
+@dataclass
+class DvvConfig:
+    """Settings of the dv/v observation stream. Every value is [provisional, chosen by the agent]
+    on 2026-12-07 (task C): nominal, not tuned on any OSSE or real result.
+
+    ``update_vars``: the water table only. The Stage 1 table (docs/dvv_operator.md) puts the
+    root-zone theta response at or below 0.02 % per 0.1 of theta with a sign that depends on the
+    depth cut-off, so dv/v does not update S."""
+    loc_c_m: float = 3_000.0          # Gaspari-Cohn half-width around the station (zero beyond 2c)
+    update_vars: tuple = ("h",)
+    stack_days: int = 3               # N of the N-day moving stack the samples come from
+    gain_log_sigma: float = 0.5       # prior: g_s = exp(N(0, gain_log_sigma)), median 1
+    offset_sigma: float = 1e-3        # prior: o_{s,b} ~ N(0, offset_sigma), dv/v as a fraction
+    offset_walk_sigma: float = 2e-5   # daily random-walk step of o (absorbs slow drifts)
+    gain_min: float = 0.05
+    seed_stream: int = 7              # own random stream, so the forcing noise is unchanged
 
 
 class SoilStateEnKF:
@@ -252,6 +279,64 @@ class SoilStateEnKF:
             cache[key] = replace(self.c, **{k: v[ix] for k, v in self.params.items()})
         return cache[key]
 
+    # ---- dv/v stream (optional) -------------------------------------------------------------------
+    def attach_dvv(self, operator, stations_cells, dcfg: DvvConfig | None = None, stations_weights=None):
+        """Attach a ``HydroSeismicObservationOperator`` for N stations. ``stations_cells[i]`` are the
+        flat cells of station i's footprint (weights optional). Draws the gain and offset ensembles
+        from their own random stream."""
+        self.dvv_cfg = dcfg or DvvConfig()
+        self.dvv_op = operator
+        self.dvv_cells = [np.asarray(c, int) for c in stations_cells]
+        self.dvv_weights = stations_weights
+        n, ns, nb = self.cfg.n_members, operator.n, operator.n_bands
+        self.dvv_rng = np.random.default_rng([self.spec.seed, self.dvv_cfg.seed_stream])
+        self.dvv_g = np.exp(self.dvv_cfg.gain_log_sigma * self.dvv_rng.standard_normal((n, ns)))
+        self.dvv_o = self.dvv_cfg.offset_sigma * self.dvv_rng.standard_normal((n, ns, nb))
+        self.dvv_hist = [[] for _ in range(ns)]
+
+    def dvv_step(self):
+        """Daily random walk of the offsets. Call once per day, with the forecast."""
+        if getattr(self, "dvv_op", None) is None or self.dvv_cfg.offset_walk_sigma <= 0:
+            return
+        self.dvv_o += self.dvv_cfg.offset_walk_sigma * self.dvv_rng.standard_normal(self.dvv_o.shape)
+
+    def _dvv_raw(self, s, weights=None):
+        """(n_members, n_bands) operator output at station ``s`` for the current state, from the
+        footprint-weighted mean theta, water-table depth and SWE."""
+        cells = self.dvv_cells[s]
+        n = self.cfg.n_members
+        w = weights if weights is not None else (
+            None if self.dvv_weights is None else self.dvv_weights[s])
+        w = np.full(len(cells), 1.0 / len(cells)) if w is None else np.asarray(w, float) / np.sum(w)
+        mean = lambda a: a.reshape(n, -1)[:, cells] @ w
+        return self.dvv_op.band_dvv(s, mean(self.theta), mean(self.wt_depth), mean(self.swe))
+
+    def push_dvv_history(self):
+        """Store today's operator output for every station (call once per day, after the analysis),
+        keeping the last ``stack_days - 1`` days for the stack average."""
+        if getattr(self, "dvv_op", None) is None:
+            return
+        keep = max(self.dvv_cfg.stack_days - 1, 0)
+        for s in range(self.dvv_op.n):
+            self.dvv_hist[s].append(self._dvv_raw(s))
+            del self.dvv_hist[s][:max(len(self.dvv_hist[s]) - keep, 0)]
+
+    def _predict_dvv(self, ob):
+        s, b = ob.station, ob.band
+        today = self._dvv_raw(s, ob.weights)
+        stack = np.mean(np.stack(self.dvv_hist[s] + [today]), axis=0) if self.dvv_hist[s] else today
+        return self.dvv_g[:, s] * stack[:, b] + self.dvv_o[:, s, b]
+
+    def _param_views(self, ob):
+        """The augmented parameters an observation updates: [(array, index), ...]."""
+        if ob.var != "dvv":
+            return []
+        return [(self.dvv_g, (slice(None), ob.station)),
+                (self.dvv_o, (slice(None), ob.station, ob.band))]
+
+    def _state_names(self):
+        return ("S", "h") + (("dvv_g", "dvv_o") if getattr(self, "dvv_op", None) is not None else ())
+
     # ---- forecast ---------------------------------------------------------------------------------
     def forecast(self, precip, tmean, pet, dt_days=1.0, keep_fluxes=()):
         """Advance every member one step. Members are independent, so they run in threads (NumPy
@@ -296,6 +381,10 @@ class SoilStateEnKF:
 
     def predict(self, ob: Obs):
         """H(x) for every member, shape (n_members,)."""
+        if ob.var == "dvv":
+            return self._predict_dvv(ob)
+        if ob.var not in ("theta", "wt_depth"):
+            raise ValueError(f"unknown observation variable {ob.var!r}")
         flat = (self.theta if ob.var == "theta" else self.wt_depth).reshape(self.cfg.n_members, -1)
         return np.nanmean(flat[:, ob.cells], axis=1)
 
@@ -317,7 +406,7 @@ class SoilStateEnKF:
     def assimilate(self, obs_list):
         """Serial EnSRF over the day's observations. Returns one diagnostic dict per observation."""
         n = self.cfg.n_members
-        prior_sd = {"S": np.nanstd(self.S, axis=0), "h": np.nanstd(self.h, axis=0)}
+        prior_sd = {name: np.nanstd(getattr(self, name), axis=0) for name in self._state_names()}
         out = []
         for ob in obs_list:
             ye = self.predict(ob)
@@ -333,13 +422,14 @@ class SoilStateEnKF:
                 out.append(dict(site=ob.site, kind=ob.kind, used=False, reason="gross error",
                                 innov=innov, var_y=var_y, R=R))
                 continue
-            win = self._window(ob.x, ob.y, self.cfg.loc_c_m[ob.kind])
+            dv = ob.var == "dvv"
+            win = self._window(ob.x, ob.y, self.dvv_cfg.loc_c_m if dv else self.cfg.loc_c_m[ob.kind])
             if win is None:
                 out.append(dict(site=ob.site, kind=ob.kind, used=False, reason="off grid"))
                 continue
             (rs, cs), rho = win
             alpha = 1.0 / (1.0 + np.sqrt(R / (var_y + R)))
-            for name in self.cfg.update_vars[ob.kind]:
+            for name in (self.dvv_cfg.update_vars if dv else self.cfg.update_vars[ob.kind]):
                 X = getattr(self, name)[:, rs, cs]
                 xbar = X.mean(axis=0)
                 Xp = X - xbar
@@ -348,6 +438,12 @@ class SoilStateEnKF:
                 K = np.where(np.isfinite(K), K, 0.0)
                 X_new = (xbar + K * innov)[None] + Xp - alpha * K[None] * yp[:, None, None]
                 getattr(self, name)[:, rs, cs] = X_new
+            for P, ix in self._param_views(ob):            # augmented parameters: no localization
+                X = P[ix]
+                xbar = X.mean()
+                Xp = X - xbar
+                K = (yp @ Xp) / (n - 1) / (var_y + R)
+                P[ix] = xbar + K * innov + Xp - alpha * K * yp
             self._clip()
             out.append(dict(site=ob.site, kind=ob.kind, used=True, innov=innov, var_y=var_y, R=R,
                             ybar=ybar))
@@ -360,7 +456,7 @@ class SoilStateEnKF:
         a = self.cfg.rtps_alpha
         if a <= 0:
             return
-        for name in ("S", "h"):
+        for name in self._state_names():
             X = getattr(self, name)
             mean = np.nanmean(X, axis=0)
             sd_a = np.nanstd(X, axis=0)
@@ -375,4 +471,6 @@ class SoilStateEnKF:
         # the table may not rise above the land surface: wt_depth = wt0 - h >= 0
         wt0 = np.broadcast_to(self.c.wt0, self.shape)[None]
         self.h = np.minimum(self.h, wt0)
+        if getattr(self, "dvv_op", None) is not None:
+            self.dvv_g = np.maximum(self.dvv_g, self.dvv_cfg.gain_min)
         self._fill_invalid()
