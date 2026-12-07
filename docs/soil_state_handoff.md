@@ -63,7 +63,7 @@ it records AI-assisted work throughout.
   `compare/storm_strength.csv`. The Green River runs on the dashboard predate both solver
   changes; rerun before quoting them.
 - **Strength.** The nine sets change the share of steep cells below FS 1 (x100: 62% to 40%) but
-  not the ranking (AUC within 0.01); none has a steep cell below FS 1 before the storm.
+  not the ranking (AUC within 0.02); none has a steep cell below FS 1 before the storm.
 - **Talk:** `data/processed/talk/storm_movie_12fps.mp4` (30 s) and `da_movie.mp4`, sent to the
   user. Scripts in `scripts/talk/`.
 - **Dashboard** ("Soil-state reanalysis: EnKF runs", claude.ai, slug
