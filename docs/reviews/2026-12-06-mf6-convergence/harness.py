@@ -333,8 +333,9 @@ def set_starting_heads(t: Trial, heads) -> None:
 
 def run_mf6(t: Trial, timeout_s: int = TIMEOUT_S) -> dict:
     t0 = time.time()
-    # Python's own timeout, not the coreutils `timeout` command, so this also runs on macOS and
-    # Windows. On expiry subprocess.run kills mf6; returncode 124 keeps the old meaning.
+    # Python's own timeout, not the coreutils `timeout` command, which macOS lacks. (Windows is
+    # not supported: new_trial symlinks the large input files.) On expiry subprocess.run kills
+    # mf6; returncode 124 keeps the old meaning.
     with open(t.dir / "run.log", "w") as log:
         try:
             p = subprocess.run([str(MF6)], cwd=t.dir, stdout=log, stderr=subprocess.STDOUT,
