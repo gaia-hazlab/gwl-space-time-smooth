@@ -492,7 +492,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/b3/a0/3e6a0b1c1ea6bec76f71473727ef27abf3cd40e9709b3ebcbfbcfaae6f79/boto3-1.43.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8c/7b/1fc1c09cc0756cf25861a3be10565915953876da48bb228fb9a672b20a42/cachetools-7.1.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/80/56/60547f7801b97c67e97491dc3d9ade9fbccbd0325058fd3dfcb2f5d98d90/cattrs-26.1.0-py3-none-any.whl
-      - pypi: git+https://github.com/Denolle-Lab/codameter.git#b182e2f1b56cdfae11c34acf068f0237868d9ddb
+      - pypi: git+https://github.com/Denolle-Lab/codameter.git?tag=v0.4.0#386a4c64fa4dc86a938a353b854d7feb7ca5806b
       - pypi: https://files.pythonhosted.org/packages/b4/f2/2f81557ef90966ab983fe2c38ccd59cc1723c93214fc86436bf07239ae4a/dataretrieval-1.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/66/cd/493c94249b86e92389acec94078d782607cc5e0f81d060ea3b7b66305ccd/disba-0.7.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ba/5a/18ad964b0086c6e62e2e7500f7edc89e3faa45033c71c1893d34eed2b2de/dnspython-2.8.0-py3-none-any.whl
@@ -971,7 +971,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/b3/a0/3e6a0b1c1ea6bec76f71473727ef27abf3cd40e9709b3ebcbfbcfaae6f79/boto3-1.43.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8c/7b/1fc1c09cc0756cf25861a3be10565915953876da48bb228fb9a672b20a42/cachetools-7.1.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/80/56/60547f7801b97c67e97491dc3d9ade9fbccbd0325058fd3dfcb2f5d98d90/cattrs-26.1.0-py3-none-any.whl
-      - pypi: git+https://github.com/Denolle-Lab/codameter.git#b182e2f1b56cdfae11c34acf068f0237868d9ddb
+      - pypi: git+https://github.com/Denolle-Lab/codameter.git?tag=v0.4.0#386a4c64fa4dc86a938a353b854d7feb7ca5806b
       - pypi: https://files.pythonhosted.org/packages/b4/f2/2f81557ef90966ab983fe2c38ccd59cc1723c93214fc86436bf07239ae4a/dataretrieval-1.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/66/cd/493c94249b86e92389acec94078d782607cc5e0f81d060ea3b7b66305ccd/disba-0.7.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ba/5a/18ad964b0086c6e62e2e7500f7edc89e3faa45033c71c1893d34eed2b2de/dnspython-2.8.0-py3-none-any.whl
@@ -1450,7 +1450,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/b3/a0/3e6a0b1c1ea6bec76f71473727ef27abf3cd40e9709b3ebcbfbcfaae6f79/boto3-1.43.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8c/7b/1fc1c09cc0756cf25861a3be10565915953876da48bb228fb9a672b20a42/cachetools-7.1.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/80/56/60547f7801b97c67e97491dc3d9ade9fbccbd0325058fd3dfcb2f5d98d90/cattrs-26.1.0-py3-none-any.whl
-      - pypi: git+https://github.com/Denolle-Lab/codameter.git#b182e2f1b56cdfae11c34acf068f0237868d9ddb
+      - pypi: git+https://github.com/Denolle-Lab/codameter.git?tag=v0.4.0#386a4c64fa4dc86a938a353b854d7feb7ca5806b
       - pypi: https://files.pythonhosted.org/packages/b4/f2/2f81557ef90966ab983fe2c38ccd59cc1723c93214fc86436bf07239ae4a/dataretrieval-1.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/66/cd/493c94249b86e92389acec94078d782607cc5e0f81d060ea3b7b66305ccd/disba-0.7.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ba/5a/18ad964b0086c6e62e2e7500f7edc89e3faa45033c71c1893d34eed2b2de/dnspython-2.8.0-py3-none-any.whl
@@ -3558,9 +3558,9 @@ packages:
   - pkg:pypi/cloudpickle?source=hash-mapping
   size: 27353
   timestamp: 1765303462831
-- pypi: git+https://github.com/Denolle-Lab/codameter.git#b182e2f1b56cdfae11c34acf068f0237868d9ddb
+- pypi: git+https://github.com/Denolle-Lab/codameter.git?tag=v0.4.0#386a4c64fa4dc86a938a353b854d7feb7ca5806b
   name: codameter
-  version: 0.1.0
+  version: 0.4.0
   requires_dist:
   - matplotlib>=3.7
   - numpy>=1.24
@@ -3571,6 +3571,7 @@ packages:
   - xarray>=2023.6
   - disba>=0.7,<0.8 ; extra == 'all'
   - emcee>=3.1 ; extra == 'all'
+  - boto3>=1.28 ; extra == 'aws'
   - black>=23.10 ; extra == 'dev'
   - disba>=0.7,<0.8 ; extra == 'dev'
   - emcee>=3.1 ; extra == 'dev'

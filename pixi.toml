@@ -64,7 +64,7 @@ s3fs = "*"
 pystac-client = "*"
 seisfetch = { git = "https://github.com/Denolle-Lab/seisfetch.git", extras = ["fdsn", "auth", "pandas", "xarray"] }
 disba = ">=0.7, <0.8"
-codameter = { git = "https://github.com/Denolle-Lab/codameter.git" }
+codameter = { git = "https://github.com/Denolle-Lab/codameter.git", tag = "v0.4.0" }
 
 [tasks]
 # === Tests (the CI gate) ===
