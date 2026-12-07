@@ -1,6 +1,6 @@
 # dv/v observation operator and ensemble assimilation: method and prior art
 
-**File status.** I could not write `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/method.md`. This session has no Write or Bash tool, only Read, Grep, Glob, WebSearch and WebFetch. The whole document is below; the caller should save it to that path. For the same reason I could not run `gh issue view` on #198, #247–#251, #164, #168, #239 or #290. What I say about those issues comes from review notes stored in the repo, not from the issues themselves.
+**Provenance and limits.** Drafted by an AI research agent (Claude) from repo files and web sources. I did not open issues #198, #247–#251, #164, #168, #239 or #290. What I say about those issues comes from review notes stored in the repo, not from the issues themselves, and their current status was not re-checked.
 
 **Confidence labels.**
 - **[read]**: I read the full text, or the passage with the equation in it.

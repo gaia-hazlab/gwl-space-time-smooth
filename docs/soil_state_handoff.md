@@ -16,9 +16,14 @@ it records AI-assisted work throughout.
   "probably okay" to use in the filter.
 - **Talk movies** are on branch `talk-movies` in `docs/assets/talk/` (README there), with raw links:
   `https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/talk-movies/docs/assets/talk/storm_movie_12fps.mp4`
-  (30 s, the one for the talk), `.../storm_movie.mp4` (15 s) and `.../da_movie.mp4` (15 s).
-- **Running on 2026-12-06** (Claude Code workflows, session 34f9087d; outputs in that session's
-  scratch folder `/tmp/claude-39101/s/088714042374/scratchpad/`, which may not survive a reboot):
+  (30 s, the one for the talk),
+  `https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/talk-movies/docs/assets/talk/storm_movie.mp4`
+  (15 s) and
+  `https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/talk-movies/docs/assets/talk/da_movie.mp4`
+  (15 s).
+- **Running on 2026-12-06** (Claude Code workflows, session 34f9087d). The reports are committed at
+  the paths below. The working files behind them (MF6 trial runs, dv/v station tables and probe
+  scripts) stayed in that session's local scratch folder, which may not survive a reboot:
   - MODFLOW convergence (#295), **done**: solver settings alone make the converted model
     converge (delta-bar-delta theta 0.9, kappa 5e-3, gamma 0.5, momentum 1e-3: 300 outer
     iterations, budget error 0.00%). The converged heads are further from NWT than the old

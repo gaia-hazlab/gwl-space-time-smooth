@@ -1,8 +1,9 @@
 # Code audit: what exists and what is missing to assimilate dv/v in the soil-state EnKF
 
 Repo: /home/mdenolle/gwl-space-time-smooth, branch use-cases-x300 (HEAD eb5d202). Audit date 2026-12-06.
-Written by a Claude Code subagent (AI-assisted). No tracked file was edited. Probe scripts are in
-/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/probe/.
+Written by a Claude Code subagent (AI-assisted). No tracked file was edited. The probes cited below
+(`chain.py`, `kern.py`) are short scripts run locally against eb5d202 and not committed. Each one
+builds the kernels with `band_sensitivity_matrix` on `dvv.pnw_velocity_profile(400.0)`.
 
 Tags: **[checked]** = I ran code or read the line; **[assumed]** = inferred, not run.
 

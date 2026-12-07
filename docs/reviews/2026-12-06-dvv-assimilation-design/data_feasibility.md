@@ -16,7 +16,7 @@ Tags: **[checked]** means measured or queried in this session. **[assumed]** mea
 
 ## 1. Stations
 
-Source: EarthScope fdsnws-station, `level=channel`, channels `BH?,HH?,EH?,EN?,HN?`, lat 46.24-47.84, lon -123.14 to -120.92, epochs overlapping 2025-09-01 to 2026-01-31 [checked]. The query returned 1,049 channel rows. Each station's distance to the corridor box was computed in EPSG:5070, and stations more than 30 km out were dropped. Full table: `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/stations_corridor.csv`.
+Source: EarthScope fdsnws-station, `level=channel`, channels `BH?,HH?,EH?,EN?,HN?`, lat 46.24-47.84, lon -123.14 to -120.92, epochs overlapping 2025-09-01 to 2026-01-31 [checked]. The query returned 1,049 channel rows. Each station's distance to the corridor box was computed in EPSG:5070, and stations more than 30 km out were dropped. The full 202-station table was a scratch file and is not in the repo. To rebuild it, rerun this query, project the stations to EPSG:5070, keep those within 30 km of the box, and add the well and gauge distances defined below.
 
 | Network | In box | Buffer (0-30 km) |
 |---|---|---|
@@ -223,7 +223,9 @@ Station span: latitude 31.9-44.0° N, longitude -124.5 to -114.1. There are no W
 
 ## Files
 
-- `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/stations_corridor.csv`: all 202 stations, box plus 30 km
-- `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/raw/probe.txt`: dataselect probe results
-- `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/forecasting_dv_coverage.csv`: old dataset coverage with coordinates
-- `/tmp/claude-39101/s/088714042374/scratchpad/dvv_design/scripts/{stations.py,probe.sh,bench.py,fdv.py}`
+These working files stayed in the authoring session's scratch folder and were not committed. Sections 1-4 give the queries and steps to rebuild them.
+
+- `stations_corridor.csv`: all 202 stations, box plus 30 km (section 1)
+- `probe.txt`: dataselect probe results (the `open` column of section 1)
+- `forecasting_dv_coverage.csv`: old dataset coverage with coordinates (section 4)
+- scripts `stations.py`, `probe.sh`, `bench.py` and `fdv.py`
