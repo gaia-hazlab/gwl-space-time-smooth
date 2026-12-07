@@ -109,7 +109,7 @@ def render(rec, frames=None):
                  fontsize=16, color="#bdbdbd")
         fig.text(0.97, 0.935, f"day {d + 1:2d}", fontsize=26, ha="right", family="DejaVu Sans Mono")
         titles = ("truth", "no data (open loop)", "with data (filter)")
-        for i, (key, title) in enumerate(zip(("truth", "ol", "da"), titles)):
+        for i, (key, title) in enumerate(zip(("truth", "ol", "da"), titles, strict=True)):
             ax = fig.add_axes([0.04 + 0.26 * i, 0.43, 0.225, 0.40], facecolor="#0e0e10")
             im = ax.imshow(rec[key][d], cmap="viridis_r", vmin=vmin, vmax=vmax, origin="upper",
                            extent=(0, 30, 30, 0))

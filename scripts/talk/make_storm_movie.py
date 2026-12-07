@@ -127,7 +127,7 @@ def init(tag):
 
 def frame(k):
     import matplotlib.pyplot as plt
-    from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize, TwoSlopeNorm
+    from matplotlib.colors import ListedColormap, Normalize, TwoSlopeNorm
     plt.rcParams.update({"font.size": 16, "text.color": "#e8e8e8", "axes.labelcolor": "#e8e8e8",
                          "xtick.color": "#bdbdbd", "ytick.color": "#bdbdbd",
                          "axes.edgecolor": "#6a6a6a", "font.family": "DejaVu Sans"})
