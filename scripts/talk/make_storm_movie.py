@@ -11,7 +11,7 @@ One frame per hour, 2025-12-01 01 UTC to 2025-12-16 00 UTC:
           soil-bedrock contact; factor of safety along the slope
           (data/processed/storm_fs/<tag>/hourly.zarr, psi_profile, from
           scripts/run_storm_lateral.py --profile-through)
-  bottom  rain at the slide, the Puyallup River stage at Electron (USGS 12092000) and the
+  bottom  rain at the slide, the Puyallup River discharge at Electron (USGS 12092000) and the
           2-8 Hz seismic power at CC.PR03, 0.2 km from the gauge (seis-hydro-2-sed), each scaled
           to its own maximum over the window
 
@@ -237,7 +237,7 @@ def frame(k):
             ha="center", va="top", bbox=dict(facecolor="#0e0e10", alpha=0.8, lw=0, pad=1))
     a4.bar(tt, G["rain_slide"] / np.nanmax(G["rain_slide"]), width=1 / 24, color="#4292c6",
            alpha=0.55, label="rain at the slide (Stage IV)")
-    a4.plot(tt, G["gauge"], color="#e8e8e8", lw=1.6, label="Puyallup River stage, USGS gauge at Electron")
+    a4.plot(tt, G["gauge"], color="#e8e8e8", lw=1.6, label="Puyallup River discharge, USGS gauge at Electron")
     a4.plot(tt, G["proxy"], color="#ffd166", lw=1.6, label="2–8 Hz seismic power, PR03, 0.2 km from the gauge")
     a4.axvline(t - pd.Timedelta(hours=8), color="#ff6b6b", lw=2)
     a4.set_xlim(tt[0], tt[-1]); a4.set_ylim(0, 1.05)
