@@ -42,7 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.models.soil_state_enkf import (FilterConfig, Obs, PerturbationSpec,  # noqa: E402
                                         SoilStateEnKF, rescale_to_model)
-from src.models.water_budget import budget_constants  # noqa: E402
+from src.models.water_budget import (GW_TAU_DAYS, GW_TAU_LOG_SIGMA,  # noqa: E402
+                                     budget_constants)
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
 
 log = logging.getLogger("soil_state_enkf")
@@ -71,14 +72,33 @@ def site_cells(inp, df):
     return pd.Series(np.where(ok, flat, -1), index=df.index)
 
 
-def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None):
+def make_constants(inp, wt=None, dt_days=1.0):
+    """Budget constants for a run. ``wt`` is the run's ``water_table`` config (summary.json):
+    ``drainage`` ("hand_anchored" or "linear"), ``gw_tau_days`` and ``cap_debit``. None or
+    "hand_anchored" gives the constants every run before 2026-12-07 used."""
+    wt = wt or {}
+    kw = {}
+    if wt.get("drainage", "hand_anchored") == "linear":
+        kw = dict(drainage="linear", gw_tau_days=wt.get("gw_tau_days", GW_TAU_DAYS),
+                  cap_debit=wt.get("cap_debit"))
+    return budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
+                            root_depth_m=inp.root_depth_m, dt_days=dt_days, hand_m=inp.hand,
+                            slope_tan=inp.slope_tan, **kw)
+
+
+def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None,
+        wt_cfg=None, score_cells=None, score_windows=None):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
-    assimilation diagnostics, and a long DataFrame of every member's value at every point site
-    (for rank histograms and spread-skill)."""
-    c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
-                         root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
-                         slope_tan=inp.slope_tan)
+    assimilation diagnostics, a long DataFrame of every member's value at every point site
+    (for rank histograms and spread-skill), and the per-member mean water-table depth at
+    ``score_cells`` over each of ``score_windows`` ({name: (start, end)}), an array
+    (n_windows, n_members, n_cells), or None."""
+    c = make_constants(inp, wt_cfg)
     f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec)
+    score_windows = score_windows or {}
+    if score_cells is not None:
+        acc = np.zeros((len(score_windows), cfg.n_members, len(score_cells)))
+        cnt = np.zeros(len(score_windows))
     rec, diags, mem = [], [], []
     sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
     smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y
@@ -126,6 +146,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
             bt = np.asarray(B @ np.nan_to_num(th.T))                  # (n_pixels, n_members)
             rec.append(pd.DataFrame({"site": smap_blocks.index, "date": day,
                                      "model": bt.mean(1), "spread": bt.std(1)}))
+        if score_cells is not None:
+            wsc = wt[:, score_cells]
+            for i, (w0, w1) in enumerate(score_windows.values()):
+                if w0 <= day <= w1:
+                    acc[i] += wsc
+                    cnt[i] += 1
         if writer is not None:
             writer(k, day, f)
         if checkpoints is not None and day in checkpoints:
@@ -136,7 +162,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
         if k % 10 == 0:
             log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
                      len(inp.days), day.date(), time.time() - t0)
-    return pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True)
+    wells = None
+    if score_cells is not None:
+        wells = acc / np.maximum(cnt, 1)[:, None, None]
+        wells[cnt == 0] = np.nan
+    return (pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True),
+            wells)
 
 
 def write_site_tables(inp, obs, hold, out):
@@ -257,6 +288,31 @@ def main():
     ap.add_argument("--rescale-end", default=None)
     ap.add_argument("--checkpoint-dates", nargs="*", default=[],
                     help="save the full analysis ensemble at the end of these days (forecast starts)")
+    ap.add_argument("--wt0-zarr", default=None,
+                    help="start the water table from this map (zarr on the 90 m domain grid, EPSG:5070, "
+                         "depth below ground in m, positive down), e.g. "
+                         "data/processed/baseline_wt_corridor_90m.zarr. Default: the manifest's "
+                         "baseline_water_table if staged, else the TOPMODEL terrain rule.")
+    ap.add_argument("--wt0-var", default="dtw_m", help="variable in --wt0-zarr (default dtw_m)")
+    ap.add_argument("--drainage", choices=("hand_anchored", "linear"), default="hand_anchored",
+                    help="water-table outflow law (src.models.water_budget.coupled_water_budget); "
+                         "default hand_anchored, the law of every run before 2026-12-07")
+    ap.add_argument("--gw-tau-days", type=float, default=GW_TAU_DAYS,
+                    help="--drainage linear: recession time constant (default %.1f d, from gauge "
+                         "recessions, scripts/gauge_recession_tau.py)" % GW_TAU_DAYS)
+    ap.add_argument("--gw-tau-log-sigma", type=float, default=GW_TAU_LOG_SIGMA,
+                    help="--drainage linear: per-member lognormal spread of tau (default %.2f)"
+                         % GW_TAU_LOG_SIGMA)
+    ap.add_argument("--no-cap-debit", action="store_true",
+                    help="--drainage linear: do not take capillary rise out of the water table "
+                         "(diagnostic; it then breaks the water balance as the old law does)")
+    ap.add_argument("--score-wells", default=None,
+                    help="parquet of wells (site_no, x, y in EPSG:5070) at which to keep every "
+                         "member's mean water-table depth over --score-windows, for both passes "
+                         "(well_scores_members.parquet)")
+    ap.add_argument("--score-windows", nargs="*",
+                    default=["year2025:2025-01-01:2025-12-31", "augsep2025:2025-08-01:2025-09-30"],
+                    help="NAME:START:END windows for --score-wells")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     out = Path(a.out)
@@ -264,7 +320,23 @@ def main():
     if a.smap_sigma is not None:
         SIGMA["smap"] = a.smap_sigma
 
-    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=not a.no_smap)
+    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=not a.no_smap,
+                      wt0_zarr=a.wt0_zarr, wt0_var=a.wt0_var)
+    wt_cfg = {"drainage": a.drainage, "wt0": inp.provenance.get("wt0"),
+              "wt0_info": inp.provenance.get("wt0_info")}
+    if a.drainage == "linear":
+        wt_cfg.update(gw_tau_days=a.gw_tau_days, gw_tau_log_sigma=a.gw_tau_log_sigma,
+                      cap_debit=not a.no_cap_debit)
+    score_cells = score_windows = wells_sc = None
+    if a.score_wells:
+        wells_sc = pd.read_parquet(a.score_wells)
+        wells_sc["cell"] = site_cells(inp, wells_sc).to_numpy()
+        wells_sc = wells_sc[wells_sc["cell"] >= 0].reset_index(drop=True)
+        score_cells = wells_sc["cell"].to_numpy()
+        score_windows = {}
+        for w in a.score_windows:
+            name, w0, w1 = w.split(":")
+            score_windows[name] = (pd.Timestamp(w0), pd.Timestamp(w1))
     inp.sites["cell"] = site_cells(inp, inp.sites)
     inp.sites = inp.sites[inp.sites["cell"] >= 0]
     obs = inp.obs[inp.obs["site"].isin(set(inp.sites.index) | set(inp.smap_blocks.index))]
@@ -277,16 +349,30 @@ def main():
         hold |= ho
 
     cfg = FilterConfig(n_members=a.members)
-    spec = PerturbationSpec(seed=a.seed)
-    ol, _, ol_mem = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None)
+    spec = PerturbationSpec(seed=a.seed,
+                            gw_tau_log_sigma=a.gw_tau_log_sigma if a.drainage == "linear" else 0.0)
+    ol, _, ol_mem, ol_wells = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None,
+                                  wt_cfg=wt_cfg, score_cells=score_cells, score_windows=score_windows)
     fit_window = None
     if a.rescale_start or a.rescale_end:
         fit_window = (pd.Timestamp(a.rescale_start or a.start), pd.Timestamp(a.rescale_end or a.end))
     rescaled = rescale_all(obs, ol, fit_window)
     writer = None if a.no_state_zarr else inp.state_writer(out / "state_daily.zarr")
     ckpts = set(pd.to_datetime(a.checkpoint_dates)) if a.checkpoint_dates else None
-    da, diags, da_mem = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
-                            out_zarr=writer, checkpoints=ckpts, ckpt_dir=out / "checkpoints")
+    da, diags, da_mem, da_wells = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,
+                                      out_zarr=writer, checkpoints=ckpts, ckpt_dir=out / "checkpoints",
+                                      wt_cfg=wt_cfg, score_cells=score_cells,
+                                      score_windows=score_windows)
+    if score_cells is not None:
+        parts = []
+        for pas, arr in (("ol", ol_wells), ("da", da_wells)):
+            for i, name in enumerate(score_windows):
+                parts.append(pd.DataFrame({
+                    "site_no": np.tile(wells_sc["site_no"].astype(str).to_numpy(), cfg.n_members),
+                    "member": np.repeat(np.arange(cfg.n_members), len(score_cells)),
+                    "window": name, "run": pas, "wt_depth_mean": arr[i].ravel()}))
+        pd.concat(parts, ignore_index=True).to_parquet(out / "well_scores_members.parquet")
+        wells_sc.to_parquet(out / "well_scores_sites.parquet")
     taper = max_taper(inp.sites, train, hold, cfg.loc_c_m)
     sc = score(rescaled, ol, da, hold, exclude=fit_window, taper=taper)
     pd.concat([ol_mem.assign(run="ol"), da_mem.assign(run="da")],
@@ -319,6 +405,11 @@ def main():
         "window": [a.start, a.end], "bbox_5070": a.bbox, "grid_shape": list(inp.valid.shape),
         "members": a.members, "seed": a.seed, "holdout_fraction": a.holdout,
         "filter": asdict(cfg), "perturbations": asdict(spec), "obs_sigma_obs_units": SIGMA,
+        "water_table": wt_cfg,
+        "score_wells": ({"path": a.score_wells, "n_wells": int(len(score_cells)),
+                         "windows": {k: [str(v[0].date()), str(v[1].date())]
+                                     for k, v in score_windows.items()}}
+                        if score_cells is not None else None),
         "obs_sigma_effective": {s: float(SIGMA[g["kind"].iloc[0]] * g["scale"].iloc[0])
                                 for s, g in rescaled.groupby("site")},
         "rescale_fit_window": ([str(fit_window[0].date()), str(fit_window[1].date())]

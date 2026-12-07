@@ -46,8 +46,8 @@ sys.path.insert(0, str(ROOT))
 
 from src.data.fetch_usgs_discharge import baseflow_separation, fetch_discharge_mm_day  # noqa: E402
 from src.models.soil_state_enkf import FilterConfig, PerturbationSpec, SoilStateEnKF  # noqa: E402
-from src.models.water_budget import budget_constants  # noqa: E402
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
+from scripts.run_soil_state_enkf import make_constants  # noqa: E402
 
 log = logging.getLogger("score_gauge_budget")
 
@@ -140,12 +140,13 @@ def discharge(gages, start, end, path):
     return out
 
 
-def open_loop_fluxes(inp, members, seed, B):
-    c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
-                         root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
-                         slope_tan=inp.slope_tan)
+def open_loop_fluxes(inp, members, seed, B, wt_cfg=None, gw_tau_log_sigma=0.0):
+    """``wt_cfg`` is the run's ``water_table`` entry in summary.json (drainage law, tau); None
+    reproduces the runs made before it existed."""
+    c = make_constants(inp, wt_cfg)
     cfg = FilterConfig(n_members=members)
-    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, PerturbationSpec(seed=seed))
+    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg,
+                      PerturbationSpec(seed=seed, gw_tau_log_sigma=gw_tau_log_sigma))
     out, t0 = [], time.time()
     for k, day in enumerate(inp.days):
         p, tm, pet = inp.forcing(day)
@@ -244,9 +245,14 @@ def main():
     summ = json.loads((run / "summary.json").read_text()) if (run / "summary.json").exists() else {}
     members = a.members or summ.get("members") or summ.get("n_members") or 16
     seed = summ.get("seed", 0)
+    # rebuild the run's model: its starting water table and drainage law (summary "water_table")
+    wt_cfg = summ.get("water_table") or {}
+    wt0_zarr = (wt_cfg.get("wt0_info") or {}).get("path")
+    tau_sig = (summ.get("perturbations") or {}).get("gw_tau_log_sigma", 0.0)
 
     bas = basins(ROOT / "data/processed/gauge_basins_corridor.gpkg")
-    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=False)
+    inp = load_inputs(a.manifest, a.start, a.end, bbox=a.bbox, smap=False,
+                      wt0_zarr=wt0_zarr, wt0_var=(wt_cfg.get("wt0_info") or {}).get("var", "dtw_m"))
     B, cov = basin_matrix(bas, inp)
     bas["coverage"] = cov
     for r in bas.itertuples():
@@ -258,7 +264,7 @@ def main():
 
     q = discharge(list(bas.site_no), a.start, a.end,
                   ROOT / f"data/processed/usgs_discharge_daily_corridor_{a.start[:7]}_{a.end[:7]}.parquet")
-    fl = open_loop_fluxes(inp, members, seed, B)
+    fl = open_loop_fluxes(inp, members, seed, B, wt_cfg=wt_cfg, gw_tau_log_sigma=tau_sig)
     fl["site_no"] = bas["site_no"].to_numpy()[fl["basin"]]
     fl.to_parquet(out / "basin_fluxes_members.parquet", index=False)
     m, sc = score(fl, q, bas, pd.Timestamp(a.score_start), pd.Timestamp(a.score_end))
@@ -266,6 +272,7 @@ def main():
     sc.to_csv(out / "scores.csv", index=False, float_format="%.4g")
     (out / "meta.json").write_text(json.dumps(dict(
         run=str(run), bbox=a.bbox, members=members, seed=seed, window=[a.start, a.end],
+        water_table=wt_cfg, gw_tau_log_sigma=tau_sig,
         score_window=[a.score_start, a.score_end], min_coverage=a.min_coverage,
         gauges_dropped=dropped,
         note="open loop; model streamflow = runoff + interflow + baseflow, same day, no routing; "
