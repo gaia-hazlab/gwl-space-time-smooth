@@ -24,9 +24,9 @@ it records AI-assisted work throughout.
     each (conductance rule, confined where saturated, transmissivity-preserving thickness floor,
     IMS settings, pseudo-transient continuation, streams as RIV/DRN); one combines; an auditor
     checks the numbers. Reports in `mf6_trials/reports/`.
-  - `dvv_design/`: a plan to assimilate dv/v (Vs = Vs0 (1 + dv/v)) in the EnKF for an AGU demo, from
-    a code audit, a data check of seismic stations in the corridor for 2025, and a method and
-    literature review; plus a draft `twin-seismologist` reviewer agent. The old dv/v dataset
+  - dv/v design, **done**: the plan to assimilate dv/v (Vs = Vs0 (1 + dv/v)) in the EnKF for AGU,
+    with its code audit, data check, method review and a draft `twin-seismologist` reviewer agent,
+    is in `docs/reviews/2026-12-06-dvv-assimilation-design/`. Its Section 5 lists the decisions. The old dv/v dataset
     (`~/FORECASTING_DV/DVV-90-DAY-2.0-4.0/`, 674 stations, 2-4 Hz, 1998-2021) has no UW or CC
     station, so it does not cover the corridor.
   Copy anything worth keeping into the repo before the scratch folder goes.
