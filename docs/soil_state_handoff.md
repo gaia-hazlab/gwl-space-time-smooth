@@ -1,10 +1,38 @@
 # Soil-state twin: handoff for the next session
 
-Living document. Last updated 2026-12-05 evening PST. Read it before touching the soil-state work,
+Living document. Last updated 2026-12-06 evening PST. Read it before touching the soil-state work,
 and update it before ending a session. It was written by Claude Code (Opus 5.5) with the user, and
 it records AI-assisted work throughout.
 
-## State on 2026-12-05, late evening (start here)
+## State on 2026-12-06, evening (start here)
+
+- **Merged since 12-05:** #364 (docs, four pages) and #365 (NE corridor storm runs). **Open:**
+  #366 (use cases: the lateral x300 row), #362 (MODFLOW design record for #265; the auditor gate
+  blocked it on two count errors in the closure record, "nine" A-v rows where the table has 15,
+  and 54 rather than 51 light-checked issues). Branch `gaia/pr-body-markers` holds two queue bug
+  fixes (PR bodies, loops losing their lists to `claude -p`); pushed, no PR yet.
+- **The user's decisions on 2026-12-06:** Stage IV hourly forcing for December 2025; the mudflow
+  run is LandLab, so the twin exports what LandLab reads; the well-based baseline water table is
+  "probably okay" to use in the filter.
+- **Talk movies** are on branch `talk-movies` in `docs/assets/talk/` (README there), with raw links:
+  `https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/talk-movies/docs/assets/talk/storm_movie_12fps.mp4`
+  (30 s, the one for the talk), `.../storm_movie.mp4` (15 s) and `.../da_movie.mp4` (15 s).
+- **Running on 2026-12-06** (Claude Code workflows, session 34f9087d; outputs in that session's
+  scratch folder `/tmp/claude-39101/s/088714042374/scratchpad/`, which may not survive a reboot):
+  - `mf6_trials/`: why the converted SE Puget Sound model does not converge in MODFLOW 6 (#295).
+    One agent locates the oscillating cells and builds a trial harness; six agents try a fix family
+    each (conductance rule, confined where saturated, transmissivity-preserving thickness floor,
+    IMS settings, pseudo-transient continuation, streams as RIV/DRN); one combines; an auditor
+    checks the numbers. Reports in `mf6_trials/reports/`.
+  - `dvv_design/`: a plan to assimilate dv/v (Vs = Vs0 (1 + dv/v)) in the EnKF for an AGU demo, from
+    a code audit, a data check of seismic stations in the corridor for 2025, and a method and
+    literature review; plus a draft `twin-seismologist` reviewer agent. The old dv/v dataset
+    (`~/FORECASTING_DV/DVV-90-DAY-2.0-4.0/`, 674 stations, 2-4 Hz, 1998-2021) has no UW or CC
+    station, so it does not cover the corridor.
+  Copy anything worth keeping into the repo before the scratch folder goes.
+- **Disk:** `/home` is 98% full (36 GB free on 2026-12-06). Large run folders go on `/`.
+
+## State on 2026-12-05, late evening
 
 - **Merged:** PR #363 (`soil-state-enkf`, merge 27810a3). **Open:** PR #364, the docs rewrite
   (four pages; Copilot recommends approval), and the NE-results PR from branch
@@ -57,9 +85,9 @@ The user's decisions on 2026-12-03:
 
 ## Where things are
 
-- **Branch:** `soil-state-enkf`, pushed to origin through commit 028c3d7 (2026-12-03 21:20 PST).
-  Pushes go over SSH and work. `gh` commands (issues, PR comments) still need the token fix
-  below. Push again before working from another machine.
+- **Branch:** work from `main`. `soil-state-enkf` was merged in #363; later work went through
+  #364-#366. Pushes go over SSH and work. `gh` commands that write (PRs, comments, merges) need
+  `env -u GH_TOKEN gh ...` (see the token note below). Push before working from another machine.
 - **Methods doc**, for geophysicists, hydrologists and atmospheric scientists:
   `docs/soil_state_reanalysis.md`. Keep it current with every technical change.
 - **Twin doc on assimilation:** [`docs/twin/04-assimilation.qmd`](https://github.com/gaia-hazlab/gwl-space-time-smooth/blob/b30dcf2/docs/twin/04-assimilation.qmd) (removed from the site on 2026-12-05; kept at commit b30dcf2). It includes the sections on sensors
@@ -260,10 +288,9 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 1. **Friday 4 December.**
    - Done: water budget scored against 8 gauges; baseline from corridor field visits built.
    - Still to do: Ecology well reports (lithology logs plus static levels; EIM needs a manual export).
-   - Decide the hourly forcing: Stage IV (leaning, because the ACE2 downscaling was trained on it)
-     or HRRR.
-   - Settle what the mudflow run reads; the stock LandLab `LandslideProbability` does not read
-     `water_table__depth`.
+   - Decided 2026-12-06: Stage IV hourly forcing for December 2025.
+   - Decided 2026-12-06: the mudflow run is LandLab. Still to settle: which LandLab component and
+     the fields it reads; the stock `LandslideProbability` does not read `water_table__depth`.
 2. **MODFLOW, started 2026-12-03 night.** The plan already exists: `docs/reviews/2026-10-18-modflow-groundwater-core/plan.md`,
    epic #274, issues #275–#295 (only #275, the toolchain, is done). Its pilot (Newaukum Creek, Enumclaw
    plateau) lies inside our corridor, as do Orting and the Puyallup valley fill. So MODFLOW goes on the
@@ -282,14 +309,19 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
    - The MF6 steady-state solve did NOT converge in 500 outer iterations. Suspected cause, not
      tested: 28% of active cells are under 1 ft thick, and the two codes compute horizontal
      conductance differently.
-   Next on #295: get the steady state to converge (Newton with under-relaxation, thin cells as
-   pass-through, solver settings), then the transient run. Then #276 framework, #278 SFR, #281 pilot builder, #280 exchange, #282
+   Done on 2026-12-04 (Checks 3 and 4 in `docs/usgs_sepuget_benchmark.md`): thin cells as
+   pass-through cut the last head change from 2.3 to 0.33 ft but did not converge and moved the
+   corridor heads (95th percentile 36 ft); the archive reruns in MODFLOW-NWT (23 outer iterations,
+   p95 0.007 ft from the archived heads), which is now the reference.
+   Next on #295: get the MF6 steady state to converge, faithfully. The 2026-12-06 trials (above)
+   test six fix families against the NWT reference; then the transient run. Then #276 framework, #278 SFR, #281 pilot builder, #280 exchange, #282
    transient.
 3. **Week of 7 December.**
    - A MODFLOW 6 corridor model (aquifer units from DNR geology, UZF, SFR rivers, recharge from the
      root zone).
    - A 1-D Richards slope column at sub-hourly steps for the debris-flow source areas.
-4. **Then.** dv/v assimilation, once each band's depth kernel is set (`data/processed/dvv_summary.json`
+4. **Then, and for AGU.** dv/v assimilation (the user asked on 2026-12-06 to show it as integrated
+   data assimilation at AGU; plan in progress, see above), once each band's depth kernel is set (`data/processed/dvv_summary.json`
    has sensitivity peaks from 45 m to 2.5 km). Wells go in as absolute depth, split into confined
    and unconfined.
 5. **After the subsurface plan.** SMAP L4 brightness-temperature assimilation; a root-zone benchmark
@@ -299,13 +331,16 @@ makes the water-table error worse (0.43 → 0.53 m) while theta improves (0.039 
 
 - **GitHub token.** Line 8 of `~/.bashrc` exports a PAT that cannot open, comment on or merge PRs.
   With the user's go-ahead, `env -u GH_TOKEN gh ...` uses the saved login for one command.
-- **Ecology EIM.** It blocks scripts (HTTP 403), so the well data needs a manual export.
+- **Ecology well data.** The Washington State Department of Ecology keeps driller well reports
+  (lithology logs, static water level at drilling) and EIM monitoring-well levels. Scripts get
+  HTTP 403, so it needs a manual export. The lithology logs feed the MODFLOW layer framework (#276)
+  and the confined/unconfined split of the wells.
 - **USGS API key.** Optional; it makes the well fetches fast.
-- **Hourly forcing.** Choose Stage IV or HRRR.
-- **Mudflow model.** Say which model it is and which inputs it reads. This decides whether slope
-  pore pressure (columns or ParFlow) is on the critical path.
+- **Mudflow model.** LandLab (decided 2026-12-06). Still needed: the component and the inputs it reads.
+- **dv/v for AGU.** The AGU date and deliverable, and the choices the dv/v plan lists.
 - **HydroFrame PIN** for ParFlow-CONUS2 output over the corridor (MF-20).
-- **Baseline water table in the filter**: switch wt0 to the well-based map or not (see above).
+- **Baseline water table in the filter**: the user said on 2026-12-06 that the well-based map is
+  "probably okay". Switch wt0 to it and compare against the current run before relying on it.
 
 ## Rules that bit this session
 
