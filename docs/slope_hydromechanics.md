@@ -340,14 +340,14 @@ FS 1) while hollows stay wet (86%); with vertical flow only, the two are the sam
 What this does not show. It is one storm in one box. The gain levels off between ×100 and ×300,
 but the sweep does not pick a value between them, and choosing the best of five flatters it
 somewhat. The bootstrap resamples reports with the background cells held fixed. The
-reports are roadside and forest-road observations, not a complete inventory. And 40–92% of steep
+reports are roadside and forest-road observations, not a complete inventory. And 37–92% of steep
 cells still fall below FS 1, so these are rankings, not a hazard map.
 
 The nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa, `storm_strength.csv`)
-change how many cells fall below FS 1 (at ×100, from 62% down to 40%) but barely change the
-ranking: within each run the AUC varies by 0.01 or less across the sets. No set has any steep cell
-below FS 1 before the storm, so "stable before the storm" does not constrain strength here
-either.
+change how many cells fall below FS 1 (at ×100, from 62% down to 40%; at ×300, from 59% down to
+37%) but barely change the ranking: within each run the AUC varies by 0.02 or less across the
+sets (0.003 for the vertical run, 0.018 at ×100, 0.019 at ×300). No set has any steep cell below
+FS 1 before the storm, so "stable before the storm" does not constrain strength here either.
 
 The Green River runs in the previous table used the gross placement and the solver before the
 air-entry fix. One of them has been rerun with both changes (lateral ×30, `talk_green_lat30`):
