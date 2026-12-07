@@ -80,7 +80,8 @@ Here the model ranks the reports better than slope alone once lateral conductivi
 times the matrix value. The gain grows to ×100 and then levels off: ×300 adds 0.007. At ×100 spurs drain (40% of steep spurs below FS 1) while hollows stay
 wet (86%); with vertical flow only the two are the same. That is one storm in one box, the sweep does not
 pick a value between ×100 and ×300, and picking the best of five flatters it. The nine strength sets (φ′ 35°, 38°, 41° × root cohesion 4, 10, 20 kPa) change how many cells
-fall below FS 1 but not the ranking. Even the best run puts 37–59% of steep cells below FS 1, so
+fall below FS 1 but not the ranking. Even the best run, ×300, puts 59% of steep cells below FS 1
+with the placeholder strength and 37% with the strongest set (φ′ 41°, root cohesion 20 kPa), so
 these are rankings, not a hazard map. The Green River runs above predate both solver changes and
 have not been rerun.
 
