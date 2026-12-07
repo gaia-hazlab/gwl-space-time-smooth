@@ -98,6 +98,52 @@ def fetch_discharge_mm_day(gages=None, start="2025-12-01", end="2025-12-31"):
     return pd.concat(rows, ignore_index=True)
 
 
+def fetch_discharge_mm_hour(gages, start, end):
+    """Hourly discharge from the instantaneous-values service, in **mm/hour over the basin**.
+
+    Values (15-minute at these gauges) are averaged over each hour and labelled by the hour's END
+    in UTC, the convention of Stage IV and of the hourly filter steps: the row for 13:00 holds the
+    mean of the readings after 12:00 and up to 13:00. ``n`` is the number of readings in the hour
+    and ``approval`` the NWIS qualifiers seen in it ("A" approved, "P" provisional). Negative
+    sentinel values are masked, as in :func:`fetch_discharge_mm_day`.
+    """
+    import dataretrieval.nwis as nwis
+
+    gages = list(gages)
+    info, _ = nwis.get_info(sites=gages)
+    area = {str(r.site_no): float(r.drain_area_va) for _, r in info.iterrows()
+            if pd.notna(getattr(r, "drain_area_va", None))}          # square miles
+    rows = []
+    for g in gages:
+        if g not in area:
+            logger.warning("%s: no drainage area reported; skipping", g)
+            continue
+        df, _ = nwis.get_iv(sites=g, start=start, end=end, parameterCd="00060")
+        col = next((c for c in df.columns if c == "00060"), None)
+        if df.empty or col is None:
+            logger.warning("%s: no instantaneous discharge in %s..%s", g, start, end)
+            continue
+        q_cfs = pd.to_numeric(df[col], errors="coerce")
+        q_cfs = q_cfs.where(q_cfs >= 0)
+        a_m2 = area[g] * 2.589988e6
+        q = (q_cfs * CFS_TO_M3S * 3600.0 / a_m2 * 1000.0).rename("q")       # mm/hour
+        q.index = pd.to_datetime(q.index, utc=True).tz_convert(None)
+        cd = df[col + "_cd"].astype(str) if col + "_cd" in df.columns else pd.Series("", q.index)
+        cd.index = q.index
+        h = q.resample("h", label="right", closed="right")
+        out = pd.DataFrame({"q_mm_h": h.mean(), "n": h.count(),
+                            "approval": cd.resample("h", label="right", closed="right")
+                            .agg(lambda s: ",".join(sorted(set(s))))})
+        out = out.reset_index().rename(columns={"index": "time", "datetime": "time"})
+        out.insert(0, "site_no", g)
+        out["area_km2"] = area[g] * 2.58999
+        rows.append(out)
+        logger.info("%s: %d hours, mean %.3f mm/h", g, len(out), out["q_mm_h"].mean())
+    if not rows:
+        raise ValueError("no instantaneous discharge retrieved")
+    return pd.concat(rows, ignore_index=True)
+
+
 def baseflow_separation(q, alpha=0.925, passes=3):
     """Lyne-Hollick recursive digital filter: split a hydrograph into quickflow and baseflow.
 

@@ -121,11 +121,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
                                    np.array([s.cell]), s.x, s.y, r.site))
             # point sites first, then SMAP: the precise observations set the structure
             obs.sort(key=lambda o: o.kind == "smap")
-            for dgn in f.assimilate(obs):
-                dgn["date"] = day
-                diags.append(dgn)
-            th = f.theta.reshape(cfg.n_members, -1)
-            wt = f.wt_depth.reshape(cfg.n_members, -1)
+            if obs:          # with none, assimilate() changes nothing; skip its spread pass
+                for dgn in f.assimilate(obs):
+                    dgn["date"] = day
+                    diags.append(dgn)
+                th = f.theta.reshape(cfg.n_members, -1)
+                wt = f.wt_depth.reshape(cfg.n_members, -1)
         cells = sites["cell"].to_numpy()
         is_th = (sites["var"] == "theta").to_numpy()
         mean = np.where(is_th, th[:, cells].mean(0), wt[:, cells].mean(0))
