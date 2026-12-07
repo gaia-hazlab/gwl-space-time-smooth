@@ -17,7 +17,7 @@ compatible results, and an auditor agent rechecked the numbers against the run f
 | `streams-as-riv-drn.md` | SFR replaced by RIV/DRN with NWT's reach classes; the SFR self-loop |
 | `combined.md` | Ranked table and the recommendation, with the proposed converter change (since applied) |
 | `audit.md` | The auditor's check. Its corrections are applied in Check 5, not in `combined.md`: the 13.6 ft figure in `combined.md` is 9.22 ft on the corridor's saturated cells, "no solver setting will move it closer" is stronger than the evidence, the table is not every run, and the SFR loop and the restart failure belong in the prose |
-| `harness.py` | The trial harness. Its paths point to a session scratch folder (`SCR` at the top); change them to rerun |
+| `harness.py` | The trial harness. It finds the repo root from its own location. Runs go to `$MF6_TRIAL_ROOT` (default `mf6_trials` in the system temp folder), and `$MF6_EXE` picks the `mf6` binary (default: the pixi environment's, then `mf6` on `PATH`). `thickness_floor_builder.py` imports it from this folder |
 
 The run folders (head files, listings, `comparison.json` per run) stayed in the session scratch folder
 and are not kept. Each report gives the settings needed to rerun a trial.

@@ -94,6 +94,7 @@ logger = logging.getLogger(__name__)
 IPRIOR_TO_CPRIOR = {0: "UPTO", -1: "THRESHOLD", -2: "FRACTION", -3: "EXCESS"}
 DRY_ABS = 1.0e20            # |head| above this in an NWT heads file is a dry or no-flow flag
 DEFAULT_MANNING = 0.035     # required by the MF6 SFR input; unused by STATUS SIMPLE reaches
+ALT_CELL_AVERAGING = ("LOGARITHMIC", "AMT-LMK", "AMT-HMK")   # NPF values MF6 6.7.0 accepts
 # Model grid origin (lower-left corner, EPSG:2286 US survey feet), from modelgeoref.txt.
 XLL_FT, YLL_FT = 1089289.865537, 562802.71513
 
@@ -335,7 +336,16 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
     ``evaluate_only`` builds a run that does not solve: one outer iteration whose head update
     is scaled by 1e-9, with CONTINUE so that mf6 writes its output. The listing budget is then
     the converted model's flows at the starting heads, which for the steady-state model are
-    the archived NWT heads."""
+    the archived NWT heads.
+
+    ``alt_cell_averaging`` is None (the harmonic rule) or one of ``ALT_CELL_AVERAGING``, case
+    ignored; any other value raises ValueError."""
+    if alt_cell_averaging is not None:
+        alt = str(alt_cell_averaging).upper()
+        if alt not in ALT_CELL_AVERAGING:
+            raise ValueError(f"alt_cell_averaging must be one of {ALT_CELL_AVERAGING} or None, "
+                             f"got {alt_cell_averaging!r}")
+        alt_cell_averaging = alt
     import flopy
 
     notes: dict = {}
@@ -401,10 +411,11 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
     # discretization, not a faithful conversion; the default harmonic rule is the faithful one.
     # AMT-HMK removes a ~120 ft mound at rows 198-208, columns 395-412 but puts thin cells too low.
     # MF6 6.7.0 has no NWT-style upstream-thickness rule (Check 5).
-    flopy.mf6.ModflowGwfnpf(gwf, icelltype=icelltype, k=hk, k33=k33, save_flows=True,
-                            alternative_cell_averaging=alt_cell_averaging)
-    if alt_cell_averaging:
+    npf_kw = {}
+    if alt_cell_averaging is not None:
+        npf_kw["alternative_cell_averaging"] = alt_cell_averaging
         notes["alternative_cell_averaging"] = alt_cell_averaging
+    flopy.mf6.ModflowGwfnpf(gwf, icelltype=icelltype, k=hk, k33=k33, save_flows=True, **npf_kw)
     if not all(steady):
         flopy.mf6.ModflowGwfsto(
             gwf, iconvert=icelltype, ss=upw.ss.array.astype(float), sy=upw.sy.array.astype(float),
@@ -691,7 +702,7 @@ def main() -> None:
                         "where they hold no boundary and have active cells above and below; 0 = off")
     p.add_argument("--backtracking", action="store_true", help="IMS residual backtracking")
     p.add_argument("--inner-maximum", type=int, default=300)
-    p.add_argument("--alt-cell-averaging", choices=("LOGARITHMIC", "AMT-LMK", "AMT-HMK"), default=None,
+    p.add_argument("--alt-cell-averaging", type=str.upper, choices=ALT_CELL_AVERAGING, default=None,
                    help="NPF ALTERNATIVE_CELL_AVERAGING; changes the discretization (not faithful)")
     p.add_argument("--tag", default="", help="suffix for the run folder and the report name")
     p.add_argument("--report", type=Path, default=None,

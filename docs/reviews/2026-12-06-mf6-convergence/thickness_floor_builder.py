@@ -7,7 +7,8 @@ K_new = K * t_old/t_new (full-saturation transmissivity kept), K33_new = K33 * t
 (half-cell vertical resistance t/(2 K33) kept, so every vertical conductance is unchanged
 in MF6 without VARIABLECV). Cells that only shift keep K, K33 and thickness."""
 import sys, json
-sys.path.insert(0, '/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # harness.py sits next to this file
 import re
 import numpy as np
 import harness as H

@@ -272,6 +272,20 @@ def test_toy_model_converts_runs_and_balances(tmp_path):
         float(sfr_bud["GWF_IN"]) - float(sfr_bud["GWF_OUT"]), rel=1e-4)
 
 
+def test_alt_cell_averaging_is_checked_and_passed_only_when_set(tmp_path):
+    """No MF6 run: build_mf6 refuses an unknown NPF averaging, upper-cases a valid one, and
+    leaves the option out of NPF when it is not set."""
+    m = toy_nwt(tmp_path / "nwt")
+    with pytest.raises(ValueError, match="alt_cell_averaging"):
+        conv.build_mf6(m, tmp_path / "bad", alt_cell_averaging="HARMONIC")
+    sim, notes = conv.build_mf6(m, tmp_path / "amt", alt_cell_averaging="amt-hmk")
+    assert notes["alternative_cell_averaging"] == "AMT-HMK"
+    assert sim.get_model("ses").npf.alternative_cell_averaging.get_data().upper() == "AMT-HMK"
+    sim, notes = conv.build_mf6(m, tmp_path / "harm")
+    assert "alternative_cell_averaging" not in notes
+    assert sim.get_model("ses").npf.alternative_cell_averaging.get_data() is None
+
+
 def test_head_difference_stats():
     ref = np.zeros((1, 2, 2))
     new = np.array([[[1.0, -3.0], [0.5, 100.0]]])

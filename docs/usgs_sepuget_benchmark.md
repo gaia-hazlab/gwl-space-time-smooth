@@ -231,7 +231,9 @@ heads give 0.85 ft.
 | Base, stopped at 500 iterations | no | 0.202 ft | 4.98 ft | 262.0 ft | 78.8% | 8,212 |
 | Same equations, new solver settings | yes, 300 it. | 0.617 ft | 9.45 ft | 285.8 ft | 59.6% | 13,381 |
 | AMT-HMK averaging + new settings | yes, 261 it. | 0.316 ft | 6.05 ft | 285.9 ft | 73.3% | 15,571 |
-| LOGARITHMIC averaging + new settings | yes, 298 it. | 0.372 ft | 6.73 ft | 285.9 ft | 67.6% | |
+| LOGARITHMIC averaging + new settings | yes, 298 it. | 0.372 ft | 6.73 ft | 285.9 ft | 67.6% | — |
+
+The trial reports did not record the LOGARITHMIC run's count of cells off by more than 20 ft.
 
 The base run's closer match came from stopping early. Converging moves 237,787 cells by more
 than 1 ft from the 500-iteration heads, 97% of them upward.

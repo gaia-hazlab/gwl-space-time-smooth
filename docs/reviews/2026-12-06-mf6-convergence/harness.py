@@ -2,15 +2,19 @@
 model (issue #295). Written with AI assistance (Claude Code).
 
 Every trial is a copy of the base run data/processed/usgs_sepuget_mf6/ss (read-only) in
-    /tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/<tag>/
+    $MF6_TRIAL_ROOT/runs/<tag>/        (default: <system temp dir>/mf6_trials/runs/<tag>/)
 Small input files are copied; the three large ones (ses.dis, ses.ic, ses.npf) are symlinked
 until a modification needs to change them (``materialize`` or the ``write_*`` helpers replace
 the link by a real file). Output control never writes ses.cbc. The SFR binary budget file is
 dropped too (its CSV budget is kept).
 
+Paths: the repo root is found from this file's location. Set MF6_TRIAL_ROOT to choose where
+trial runs and the array cache go, and MF6_EXE to choose the mf6 executable (default: the pixi
+environment's mf6 if present, else mf6 on PATH).
+
 Python use (run under pixi from the repo root):
 
-    import sys; sys.path.insert(0, "/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials")
+    import sys; sys.path.insert(0, "docs/reviews/2026-12-06-mf6-convergence")
     import harness as H
     def mod(t):                                  # t: Trial, t.dir is the run directory
         H.set_ims(t, nonlinear={"UNDER_RELAXATION_KAPPA": 0.05}, options={"COMPLEXITY": "COMPLEX"})
@@ -64,19 +68,29 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-REPO = Path("/home/mdenolle/gwl-space-time-smooth")
+REPO = Path(__file__).resolve().parents[3]
 BASE = REPO / "data/processed/usgs_sepuget_mf6/ss"
 NWT_HDS = REPO / "data/processed/usgs_sepuget_nwt/output/output.SES_ss/SES_ss.hds"
-ROOT = Path("/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials")
+ROOT = Path(os.environ.get("MF6_TRIAL_ROOT") or Path(tempfile.gettempdir()) / "mf6_trials")
 RUNS = ROOT / "runs"
 CACHE = ROOT / "cache"
-MF6 = REPO / ".pixi/envs/default/bin/mf6"
+
+
+def _find_mf6() -> str:
+    if os.environ.get("MF6_EXE"):
+        return os.environ["MF6_EXE"]
+    pixi = REPO / ".pixi/envs/default/bin/mf6"
+    return str(pixi) if pixi.exists() else (shutil.which("mf6") or "mf6")
+
+
+MF6 = _find_mf6()
 NAME = "ses"
 NLAY, NROW, NCOL = 13, 416, 433
 DELR = DELC = 500.0
