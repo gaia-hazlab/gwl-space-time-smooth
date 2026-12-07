@@ -116,6 +116,7 @@ are paired.
 | E3 wells + dv/v | wells, dv/v 4-8 Hz | base (n_s 1/3, Vs0 from static Vs30) |
 | E4 dv/v only | dv/v 4-8 Hz | base |
 | E5 wells + dv/v, mis-specified | wells, dv/v 4-8 Hz | **n_s = 1/6 and Vs0 from 0.6 × static Vs30** |
+| E2d, E3d | as E2 and E3, with the secondary 41-well network | base |
 
 If time allows, two single-factor variants of E5: E5a (n_s = 1/6 only) and E5b (0.6 × Vs30 only).
 
@@ -139,6 +140,28 @@ If time allows, two single-factor variants of E5: E5a (n_s = 1/6 only) and E5b (
   that is reported as a negative result.
 
 Every figure is labelled "synthetic OSSE".
+
+## Changes before the first run (2026-12-07, 14:42 PST)
+
+Made after the setup stage computed the geometry and before the nature run or any experiment, so
+no result had been seen. X, Y, Z and the pass rule are unchanged.
+
+1. **Assimilated wells.** The text above says "the 127 real well-site locations in the domain".
+   That count was wrong: the inputs list 127 well sites for the whole corridor, and only **one**
+   of them lies inside the DA zone on a valid cell (the same single well `cal2025_nosmap`
+   trained on). The primary network is therefore that one real site, as the wording intended
+   ("real well-site locations in the domain"). With it, **60** withheld points qualify (the 73
+   quoted above was computed against all 127 sites, most of them outside the domain).
+2. **Secondary network, added as a sensitivity pair (E2d, E3d).** The one real site plus a seeded
+   random 40 (seed 0) of the deeper, non-shallow historical well locations in `wells.parquet`
+   inside the domain, on valid cells, reporting daily. 40 is about the density of the corridor's
+   2025-26 network (127 sites over an area about 3.7 times the zone's). Only 10 withheld points
+   qualify against this network, the minimum the pass rule allows, so its comparison is reported
+   but does not decide the claim.
+3. **Withheld points** now exclude cells within 0.5 km of any of the 41 wells, so both networks
+   are scored on the same 1,503 points.
+4. **Stations.** 44 of the 45 stations inside the domain have a soil state; UW.RCM sits on an
+   invalid cell and is dropped.
 
 ## Changes after the first run
 
