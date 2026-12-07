@@ -236,7 +236,7 @@ Sources: [reanalysis methods, Section 6](https://github.com/gaia-hazlab/gwl-spac
 
 | Use | Delivered quantity | Status |
 |---|---|---|
-| Landslides, debris flows | pore pressure, suction, FS and failure depth; hourly, 90 m steep cells | runs on the December 2025 storm; beats slope alone in the 31-report box at lateral conductivity ×30 to ×300 (one storm, one box); not a hazard map with placeholder strength |
+| Landslides, debris flows | pore pressure, suction, FS and failure depth; hourly, 90 m steep cells | runs on the December 2025 storm; beats slope alone in the 31-report box in the three runs at lateral conductivity ×30, ×100 and ×300 (one storm, one box); not a hazard map with placeholder strength |
 | Runout handoff | pore pressure, water-table depth, FS | planned (LandLab, maybe AvaFrame); input format not settled |
 | Site response | Vs30, Vp30, ρ30 change; daily, 90 m | runs; uncalibrated, nominal rock physics |
 | Liquefaction | seasonal-high water-table depth | not usable yet: 2.9 m too shallow at corridor wells, RMSE 6.65 m |
