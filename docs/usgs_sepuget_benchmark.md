@@ -49,7 +49,9 @@ Streams. Every stream segment of the steady-state model has ICALC = 0, meaning t
 depth is given and not computed. MODFLOW 6 represents that as reaches with `STATUS SIMPLE` and
 a specified stage. The routing rules follow the NWT source: a diversion segment receives the
 diverted flow only, and the outflow of a segment that drains into a diversion segment leaves
-the network. Two segments (162 and 199) do that in this model.
+the network. Two segments (162 and 199) do that in this model. Segment 471 drains into itself in
+the archive; the converter routes it to segment 472 (Check 6) and refuses any stream network
+that still contains a loop.
 
 Thin cells. 28% of the active cells are under 1 ft thick; they are pinched-out layers kept as
 pass-through cells. NWT computes the horizontal conductance between two cells from a
@@ -65,8 +67,9 @@ higher by the stream depth.
 The second and third points mean the MODFLOW 6 model is a different discretization of the
 same inputs. Its steady state is not expected to equal the published one.
 
-Only the steady-state model converts. The transient model uses ICALC = 1 (depth from
-Manning's equation), which the converter refuses, and its input files were not unpacked.
+Since 2026-12-07 the transient model converts as well. 646 of its 1,024 segments use ICALC = 1
+(depth from Manning's equation); they become `ACTIVE` reaches that compute their depth the same
+way (Check 6).
 
 ## Check 1: the converted model evaluated at the archived heads
 
@@ -279,8 +282,90 @@ saturated cells. It is a different discretization, offered as an opt-in
   segment 471 drains into itself, so the converter writes a closed reach loop, 5752-5759. MODFLOW
   6 warns about a circular dependency in every listing, and in the pseudo-transient runs the SFR
   inflow check at reach 5752 failed in every time step. This is probably a conversion defect.
+  (Fixed on 2026-12-07; see Check 6.)
 - SFR with a stage exactly at the streambed top appears to give a reach no conductance. That is
   an inference from the budget; the MF6 source was not read.
+
+## Check 6: the stream loop and the transient model (2026-12-07)
+
+**The loop.** Segment 471 is a small tributary of eight reaches (2,925 ft of channel) whose
+streambed falls from 1,032.7 ft to 700.5 ft. Its OUTSEG is 471, in the SFR file and in appendix
+table 1.1 alike, so the error is in the published input, not in FloPy's reading of it. The
+archive itself says where the channel goes. The last reach of 471 and the first reach of segment
+472 occupy the same cell (layer 5, row 268, column 289) at the same streambed top, 700.48 ft in
+the SFR file. Segment 472 is a headwater: no segment drains into it and its specified inflow is
+zero. Both segments belong to the same streambed-K parameter group (`puyalluprvalderton`). Of the
+archive's 931 other segment junctions, 923 have the last reach of a segment and the first reach
+of its OUTSEG in the same cell, and 7 more are one cell apart. So segment 471 joins segment 472,
+and the converter now routes it there. Making it terminal instead would send its outflow out of
+the network at a point where the archive has a channel continuing downstream. In NWT the loop
+circulated 6.1e6 ft3/d (Check 5's stream trials).
+
+The rule in the converter (`repair_self_loops`) is general: a segment that drains into itself
+goes to the one headwater segment whose first reach lies in the cell of its last reach, at a
+streambed no higher; without exactly one such segment it becomes terminal. `sfr2_to_mf6` then
+refuses any network whose reach graph still has a cycle. MODFLOW 6 no longer reports a circular
+dependency; its listing says the reach solution was ordered as a directed acyclic graph.
+
+The fix leaves the steady state where it was. The converter run of 2026-12-07 converged after
+301 outer iterations with a budget discrepancy of 0.0%. On the corridor's saturated cells the
+heads differ from the archived ones by a median absolute 0.619 ft and a 95th percentile of
+9.44 ft (Check 5: 0.619 and 9.45 ft). The net stream exchange is -1.0459e8 ft3/d, as in Check 5.
+
+**ICALC = 1.** 646 of the transient model's 1,024 segments (7,226 of 11,481 reaches) compute their
+stream depth from Manning's equation for a wide rectangular channel, all with Manning's n of
+0.037. The NWT source (`gwf2sfr7_NWT.f`) and the MODFLOW 6.7.0 source (`gwf-sfr.f90`,
+`gwf-sfr-steady.f90`) compute the depth the same way: d = (Q n / (C w S^0.5))^0.6, with the width
+w interpolated to the reach midpoint, the reach slope S, and Q the midpoint flow less half the
+reach's leakage. The only constant that differs is C. SFR2 uses CONST = 128390.4 (1.486 x 86400,
+feet and days); MODFLOW 6 uses LENGTH_CONVERSION^(1/3) x TIME_CONVERSION, so the converter sets
+LENGTH_CONVERSION = (CONST / 86400)^3 = 3.28138 and the two are equal. These reaches become
+`ACTIVE`, with MANNING = ROUGHCH, and keep no specified stage. A test runs MODFLOW 6 on a toy
+network and checks the simulated depth of each ACTIVE reach against the SFR2 formula to a
+relative 1e-4. Only segment inflows change between stress periods in the archive; the converter
+refuses a transient model whose geometry, roughness or routing changes.
+
+**Smoke test: the first three months.** `--sim tr --max-periods 3` writes a copy of the transient
+archive cut to its first three stress periods (31, 28 and 31 days, one time step each), with the
+head-observation package left out, and converts that copy. `scripts/run_sepuget_nwt.sh` runs the
+same copy in MODFLOW-NWT. Both start from the archive's starting heads, which the readme
+describes as the December 2008 heads of an earlier run.
+
+| | MODFLOW-NWT | MODFLOW 6, converter defaults |
+|---|---|---|
+| Period 1 | converged, 33 outer iterations | did not converge in 500 outer iterations |
+| Period 2 | converged, 47 outer iterations | not reached |
+| Period 3 | converged, 76 outer iterations | not reached |
+| Budget discrepancy (rate) | -0.26%, -0.01%, -0.00% | none written |
+| Wall time, one core | 12.7 min | 38 min, then stopped |
+
+NWT converges to its own head tolerance of 5 ft. MODFLOW 6, with the delta-bar-delta setting that
+solves the steady state, never got its largest head change per outer iteration below 58.6 ft in
+the first time step; it was 104.8 ft at iteration 500. The cells that carried the largest change
+in the last 200 iterations are of two kinds. Some are 0.2 ft placeholder cells with K = 200 ft/d,
+for example in layer 5 at rows 239-243, columns 259-278, where NWT's own head falls by 76-97 ft
+in that first month. Others are thick, high-K cells in layer 5 at rows 218 and 222, columns 36
+and 28 (K 1,971 and 1,643 ft/d), whose starting heads are 0.1 and 11.2 ft above the cell bottom. No MODFLOW 6
+heads were written, so the end-of-run comparison with NWT was not made.
+
+So the transient model now converts and MODFLOW 6 accepts it, but it does not yet run. The thin
+cells that limit the steady state (Check 5) are again where the solve stalls, which is one more
+reason for the native corridor model with merged cells (`docs/mf6_corridor.md`). Not tried
+tonight: smaller time steps, adaptive time stepping, or other relaxation settings for the
+transient run.
+
+Commands, with `$OUT` an output folder outside the repository:
+
+```
+python scripts/convert_sepuget_to_mf6.py --sim tr --max-periods 3 --extract-dir $OUT/archive/model \
+    --work-dir $OUT/mf6 --tag _p3 --report $OUT/mf6/tr_p3_comparison.json
+MFNWT=<path to mfnwt> scripts/run_sepuget_nwt.sh $OUT/mf6/nwt_tr_p3/model/SES_tr
+python scripts/convert_sepuget_to_mf6.py --sim tr --max-periods 3 --extract-dir $OUT/archive/model \
+    --work-dir $OUT/mf6 --tag _p3 --compare-only \
+    --nwt-heads $OUT/mf6/nwt_tr_p3/output/output.SES_tr/SES_tr.hds   # once MODFLOW 6 writes heads
+```
+
+Produced with AI assistance (Claude Code).
 
 ## What this does and does not establish
 
@@ -295,16 +380,20 @@ solver settings, and the remaining head differences come from the horizontal con
 thin cells, tested by changing the rule. The converged MODFLOW 6 heads differ from NWT in the
 corridor's saturated cells by a median of 0.617 ft and a 95th percentile of 9.45 ft.
 
-Not established: whether those differences pass the acceptance test of #295, and a transient run.
+Established on 2026-12-07 (Check 6): the stream loop at segment 471 is an input error with a
+clear physical fix, and the transient model converts, including its Manning-depth reaches.
 
-Not done: the transient run (blocked by the SFR loop above), the comparison with the files in
-`output.zip`, the export of layer surfaces to the 90 m grid, and the overlap table for the eight
-gauge basins.
+Not established: whether those differences pass the acceptance test of #295, and a transient run.
+The first transient time step does not converge in MODFLOW 6 with the steady-state solver
+settings (Check 6).
+
+Not done: a converged transient run, the comparison with the files in `output.zip`, the export of
+layer surfaces to the 90 m grid, and the overlap table for the eight gauge basins.
 
 Options for the benchmark: use the NWT rerun as the reference heads, which works now; accept the
 faithful MODFLOW 6 field with its documented differences; or build the corridor model natively in
-MODFLOW 6 with the sub-foot cells merged into their neighbours and recalibrate. Which one is a
-modelling decision for the Theoretician and the Auditor, not an engineering one.
+MODFLOW 6 with the sub-foot cells merged into their neighbours and recalibrate. On 2026-12-07 the
+user chose the third; `docs/mf6_corridor.md` describes that model.
 
 ## Reproduce
 
@@ -314,6 +403,7 @@ pixi run python -m src.data.fetch_usgs_sepuget_model footprint
 pixi run python scripts/convert_sepuget_to_mf6.py --sim ss --at-archived-heads
 pixi run python scripts/convert_sepuget_to_mf6.py --sim ss
 pixi run python scripts/convert_sepuget_to_mf6.py --sim ss --alt-cell-averaging AMT-HMK --tag _amthmk   # not faithful
+pixi run python scripts/convert_sepuget_to_mf6.py --sim tr --max-periods 3 --tag _p3   # Check 6; does not converge
 pixi run pytest tests/test_usgs_sepuget_model.py -q
 ```
 
