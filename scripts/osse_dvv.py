@@ -66,7 +66,14 @@ EXPERIMENTS = {"E1": dict(wells=False, dvv=False, op="base", net="real"),
                "E5a": dict(wells=True, dvv=True, op="mis_ns", net="real"),
                "E5b": dict(wells=True, dvv=True, op="mis_vs0", net="real"),
                "E2d": dict(wells=True, dvv=False, op="base", net="dense"),
-               "E3d": dict(wells=True, dvv=True, op="base", net="dense")}
+               "E3d": dict(wells=True, dvv=True, op="base", net="dense"),
+               # Exploratory, NOT pre-registered: added 2026-12-07 15:30 PST after the claim had
+               # failed, as the decisive test of the failure mechanism (osse_preregistration.md,
+               # "Changes after the first run", item 2). E3 with the offset prior widened from
+               # 1e-3 to 5e-3, about the prior water-table spread (1 m) times the 4-8 Hz sediment
+               # response; chosen from the prior, not from any score. It does not change the verdict.
+               "E3o": dict(wells=True, dvv=True, op="base", net="real", offset_sigma=5e-3,
+                           exploratory=True)}
 
 
 def _inputs():
@@ -362,7 +369,9 @@ def run(out: Path, exp: str):
     f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, PerturbationSpec())
     opcfg = FILTER_OP[e["op"]]
     op = _operator(st, out, opcfg["n_s"], opcfg["vs30_factor"])
-    f.attach_dvv(op, [np.asarray(x, int) for x in st.footprint], DvvConfig(stack_days=STACK_DAYS))
+    dcfg = DvvConfig(stack_days=STACK_DAYS,
+                     **({"offset_sigma": e["offset_sigma"]} if "offset_sigma" in e else {}))
+    f.attach_dvv(op, [np.asarray(x, int) for x in st.footprint], dcfg)
     nx = inp.valid.shape[1]
     days = inp.days
     nd, ns, nb = len(days), len(st), op.n_bands
@@ -490,7 +499,8 @@ def score(out: Path):
     comps = {}
     res["qualifying_points_dense"] = int(qd.sum())
     for a, b in (("E3", "E2"), ("E4", "E1"), ("E2", "E1"), ("E3", "E1"), ("E5", "E2"), ("E5", "E3"),
-                 ("E5a", "E2"), ("E5b", "E2"), ("E3d", "E2d"), ("E2d", "E1"), ("E3d", "E3")):
+                 ("E5a", "E2"), ("E5b", "E2"), ("E3d", "E2d"), ("E2d", "E1"), ("E3d", "E3"),
+                 ("E3o", "E2"), ("E3o", "E3")):
         if a in S and b in S:
             qq = qd if (a.endswith("d") or b.endswith("d")) else q
             comps[f"{a}_vs_{b}"] = {"qualifying": _compare(S[a], S[b], qq), "all": _compare(S[a], S[b], allp)}
@@ -551,6 +561,26 @@ def score(out: Path):
                              frac_strong_within_30pct=float(ok[strong].mean()) if strong.any() else None,
                              secondary_pass=bool(strong.any() and ok[strong].mean() >= 0.5))
     res["dvv"] = dv
+    # Exploratory, NOT pre-registered (added 2026-12-07 15:30 PST, after the claim result): CRPS of
+    # the water-table CHANGE since each run's own 2025-09 mean, per member, against nature's change.
+    # dv/v is relative, so this asks whether it informs changes even where it degrades the level.
+    ref = np.asarray(days.month == 9) & np.asarray(days.year == 2025)
+    y = nat["wt_pts"].astype(float)
+    yc = (y - y[ref].mean(0))[sm]
+    chg = {}
+    for e, r in runs.items():
+        ens = r["ens_wt"].astype(float)
+        ec = (ens - ens[ref].mean(0, keepdims=True))[sm]
+        chg[e] = pd.DataFrame(dict(crps=crps_ensemble(ec, yc).mean(0),
+                                   rmse=np.sqrt(((ec.mean(1) - yc) ** 2).mean(0))))
+    res["exploratory_change_since_sep"] = {
+        "note": "not pre-registered; added after the claim result; does not change the verdict",
+        "summary": {e: dict(crps_qualifying=float(c.crps[q].mean()), rmse_qualifying=float(c.rmse[q].mean()))
+                    for e, c in chg.items()},
+        "comparisons": {f"{a}_vs_{b}": _compare(chg[a], chg[b], q)
+                        for a, b in (("E3", "E2"), ("E4", "E1"), ("E5", "E2"), ("E5a", "E2"), ("E5b", "E2"),
+                                     ("E3o", "E2"), ("E3o", "E3"))
+                        if a in chg and b in chg}}
     (out / "scores.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: res[k] for k in ("qualifying_points", "claim") if k in res}, indent=1))
     print(json.dumps(res["summary"], indent=1))

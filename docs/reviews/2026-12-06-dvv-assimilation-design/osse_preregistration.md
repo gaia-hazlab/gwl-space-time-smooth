@@ -179,3 +179,19 @@ no result had been seen. X, Y, Z and the pass rule are unchanged.
    recomputed. All outputs from before the fix are set aside in `old_kernels_run1/` next to the
    run directory, and setup, nature and all experiments were rerun with the fixed kernels.
    X, Y, Z, the pass rule and the experiment list are unchanged.
+
+2. **Exploratory analyses added after the claim failed, 2026-12-07 15:30 PST.** The scored claim
+   (E3 against E2) failed with E3 worse than E2 at the qualifying points. I then added two
+   analyses to find out why. Neither is part of the claim, neither changes the verdict, and both
+   are labelled "exploratory" wherever they are reported.
+   (a) A score of the water-table *change* since each run's own September 2025 mean (per member,
+   against nature's change), with the same CRPS, points, days and bootstrap as the claim. dv/v is
+   relative, so this asks whether it informs changes where it degrades the level.
+   (b) Run **E3o**: E3 with the offset prior widened from sd 1e-3 to 5e-3. The operator in the
+   filter measures dv/v from its own reference state (wt0), while the observations are referenced
+   to nature's September mean; the offset has to absorb that difference, and a 1e-3 prior covers
+   only about 0.3 m of water-table level in sediment. 5e-3 is the prior water-table spread (1 m)
+   times the 4-8 Hz sediment response (0.3-0.5 % per m), set from the prior and not from any
+   score. This is the decisive test of the mechanism: if the narrow offset prior made the filter
+   treat dv/v as an absolute level, E3o should lose the level degradation and keep the change
+   information.

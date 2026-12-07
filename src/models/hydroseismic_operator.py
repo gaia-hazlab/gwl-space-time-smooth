@@ -37,8 +37,8 @@ measured (row sums 0.951, -0.152, 0.445, 0.663). This module does not use that f
 
 The normalisation drops the P-wave and density sensitivity: with Vs alone perturbed, a uniform eps
 gives a stretching dv/v of ``vs_share`` x eps, where vs_share = (U/c) sum_i K_i is stored per band
-(0.95-1.0 on the profiles tried). The per-station gain g in the filter absorbs that factor along with
-the errors in n_s and Vs0.
+(0.91-0.98 over the class columns of docs/dvv_operator.md). The per-station gain g in the filter
+absorbs that factor along with the errors in n_s and Vs0.
 
 Reference profile Vs0(z)
 ------------------------
