@@ -19,11 +19,14 @@ it records AI-assisted work throughout.
   (30 s, the one for the talk), `.../storm_movie.mp4` (15 s) and `.../da_movie.mp4` (15 s).
 - **Running on 2026-12-06** (Claude Code workflows, session 34f9087d; outputs in that session's
   scratch folder `/tmp/claude-39101/s/088714042374/scratchpad/`, which may not survive a reboot):
-  - `mf6_trials/`: why the converted SE Puget Sound model does not converge in MODFLOW 6 (#295).
-    One agent locates the oscillating cells and builds a trial harness; six agents try a fix family
-    each (conductance rule, confined where saturated, transmissivity-preserving thickness floor,
-    IMS settings, pseudo-transient continuation, streams as RIV/DRN); one combines; an auditor
-    checks the numbers. Reports in `mf6_trials/reports/`.
+  - MODFLOW convergence (#295), **done**: solver settings alone make the converted model
+    converge (delta-bar-delta theta 0.9, kappa 5e-3, gamma 0.5, momentum 1e-3: 300 outer
+    iterations, budget error 0.00%). The converged heads are further from NWT than the old
+    unconverged run (corridor p95 9.45 ft against 4.98 ft); the gap comes from the thin-cell
+    conductance rule, which MODFLOW 6 cannot match at both hot spots. Branch `mf6-295-convergence`
+    has the converter change, Check 5 in `docs/usgs_sepuget_benchmark.md` and the trial reports
+    in `docs/reviews/2026-12-06-mf6-convergence/`. The transient run is blocked by an SFR reach
+    loop (segment 471 drains into itself). Which benchmark to adopt is a modelling decision.
   - dv/v design, **done**: the plan to assimilate dv/v (Vs = Vs0 (1 + dv/v)) in the EnKF for AGU,
     with its code audit, data check, method review and a draft `twin-seismologist` reviewer agent,
     is in `docs/reviews/2026-12-06-dvv-assimilation-design/`. Its Section 5 lists the decisions. The old dv/v dataset
