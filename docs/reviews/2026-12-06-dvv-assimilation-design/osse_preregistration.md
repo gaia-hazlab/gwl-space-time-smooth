@@ -165,4 +165,17 @@ no result had been seen. X, Y, Z and the pass rule are unchanged.
 
 ## Changes after the first run
 
-None yet.
+1. **Bug fix in the reference velocity model, 2026-12-07 14:58 PST; every stage rerun.** The
+   reference model joined the `column_properties` column to the deep gradient at 30 m with a
+   drop in Vp and density: in fractured bedrock Vp fell from 3275 to 1712 m/s and ρ from 2615 to
+   2000 kg/m³, in sediment Vp from 1963 to 1600 m/s. That is a spurious low-Vp layer, and it put a
+   kink in the Vs kernels at 30 m (the 1-2 Hz kernel density in bedrock fell fourfold across the
+   join, and its "peak" sat at 6 m). I found it while checking kernel peak depths in the Stage 1
+   response table, not from OSSE output. Below 30 m, Vp now never drops below the column's value
+   at 30 m, and ρ ramps from the column's value. When I stopped the runs, the first launch had
+   finished E1 and E2 and E3 were part-way. No score had been computed and no experiment output
+   had been opened. What I had looked at before the fix were nature-run diagnostics: the
+   effective true gains of each filter operator. Those described the old kernels and are
+   recomputed. All outputs from before the fix are set aside in `old_kernels_run1/` next to the
+   run directory, and setup, nature and all experiments were rerun with the fixed kernels.
+   X, Y, Z, the pass rule and the experiment list are unchanged.
