@@ -1,8 +1,8 @@
 # Thickness floor: SE Puget Sound MF6 conversion (issue #295)
 
 Written with AI assistance (Claude Code). All runs are scratch runs under
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/`. The geometry builder is
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/tf.py` and the run wrapper is `tf_run.py`.
+`<trial root>/runs/`. The geometry builder is
+`<trial root>/tf.py` and the run wrapper is `tf_run.py`.
 
 ## What was changed
 

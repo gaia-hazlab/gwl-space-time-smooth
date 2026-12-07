@@ -1,7 +1,7 @@
 # Pseudo-transient continuation for the SE Puget Sound MF6 conversion (issue #295)
 
 Written with AI assistance (Claude Code). All runs are under
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/pseudo-transient-*`. Each has
+`<trial root>/runs/pseudo-transient-*`. Each has
 `comparison.json`; the transient runs also have `steps.json` with the head change between saved
 time steps. Scripts: `pt.py`, `pt_batch1.py` to `pt_batch4.py`, `pt_restart.py`, `pt_diag_sfr.py`
 in the same folder. Extra comparisons are in `reports/pseudo-transient-extra.json`.

@@ -1,9 +1,9 @@
 # Strategy family: confined-where-saturated (issue #295, SE Puget Sound MF6 conversion)
 
 Runs and write-up made with AI assistance (Claude Code). Run directories are under
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/confined-where-saturated-*`, each with
+`<trial root>/runs/confined-where-saturated-*`, each with
 `comparison.json`. The runner script is
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/cws/run_cws.py`.
+`<trial root>/cws/run_cws.py`.
 
 ## What was changed
 

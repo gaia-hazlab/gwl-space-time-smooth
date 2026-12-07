@@ -166,7 +166,7 @@ Proposed diff (not applied):
 Equivalent harness command for the recommended run:
 
 ```
-pixi run python /tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/harness.py run --tag check \
+pixi run python docs/reviews/2026-12-06-mf6-convergence/harness.py run --tag check \
   --fidelity solver_path --desc 'DBD 0.9/5e-3/0.5/1e-3' --ims nonlinear.UNDER_RELAXATION_THETA=0.9 \
   nonlinear.UNDER_RELAXATION_KAPPA=0.005 nonlinear.UNDER_RELAXATION_GAMMA=0.5 \
   nonlinear.UNDER_RELAXATION_MOMENTUM=0.001
@@ -240,4 +240,4 @@ they are listed without head statistics. The base at 500 iterations is the same 
 | 54 | confined-where-saturated-m20-thickstrt | model-change | m20 + THICKSTRT | no | no | yes | 500 | -0.6543 | 4.82 | 0.701 | 21.38 | 369.0 | 0.554 |
 
 
-Scripts: `combo/run_combo.py` (combination runs), `combo/analyze.py` (field and budget comparisons), `combo/table.py` (this table), all under `/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/`.
+Scripts: `combo/run_combo.py` (combination runs), `combo/analyze.py` (field and budget comparisons), `combo/table.py` (this table), all under `<trial root>/`.

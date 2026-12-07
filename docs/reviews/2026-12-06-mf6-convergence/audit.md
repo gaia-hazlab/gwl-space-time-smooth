@@ -1,6 +1,6 @@
 # Audit: MF6 convergence trials for issue #295
 
-Audit run with AI assistance (Claude Code). I only read files and ran small Python checks. I did not run mf6 and changed nothing in the repo or in the trial folders. My scripts are in `/tmp/claude-39101/s/088714042374/scratchpad/audit/` (`recompute.py`, `combo.py`, `flag.py`).
+Audit run with AI assistance (Claude Code). I only read files and ran small Python checks. I did not run mf6 and changed nothing in the repo or in the trial folders. My check scripts (`recompute.py`, `combo.py`, `flag.py`) were run locally and are not in the repo.
 
 ## Confirmed numbers
 

@@ -20,6 +20,10 @@ compatible results, and an auditor agent rechecked the numbers against the run f
 | `harness.py` | The trial harness. It finds the repo root from its own location. Runs go to `$MF6_TRIAL_ROOT` (default `mf6_trials` in the system temp folder), and `$MF6_EXE` picks the `mf6` binary (default: the pixi environment's, then `mf6` on `PATH`). `thickness_floor_builder.py` imports it from this folder |
 
 The run folders (head files, listings, `comparison.json` per run) stayed in the session scratch folder
-and are not kept. Each report gives the settings needed to rerun a trial.
+and are not kept. Neither are the small batch and analysis scripts the reports name (for example
+`combo/run_combo.py`, `ims_sweep/batch.py`, `tf_run.py`): they were one-off drivers around
+`harness.py` with session paths written into them. The reports write that folder as `<trial root>/`,
+the same place `$MF6_TRIAL_ROOT` points the harness to. Each report gives the settings needed to
+rerun a trial with `harness.py`.
 
 Produced with AI assistance (Claude Code). The reports are the agents' own text.

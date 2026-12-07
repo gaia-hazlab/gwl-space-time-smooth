@@ -1,6 +1,6 @@
 # Conductance-rule trials (issue #295, MF6 conversion of SIR 2024-5026)
 
-Written with AI assistance (Claude Code). Run directories: `/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/conductance-rule-*`, each with `comparison.json`. Batch scripts: `/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/cr/batch1.py` and `batch2.py`.
+Written with AI assistance (Claude Code). Run directories: `<trial root>/runs/conductance-rule-*`, each with `comparison.json`. Batch scripts: `<trial root>/cr/batch1.py` and `batch2.py`.
 
 All runs start from the archived heads with the base IMS (BICGSTAB ILU(0), DBD theta 0.8, kappa 1e-4, gamma 0) unless the change column says otherwise. Head comparison is against the NWT rerun on the corridor's saturated cells (n = 671,879). The 0.01 ft target was not reached by any run.
 

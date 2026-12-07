@@ -4,9 +4,9 @@ Written with AI assistance (Claude Code). All runs start from the archived heads
 `ses.ic`), use the base DIS/NPF/packages unchanged, and change only IMS settings or the GWF
 name-file Newton flag. Every run here is a **different solver path to the same discrete
 equations** (fidelity class `solver_path`). Run directories:
-`/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/runs/ims-sweep-*`, each with
+`<trial root>/runs/ims-sweep-*`, each with
 `comparison.json` (and `killed_note.json` for the four runs stopped by hand).
-Driver: `/tmp/claude-39101/s/088714042374/scratchpad/mf6_trials/ims_sweep/batch.py`.
+Driver: `<trial root>/ims_sweep/batch.py`.
 
 Base DBD settings: theta 0.8, kappa 1e-4, gamma 0, momentum 0. OUTER_DVCLOSE 0.01 ft and
 OUTER_MAXIMUM 500 in every run. "Pass 5 ft" is the harness flag (any outer iteration at or
