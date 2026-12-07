@@ -1,0 +1,145 @@
+# dv/v OSSE: pre-registered design, claim and thresholds
+
+Written 2026-12-07 at 14:35 PST, before any OSSE run, by Claude (Claude Code, task C of the
+overnight run). Committed before the first run. The thresholds X, Y and Z and the pass rule below
+will not change after results are seen. A bug fix in the code may change results; it does not
+change this file. Anything changed here after the first run is listed at the end with the reason.
+
+**Every value in this file is [provisional, chosen by the agent, for the PI to confirm].** The
+design README (Section 3, Stage 3) leaves X, Y and Z to the PI. The PI was offline; these are my
+choices and my reasons.
+
+## The claim under test
+
+> Assimilating wells + dv/v beats assimilating wells only, at withheld points more than
+> **X = 10 km** from any assimilated well and less than **Y = 3 km** from a seismic station, by
+> more than **Z = 10 %** in the mean CRPS of the water-table depth.
+
+**Pass** requires all three:
+
+1. at least 10 qualifying withheld points (73 qualify in the geometry below);
+2. mean CRPS (wells + dv/v) ≤ 0.90 × mean CRPS (wells only), averaged per point over the scoring
+   days and then over the qualifying points;
+3. the 95 % bootstrap interval of the relative CRPS reduction (2000 resamples of the qualifying
+   points, seed 0) excludes zero.
+
+Otherwise the claim **fails**, and the report says which condition failed. Fewer than 10
+qualifying points makes it **untestable**.
+
+### Why these values
+
+- **X = 10 km.** The well update uses a Gaspari-Cohn taper with half-width c = 5 km, which is
+  exactly zero beyond 2c = 10 km. Beyond 10 km a well cannot move the water table in this filter,
+  so the test asks whether dv/v adds information where wells cannot reach. A smaller X would mix
+  in points the wells already constrain.
+- **Y = 3 km.** The dv/v update uses c = 3 km (`DvvConfig.loc_c_m`). At 3 km the taper weight is
+  0.21; beyond it the update fades to zero at 6 km. Points within 3 km are those a station can
+  move with at least a fifth of its full weight.
+- **Z = 10 %.** CRPS is in metres of water-table depth. A 10 % cut is the smallest change I would
+  call useful for a landslide pore-pressure estimate given the other errors in the chain; below
+  it, the gain would be inside the run-to-run spread I expect from 16 members. This is a judgment,
+  not a computed number.
+
+## Set-up
+
+| Item | Value |
+|---|---|
+| Domain | DA test zone, EPSG:5070 bbox (−2000000, 2900000, −1925000, 2985000), 90 m grid, 945 × 833 cells, 749,268 valid |
+| Inputs | `data/processed/soil_state_inputs.json` as for `cal2025_nosmap`; wt0 is the TOPMODEL fallback (the manifest does not stage the well-based baseline) |
+| Window | 2025-09-01 to 2026-01-31 (153 days) |
+| Spin-up | 2025-09-01 to 2025-11-14 |
+| Scoring days | 2025-11-15 to 2026-01-31 (78 days; includes the 8-12 Dec 2025 storm) |
+| Ensemble | 16 members, seed 0, `PerturbationSpec` and `FilterConfig` defaults (well c = 5 km, RTPS 0.5) |
+
+### Nature run (the synthetic truth)
+
+A model the filter does not use, in three ways:
+
+1. **Bucket parameters outside the ensemble spread.** Field capacity θ_fc + 2.5 × 0.03 (clipped as
+   in the filter), drainage time × exp(2.5 × 0.5) = × 3.49, specific yield × exp(−2.5 × 0.3)
+   = × 0.47 (recession rescaled as in the filter). The ensemble draws these as N(0, σ) per member,
+   so +2.5 σ everywhere is outside 99 % of members at every cell.
+2. **Initial water table** 1.5 m deeper than wt0 (ensemble: N(0, 1 m) around wt0).
+3. **Forcing**: its own draw of the forcing perturbations (seed 101), not shared with any member.
+
+The nature run uses the same water-budget equations as the filter. A Richards column or MODFLOW
+nature run would be a stronger test; neither is wired to this filter yet.
+
+### Synthetic dv/v
+
+- **Stations:** the 45 velocity stations of `corridor_velocity_stations.json` inside the domain,
+  minus any whose cell has no soil state. Footprint: the 3 × 3 cells around the station, equal
+  weights, in nature and in the filter.
+- **Nature operator:** `HydroSeismicObservationOperator` with **n_s = 1/2** in every layer and
+  **Vs0** built from **1.3 × the static Vs30** of the station cell (Wald-Allen slope proxy), so
+  both the top 30 m and the deep profile differ from the filter's. Hydrology cut-off 30 m.
+- **Filter operator (base):** **n_s = 1/3**, Vs0 from the static Vs30 itself.
+- **Measurement:** 3-day moving stack (uniform weights), referenced to the nature dv/v mean over
+  2025-09-01 to 2025-09-30 (an unknown offset for the filter). One sample per station every third
+  day, all stations on the same days.
+- **Errors:** AR(1) in time with an e-folding time of 3 days and a marginal sd of 0.02 % (2e-4),
+  half of the variance common to the three bands of a station and half per band. No measured
+  Weaver σ exists yet for these stations (Stage 4a has not run); 0.02 % sits inside the
+  0.01-0.05 % literature range the design quotes. The filter uses R = (2e-4)², white.
+- **Thermal term:** 0.005 % per °C (5e-5 per °C) times the 15-day exponential moving average of
+  the station-cell air temperature, minus that average's window mean. Same in all bands. The
+  filter does not model it; the offset random walk is the only thing that can absorb it.
+- **Source artefact:** a spurious drop from 2025-12-08 to 2025-12-13, with one-day linear ramps:
+  −0.05 % at 4-8 Hz, −0.025 % at 2-4 Hz, 0 at 1-2 Hz; doubled at CC.PR01-PR05 (river-side). It has
+  the same sign as a water-table rise, so it can fake the signal.
+- **Assimilated band:** 4-8 Hz only, the band with the largest water-table response in the Stage 1
+  table (−0.32 % per m in sediment at 5 m depth). The 1-2 and 2-4 Hz series are held back and their
+  innovations reported as checks. This follows the design's first version (one band per station,
+  because bands at one station share errors).
+- **Gain and offset:** augmented state, priors from `DvvConfig` defaults: g = exp(N(0, 0.5)),
+  o ~ N(0, 1e-3), offset random walk 2e-5 per day. dv/v updates h only (not S).
+
+### Synthetic wells
+
+- **Assimilated:** the 127 real well-site locations in the domain that the inputs list for this
+  window, each reporting daily, nature depth to water plus N(0, 0.25 m) noise, R = 0.25². No
+  rescaling: nature and filter share the wt0 datum.
+- **Withheld points:** the 1,917 locations flagged `shallow` in
+  `data/processed/well_baseline_corridor/wells.parquet`, deduplicated by cell, dropping those on
+  invalid cells or within 0.5 km of an assimilated well. Scored against the noise-free nature
+  depth to water.
+
+## Experiments
+
+All share the ensemble seed, so the forcing noise is identical across them and the comparisons
+are paired.
+
+| ID | Assimilates | Filter operator |
+|---|---|---|
+| E1 open loop | nothing | — |
+| E2 wells only | wells | — |
+| E3 wells + dv/v | wells, dv/v 4-8 Hz | base (n_s 1/3, Vs0 from static Vs30) |
+| E4 dv/v only | dv/v 4-8 Hz | base |
+| E5 wells + dv/v, mis-specified | wells, dv/v 4-8 Hz | **n_s = 1/6 and Vs0 from 0.6 × static Vs30** |
+
+If time allows, two single-factor variants of E5: E5a (n_s = 1/6 only) and E5b (0.6 × Vs30 only).
+
+## Metrics, reported for every experiment
+
+- The claim above (E3 against E2), pass or fail with the numbers.
+- Water-table RMSE (of the ensemble mean) and CRPS at all withheld points and at the qualifying
+  subset; both plotted against distance to the nearest assimilated well and to the nearest station.
+- Spread-skill ratio (mean ensemble sd over RMSE) on the same subsets.
+- θ RMSE at the withheld points (dv/v does not update S, so a change there comes only through the
+  water budget's coupling).
+- dv/v innovation mean and normalised innovation variance per band, including the held-back bands.
+  The prior innovation mean must be nonzero (nature ≠ prior).
+- Estimated g and o (ensemble mean on the last day) against effective true values, per station.
+  The nature operator differs from the filter's, so there is no exact true g. The effective truth
+  is the least-squares fit of the nature's clean 4-8 Hz stack (no noise, thermal term or artefact)
+  on the filter operator applied to the nature state, d = g_eff H_filter(x_nature) + o_eff, over the
+  scoring days. Secondary criterion (reported, not part of the claim): |g_est / g_eff − 1| < 0.3 at
+  half or more of the stations whose nature signal sd exceeds 0.02 %.
+- Mis-specification: E5 against E2 and against E3 with the same CRPS rule. If E5 is worse than E2,
+  that is reported as a negative result.
+
+Every figure is labelled "synthetic OSSE".
+
+## Changes after the first run
+
+None yet.
