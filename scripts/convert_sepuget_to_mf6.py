@@ -327,7 +327,8 @@ def sfr_flow_records(segment_data, first: dict, diversions: list, skip_zero_infl
 def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
               outer_dvclose: float = 1e-2, inner_dvclose: float = 1e-3, inner_rclose: float = 1e2,
               outer_maximum: int = 500, max_periods: int | None = None, evaluate_only: bool = False,
-              thin_passthrough_ft: float = 0.0, backtracking: bool = False, inner_maximum: int = 300):
+              thin_passthrough_ft: float = 0.0, backtracking: bool = False, inner_maximum: int = 300,
+              alt_cell_averaging: str | None = None):
     """Build the MF6 simulation for the loaded NWT model ``m`` in ``ws``. Returns
     ``(sim, notes)``; ``notes`` records what the conversion dropped or changed.
 
@@ -351,11 +352,16 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
     sim = flopy.mf6.MFSimulation(sim_name=name, sim_ws=str(ws), exe_name=exe_name,
                                  continue_=True if evaluate_only else None)
     relax = ({"under_relaxation": "SIMPLE", "under_relaxation_gamma": 1e-9} if evaluate_only else
-             # Delta-bar-delta with little acceleration. The archive's NWT values (theta 0.7,
-             # kappa 0.01, gamma 0.1, momentum 1e-5) let the maximum head change grow back to
-             # 10-70 ft after 50 outer iterations; these keep it near 1-2 ft.
-             {"under_relaxation": "DBD", "under_relaxation_theta": 0.8, "under_relaxation_kappa": 1e-4,
-              "under_relaxation_gamma": 0.0, "under_relaxation_momentum": 0.0})
+             # Delta-bar-delta. With kappa 1e-4 (the value used until 2026-12-06) the relaxation
+             # weights collapse and the steady-state run crawls at about 2 ft per outer iteration
+             # for 500 iterations. Theta 0.9, kappa 5e-3, gamma 0.5, momentum 1e-3 reach
+             # OUTER_DVCLOSE 0.01 ft in 300 outer iterations (kappa 3e-3: 348). The window is narrow:
+             # kappa 1e-2 with gamma 0.5 limit-cycles (last change 22.7 ft after 500 iterations),
+             # and the archive's NWT values (theta 0.7, kappa 0.01, gamma 0.1) end at 7.4 ft.
+             # Tested on the steady-state model only.
+             # See docs/usgs_sepuget_benchmark.md, Check 5.
+             {"under_relaxation": "DBD", "under_relaxation_theta": 0.9, "under_relaxation_kappa": 5e-3,
+              "under_relaxation_gamma": 0.5, "under_relaxation_momentum": 1e-3})
     flopy.mf6.ModflowTdis(sim, time_units="DAYS", nper=nper, perioddata=[
         (float(dis.perlen.array[k]), int(dis.nstp.array[k]), float(dis.tsmult.array[k])) for k in range(nper)])
     flopy.mf6.ModflowIms(
@@ -391,7 +397,14 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
     icelltype = [int(v > 0) for v in upw.laytyp.array]
     hk = upw.hk.array.astype(float)
     k33 = hk / upw.vka.array.astype(float)
-    flopy.mf6.ModflowGwfnpf(gwf, icelltype=icelltype, k=hk, k33=k33, save_flows=True)
+    # alt_cell_averaging changes the horizontal conductance rule, so it is a different
+    # discretization, not a faithful conversion; the default harmonic rule is the faithful one.
+    # AMT-HMK removes a ~120 ft mound at rows 198-208, columns 395-412 but puts thin cells too low.
+    # MF6 6.7.0 has no NWT-style upstream-thickness rule (Check 5).
+    flopy.mf6.ModflowGwfnpf(gwf, icelltype=icelltype, k=hk, k33=k33, save_flows=True,
+                            alternative_cell_averaging=alt_cell_averaging)
+    if alt_cell_averaging:
+        notes["alternative_cell_averaging"] = alt_cell_averaging
     if not all(steady):
         flopy.mf6.ModflowGwfsto(
             gwf, iconvert=icelltype, ss=upw.ss.array.astype(float), sy=upw.sy.array.astype(float),
@@ -678,6 +691,8 @@ def main() -> None:
                         "where they hold no boundary and have active cells above and below; 0 = off")
     p.add_argument("--backtracking", action="store_true", help="IMS residual backtracking")
     p.add_argument("--inner-maximum", type=int, default=300)
+    p.add_argument("--alt-cell-averaging", choices=("LOGARITHMIC", "AMT-LMK", "AMT-HMK"), default=None,
+                   help="NPF ALTERNATIVE_CELL_AVERAGING; changes the discretization (not faithful)")
     p.add_argument("--tag", default="", help="suffix for the run folder and the report name")
     p.add_argument("--report", type=Path, default=None,
                    help="comparison JSON (default data/processed/usgs_sepuget_mf6_<sim>_comparison.json)")
@@ -698,7 +713,8 @@ def main() -> None:
         sim, notes = build_mf6(m, ws, max_periods=args.max_periods, outer_dvclose=args.outer_dvclose,
                                outer_maximum=args.outer_maximum, evaluate_only=args.at_archived_heads,
                                thin_passthrough_ft=args.thin_passthrough_ft,
-                               backtracking=args.backtracking, inner_maximum=args.inner_maximum)
+                               backtracking=args.backtracking, inner_maximum=args.inner_maximum,
+                               alt_cell_averaging=args.alt_cell_averaging)
         report["conversion_notes"] = notes
         logger.info("writing MF6 input to %s", ws)
         sim.write_simulation(silent=True)
