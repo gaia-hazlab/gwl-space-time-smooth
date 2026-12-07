@@ -67,7 +67,7 @@ GAUGES = {
     "12082500": ("Nisqually R nr National", "glacier"),
 }
 NLDI_BASIN = "https://api.water.usgs.gov/nldi/linked-data/nwissite/USGS-{gage}/basin"
-FLUXES = ("liquid", "runoff", "interflow", "baseflow", "recharge", "aet")
+FLUXES = ("liquid", "runoff", "interflow", "baseflow", "recharge", "aet", "cap_rise", "exfiltration")
 
 
 def basins(path):

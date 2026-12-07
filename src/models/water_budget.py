@@ -89,13 +89,15 @@ RECHARGE_REF_MM_DAY = 3.0      # calibrated (D7, #98)
 
 # --- drainage="linear": the water table as a linear reservoir above a drainage base -------------
 # Recession time constant of the table, from the corridor gauges, NOT from wells:
-# scripts/gauge_recession_tau.py on data/processed/usgs_discharge_daily_corridor_2025-01_2026-06.parquet,
-# window 2026-01-01..2026-06-30 (outside the 2025 window the gauge score uses), falling runs of >= 5
-# days minus their first 2 days, median tau per gauge: South Prairie Cr 20.7 d, Newaukum Cr 27.5 d,
-# Clarks Cr 122.0 d (spring-fed). TAU = median of the three; LOG_SIGMA = SD of ln(tau) over them,
-# used as the per-member spread. Glacier-fed gauges (14-25 d) were measured but not used.
-GW_TAU_DAYS = 27.5
-GW_TAU_LOG_SIGMA = 0.95
+# scripts/gauge_recession_tau.py --precip <cal2025_nosmap>/gauge_budget/basin_fluxes_mean.parquet on
+# data/processed/usgs_discharge_daily_corridor_2025-01_2026-06.parquet, window 2026-01-01..2026-06-30
+# (outside the 2025 window the gauge score uses): falling runs of >= 5 days minus their first 2 days,
+# basin rain < 1 mm on days t-2..t+1, median tau per gauge. TAU = geometric mean of the two rain-fed
+# gauges, South Prairie Cr 24.8 d and Newaukum Cr 33.2 d. LOG_SIGMA = SD of ln(tau) over those two
+# and the five unregulated glacier-fed gauges (14.2-26.4 d), the per-member spread. Clarks Cr
+# (spring-fed, 170 d, b = 10.5) is excluded. See the script's docstring for the earlier version.
+GW_TAU_DAYS = 28.7
+GW_TAU_LOG_SIGMA = 0.29
 DRAINAGE_LAWS = ("hand_anchored", "linear")
 
 
@@ -172,7 +174,7 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
         cell drains under the same law, valley cells included. The step integrates the reservoir
         exactly for recharge held constant over the step (:func:`linear_reservoir_step`), so the
         recession is exact at any ``dt_days``. Water pushed above the land surface leaves as
-        baseflow (exfiltration). HAND is not used.
+        return flow (counted in runoff and reported as ``exfiltration``). HAND is not used.
 
     ``cap_debit`` (default: True for ``"linear"``, False otherwise) takes capillary rise out of the
     water table. Without it capillary rise adds water to the root zone that no store gives up.
@@ -369,7 +371,8 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
 
     The arithmetic is exactly the loop body of :func:`coupled_water_budget`, which now calls this, so
     a stepped run and a whole-series run agree bit for bit. Returns ``(S, h, fluxes)``; ``fluxes``
-    holds theta, recharge, runoff, interflow, baseflow, aet and cap_rise for the step.
+    holds theta, recharge, runoff, interflow, baseflow, aet, cap_rise and exfiltration (return flow
+    where the table reaches the surface; already counted in runoff; zero under the old law).
     """
     Swp, Sfc, Ssat, span, wt0, hand = c.Swp, c.Sfc, c.Ssat, c.span, c.wt0, c.hand
     specific_yield = c.specific_yield
@@ -434,11 +437,12 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
         H1 = linear_reservoir_step(h - c.gw_h_eq + c.gw_delta_m, r, c.gw_a)
         h_new = H1 + c.gw_h_eq - c.gw_delta_m
         drop = (h + r) - h_new                             # head drained this step, >= 0
-        over = np.maximum(h_new - wt0, 0.0)                # above the land surface: exfiltrates
+        over = np.maximum(h_new - wt0, 0.0)                # above the land surface: return flow
         h = h_new - over
-        baseflow = (drop + over) * sy * 1000.0
-        return S, h, dict(theta=theta, recharge=rech, runoff=runoff, interflow=inter,
-                          baseflow=baseflow, aet=aet, cap_rise=cap_eff)
+        exfil = over * sy * 1000.0
+        return S, h, dict(theta=theta, recharge=rech, runoff=runoff + exfil, interflow=inter,
+                          baseflow=drop * sy * 1000.0, aet=aet, cap_rise=cap_eff,
+                          exfiltration=exfil)
     h = h + rech / 1000.0 / np.maximum(specific_yield, 1e-6)
     if hand is None:
         drop = h * c.recess                                 # legacy: relax to the baseline
@@ -453,7 +457,7 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     # releases S_y * drop of water to the stream.
     baseflow = np.clip(drop, 0.0, None) * np.maximum(specific_yield, 1e-6) * 1000.0
     return S, h, dict(theta=theta, recharge=rech, runoff=runoff, interflow=inter,
-                      baseflow=baseflow, aet=aet, cap_rise=cap_eff)
+                      baseflow=baseflow, aet=aet, cap_rise=cap_eff, exfiltration=np.zeros_like(S))
 
 
 def topmodel_watertable(mean_depth_m, twi, m_param=TOPMODEL_M):
