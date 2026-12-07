@@ -64,6 +64,9 @@ class PerturbationSpec:
     theta_fc_sigma: float = 0.03       # additive, field capacity in m3/m3
     drain_tau_log_sigma: float = 0.5   # multiplicative, lognormal, drainage e-folding time
     sy_log_sigma: float = 0.3          # multiplicative, lognormal, specific yield
+    # drainage="linear" only: multiplicative, lognormal, median-preserving spread of the water-table
+    # recession time. 0 here; the run script passes water_budget.GW_TAU_LOG_SIGMA (gauge spread).
+    gw_tau_log_sigma: float = 0.0
     param_coarse_m: float = 10_000.0
     seed: int = 0
 
@@ -206,6 +209,11 @@ class SoilStateEnKF:
         # each member starts at its own field capacity, so S has an initial spread
         self.S = self.params["Sfc"].copy()
         self.h = spec.wt0_sigma_m * self.rng.standard_normal((n, 1, 1)) * np.ones(self.shape)
+        if getattr(consts, "drainage", "hand_anchored") == "linear":
+            # Under the linear law the table relaxes to its long-term level in about tau. The
+            # initial spread stands for uncertainty in that level (wt0), so each member keeps its
+            # offset as its own long-term table instead of draining back to the shared wt0.
+            self.params["gw_h_eq"] = self.h[:, :1, :1].copy()
         self.swe = np.zeros((n, *self.shape))
         self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
         self.snow_params = snow_params or {}
@@ -241,7 +249,17 @@ class SoilStateEnKF:
         # the recession is anchored so the baseline table is a steady state at R_ref; it scales as
         # 1/S_y, so rescale it with each member's S_y to keep that anchor
         gw = np.clip(np.broadcast_to(np.asarray(c.gw_recess, float), shp) * (sy0 / sy), 0.0, 1.0)
-        return {"Sfc": Sfc, "drain_step": drain, "specific_yield": sy, "gw_recess": gw}
+        out = {"Sfc": Sfc, "drain_step": drain, "specific_yield": sy, "gw_recess": gw}
+        if getattr(c, "drainage", "hand_anchored") == "linear":
+            # per-member recession time (drawn after the fields above, so their streams do not
+            # change) and the base height Delta = R_ref tau / S_y for each member's S_y and tau
+            a = np.broadcast_to(np.asarray(c.gw_a, float), shp).astype("float64")
+            if spec.gw_tau_log_sigma > 0:
+                a = a / np.exp(spec.gw_tau_log_sigma * z())    # tau -> tau * m, so a -> a / m
+            rref = float(c.gw_rref_m) / np.maximum(a, 1e-12)     # R_ref * tau, m
+            out["gw_a"] = a
+            out["gw_delta_m"] = rref / np.maximum(sy, 1e-6)
+        return out
 
     def _consts(self, ix):
         """The budget constants for the members ``ix`` (cached: the thread chunks do not change)."""
