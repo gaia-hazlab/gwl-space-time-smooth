@@ -32,8 +32,11 @@ it records AI-assisted work throughout.
     has the converter change, Check 5 in `docs/usgs_sepuget_benchmark.md` and the trial reports
     in `docs/reviews/2026-12-06-mf6-convergence/`. The transient run is blocked by an SFR reach
     loop (segment 471 drains into itself). Which benchmark to adopt is a modelling decision.
-  - dv/v design, **done**: the plan to assimilate dv/v (Vs = Vs0 (1 + dv/v)) in the EnKF for AGU,
-    with its code audit, data check, method review and a draft `twin-seismologist` reviewer agent,
+  - dv/v design, **done**: the plan to assimilate band dv/v in the EnKF for AGU. The observation is
+    dv/v in each frequency band, not Vs(t). Vs0(z) stays inside the operator, which runs state, then
+    effective stress, then δln Vs(z) from physical models, then dv/v through surface-wave depth
+    kernels from codameter, with codameter's probabilistic error assessment (decided 2026-12-07).
+    The plan comes with its code audit, data check, method review and a draft `twin-seismologist` reviewer agent,
     is in `docs/reviews/2026-12-06-dvv-assimilation-design/`. Its Section 5 lists the decisions. The old dv/v dataset
     (`~/FORECASTING_DV/DVV-90-DAY-2.0-4.0/`, 674 stations, 2-4 Hz, 1998-2021) has no UW or CC
     station, so it does not cover the corridor.
