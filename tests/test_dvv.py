@@ -23,7 +23,7 @@ def _synthetic(n_epoch=24, sr=25.0, maxlag=60.0, noise=0.15, seed=0):
     ref = signal.sosfiltfilt(sos, rng.randn(lags.size)) * env
     t_days = np.arange(n_epoch, dtype=float)
     dvv_true = 0.003 * np.sin(2 * np.pi * t_days / 12.0)
-    series = np.array([np.interp(lags, lags * (1 + e), ref) for e in dvv_true])
+    series = np.array([np.interp(lags * (1 + e), lags, ref) for e in dvv_true])  # cur(t)=ref(t(1+dv/v))
     series = series + noise * np.array(
         [signal.sosfiltfilt(sos, rng.randn(lags.size)) * env for _ in range(n_epoch)])
     return lags, ref, series, dvv_true, t_days, sr
@@ -45,6 +45,21 @@ def test_cross_correlate_shapes_and_symmetry():
     assert ccf.shape == lags.shape
     assert lags[0] == -lags[-1]                       # symmetric lag axis
     assert np.max(np.abs(ccf)) <= 1.0 + 1e-9          # normalized
+
+
+def test_stretching_sign_is_physical():
+    """A faster medium must give positive dv/v. Built from travel times, not from the generator."""
+    sr = 50.0
+    lags = np.arange(-40.0, 40.0, 1.0 / sr)
+    rng = np.random.RandomState(3)
+    sos = signal.butter(4, [1.0, 4.0], btype="band", fs=sr, output="sos")
+    coda = signal.sosfiltfilt(sos, rng.randn(lags.size)) * np.exp(-np.abs(lags) / 15.0)
+    for true in (+0.005, -0.005):
+        # velocity v(1+true): a wave that arrived at t in the reference now arrives at t/(1+true)
+        cur = np.interp(lags * (1.0 + true), lags, coda)
+        got, cc = dvv.stretching_dvv(cur, coda, lags, (5.0, 30.0))
+        assert cc > 0.99
+        assert np.sign(got) == np.sign(true) and abs(got - true) < 2e-4
 
 
 def test_stretching_recovers_known_dvv():

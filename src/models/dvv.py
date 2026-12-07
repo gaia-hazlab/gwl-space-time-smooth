@@ -145,12 +145,16 @@ def cross_correlate(a, b, sr, maxlag_s=60.0):
 def stretching_dvv(cur, ref, lags, band, cc_min=0.0, eps_max=0.08, n_eps=321):
     """Coda-wave *stretching* dv/v of ``cur`` vs ``ref`` over a symmetric coda window.
 
-    Searches a uniform velocity perturbation eps = -dv/v by resampling the lapse axis
-    t -> t(1+eps) and maximizing the correlation coefficient with the reference over the coda
-    window ``band=(t1,t2)`` (both causal and acausal lobes). Returns (dvv, cc):
+    A uniform velocity change dv/v shortens every coda lapse time by 1/(1+dv/v), so
+    cur(t) = ref(t(1+dv/v)). The search resamples cur at t/(1+eps) and keeps the eps that best
+    matches the reference over the coda window ``band=(t1,t2)`` (both causal and acausal lobes),
+    so eps* = dv/v: positive for a faster medium. Returns (dvv, cc):
 
-        dvv = -eps*  (the stretch that best matches the reference)
+        dvv = eps*  (the stretch that best matches the reference)
         cc  = max correlation coefficient at eps*  (feeds the Weaver error bound)
+
+    Before 2026-12-07 this returned -eps*, and the synthetic generators used the opposite
+    convention too, so the recovery tests passed with the sign of real data reversed.
     """
     t1, t2 = band
     ref = np.asarray(ref, float); cur = np.asarray(cur, float)
@@ -178,7 +182,7 @@ def stretching_dvv(cur, ref, lags, band, cc_min=0.0, eps_max=0.08, n_eps=321):
             e_star = eps[j] + np.clip(delta, -1.0, 1.0) * (eps[1] - eps[0])
     if cc < cc_min:
         return np.nan, cc
-    return float(-e_star), cc
+    return float(e_star), cc
 
 
 @dataclass
@@ -459,7 +463,7 @@ def synthesize_banded_ncfs(dvv_bt, bands=DEFAULT_BANDS, sr=25.0, maxlag=60.0, no
         acc = np.zeros(lags.size)
         for bi in range(n_band):
             eps = float(dvv_bt[bi, ei])
-            acc += np.interp(lags, lags * (1.0 + eps), ref_bands[bi])
+            acc += np.interp(lags * (1.0 + eps), lags, ref_bands[bi])   # cur(t) = ref(t(1+dv/v))
         acc += noise * signal.sosfiltfilt(sos_bb, rng.randn(lags.size)) * env
         series[ei] = acc
     return lags, ref, series
