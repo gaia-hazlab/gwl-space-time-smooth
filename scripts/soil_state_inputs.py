@@ -43,6 +43,7 @@ log = logging.getLogger("soil_state_inputs")
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_DEPTH_M = 1.0
 OBS_TO_MODEL_DAY_OFFSET = 0   # observation calendar day D -> filter day D (see module docstring)
+TEMPERATURES = ("tmean_c", "tmin_c", "tmax_c")
 
 
 @dataclass
@@ -68,19 +69,24 @@ class Inputs:
     _interp: object = None
     root_depth_m: float = ROOT_DEPTH_M
 
+    def field(self, var, day):
+        """One PRISM variable (``precip_mm``, ``tmean_c``, ``tmin_c``, ``tmax_c``, ``pet_mm``) on the
+        grid for PRISM day ``day``: 0 off the valid cells; NaN filled with 5 degC for temperatures
+        and 0 otherwise."""
+        a = self._prism[var].sel(time=day).values.astype("float64")
+        g = self._interp(a)
+        return np.where(self.valid, np.nan_to_num(g, nan=5.0 if var in TEMPERATURES else 0.0), 0.0)
+
     def forcing(self, day):
         """(precip, tmean, pet) on the grid for one day, NaN-free on valid cells."""
-        out = []
-        for v in ("precip_mm", "tmean_c", "pet_mm"):
-            a = self._prism[v].sel(time=day).values.astype("float64")
-            g = self._interp(a)
-            out.append(np.where(self.valid, np.nan_to_num(g, nan=0.0 if v != "tmean_c" else 5.0), 0.0))
-        return tuple(out)
+        return tuple(self.field(v, day) for v in ("precip_mm", "tmean_c", "pet_mm"))
 
-    def state_writer(self, path):
-        """Callable(k, day, filter) writing daily ensemble mean and spread of theta and wt_depth."""
+    def state_writer(self, path, days=None):
+        """Callable(k, day, filter) writing daily ensemble mean and spread of theta and wt_depth.
+        ``days`` (default: ``self.days``) are the snapshot days; ``k`` indexes them."""
         ny, nx = self.valid.shape
-        nt = len(self.days)
+        days = self.days if days is None else pd.DatetimeIndex(days)
+        nt = len(days)
         path = Path(path)
         import zarr
         root = zarr.open_group(str(path), mode="w")
@@ -93,11 +99,12 @@ class Inputs:
             a = root.create_array(name, shape=vals.shape, dtype="float64", dimension_names=[name])
             a[:] = vals
         t = root.create_array("time", shape=(nt,), dtype="int64", dimension_names=["time"])
-        t[:] = (self.days - pd.Timestamp("1970-01-01")).days.to_numpy()
+        t[:] = (days - pd.Timestamp("1970-01-01")).days.to_numpy()
         t.attrs.update(units="days since 1970-01-01", calendar="standard")
         root.attrs.update(crs="EPSG:5070", res_m=self.res,
-                          note="daily analysis ensemble mean and spread; theta in m3/m3 over the 1 m "
-                               "root zone; wt_depth in m below land surface")
+                          note="daily analysis ensemble mean and spread at the end of each PRISM day "
+                               "(12:00 UTC); theta in m3/m3 over the 1 m root zone; wt_depth in m "
+                               "below land surface")
 
         def write(k, day, f):
             arrs["theta_mean"][k] = np.nanmean(f.theta, 0).astype("float32")

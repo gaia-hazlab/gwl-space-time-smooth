@@ -1,7 +1,9 @@
-"""Daily ensemble Kalman filter for the soil state: root-zone storage and water-table depth.
+"""Ensemble Kalman filter for the soil state: root-zone storage and water-table depth.
 
 The forecast model is the single owner chosen in #309 (option a): ``forecast.snow_step`` for snow
-and ``water_budget.water_budget_step`` for the root zone and water table, stepped one day at a time.
+and ``water_budget.water_budget_step`` for the root zone and water table, stepped at ``dt_days``
+(one day by default; one hour for the hourly runs, ``docs/hourly_step.md``). The step is fixed when
+the filter is built, because the budget constants are per step; ``forecast`` refuses another one.
 The ensemble comes from perturbed forcing (precipitation, temperature, PET), spatially correlated
 on a coarse grid and AR(1) in time; from perturbed model parameters (field capacity, drainage time,
 specific yield), fixed in time and correlated over a shorter scale; and from a spread in the initial
@@ -9,7 +11,7 @@ water-table depth. Forcing noise alone gives no spread on dry days: every member
 field capacity within days, and the filter then ignores the data (panel review, 2026-12-03). The
 parameter fields keep members apart between storms.
 
-Each day the filter assimilates whatever observations exist that day, one at a time, with the
+After each step the caller assimilates whatever observations fall in it, one at a time, with the
 serial square-root filter of Whitaker & Hamill (2002) and Gaspari-Cohn localization. Observation
 operators are linear in the state:
 
@@ -55,7 +57,7 @@ class PerturbationSpec:
     precip_log_sigma: float = 0.3      # multiplicative, lognormal, mean-preserving
     tmean_sigma_c: float = 1.0         # additive
     pet_rel_sigma: float = 0.15        # multiplicative, lognormal, mean-preserving
-    tau_days: float = 3.0              # AR(1) memory of every perturbation field
+    tau_days: float = 3.0              # AR(1) memory of every perturbation field, in days
     coarse_m: float = 25_000.0         # spatial correlation scale of the perturbation fields
     wt0_sigma_m: float = 1.0           # initial spread of the water-table depth
     # Parameter perturbations: drawn once per member, fixed in time, correlated over param_coarse_m.
@@ -104,20 +106,32 @@ def _hat_matrix(n, c):
 
 
 class ForcingPerturber:
-    """Turns one day of deterministic forcing into ``n_members`` perturbed copies."""
+    """Turns one step of deterministic forcing into ``n_members`` perturbed copies.
 
-    def __init__(self, n_members, shape, res_m, spec: PerturbationSpec, rng):
-        mk = lambda: CorrelatedNoise(n_members, shape, res_m, spec.coarse_m, spec.tau_days, rng)
+    The noise fields are AR(1) in time with coefficient exp(-noise_dt_days / tau_days), where
+    ``noise_dt_days`` is the model time between two draws. ``advance=False`` reuses the last draw:
+    an hourly run that draws once per day (``noise_dt_days=1``) and holds the draw for 24 steps
+    gives every member exactly the multiplicative precipitation factor, temperature offset and PET
+    factor that a daily run with the same seed gives it on that day."""
+
+    def __init__(self, n_members, shape, res_m, spec: PerturbationSpec, rng, noise_dt_days=1.0):
+        mk = lambda: CorrelatedNoise(n_members, shape, res_m, spec.coarse_m, spec.tau_days, rng,
+                                     dt_days=noise_dt_days)
         self.p, self.t, self.e = mk(), mk(), mk()
         self.spec = spec
+        self._draw = None
 
-    def __call__(self, precip, tmean, pet):
+    def __call__(self, precip, tmean, pet, advance=True):
         s = self.spec
         sp, se = s.precip_log_sigma, s.pet_rel_sigma
-        p = precip[None] * np.exp(sp * self.p.step() - 0.5 * sp ** 2)
-        t = tmean[None] + s.tmean_sigma_c * self.t.step()
-        e = pet[None] * np.exp(se * self.e.step() - 0.5 * se ** 2)
-        return p, t, e
+        if advance or self._draw is None:
+            # same draws, in the same order, as one call per day always made
+            fp = np.exp(sp * self.p.step() - 0.5 * sp ** 2)
+            dt = s.tmean_sigma_c * self.t.step()
+            fe = np.exp(se * self.e.step() - 0.5 * se ** 2)
+            self._draw = (fp, dt, fe)
+        fp, dt, fe = self._draw
+        return precip[None] * fp, tmean[None] + dt, pet[None] * fe
 
 
 # --------------------------------------------------------------------------------------------------
@@ -187,14 +201,30 @@ class FilterConfig:
 
 
 class SoilStateEnKF:
-    """Holds the ensemble state on a (ny, nx) grid and advances / updates it one day at a time.
+    """Holds the ensemble state on a (ny, nx) grid and advances / updates it one step at a time.
 
     ``consts`` comes from ``water_budget.budget_constants`` for the (ny, nx) grid; every field must
     broadcast against (n_members, ny, nx). ``valid`` masks cells that carry a state.
+
+    ``dt_days`` is the step ``consts`` were built for (``budget_constants(..., dt_days=...)``): the
+    per-step drainage, recession and capillary rates live in the constants and cannot be read back
+    from them, so the step is stated here and ``forecast`` checks it. ``noise_dt_days`` is the model
+    time between two draws of the forcing noise; ``None`` means one draw per step. It must be a
+    whole number of steps. An hourly run with ``noise_dt_days=1`` draws on its 1st, 25th, 49th ...
+    step, so a run that starts at a day boundary shares the daily run's noise.
     """
 
     def __init__(self, consts: BudgetConstants, valid, res_m, x0, y0, cfg: FilterConfig,
-                 spec: PerturbationSpec, snow_params=None):
+                 spec: PerturbationSpec, snow_params=None, dt_days=1.0, noise_dt_days=None):
+        self.dt_days = float(dt_days)
+        if not np.isfinite(self.dt_days) or self.dt_days <= 0:
+            raise ValueError("dt_days must be a positive number of days")
+        noise_dt = self.dt_days if noise_dt_days is None else float(noise_dt_days)
+        self.steps_per_draw = int(round(noise_dt / self.dt_days))
+        if self.steps_per_draw < 1 or abs(self.steps_per_draw * self.dt_days - noise_dt) > 1e-9:
+            raise ValueError(f"noise_dt_days={noise_dt} is not a whole number of {self.dt_days}-day "
+                             "steps")
+        self.n_steps = 0
         self.c, self.cfg, self.spec = consts, cfg, spec
         self.valid = np.asarray(valid, bool)
         self.shape = self.valid.shape
@@ -207,7 +237,8 @@ class SoilStateEnKF:
         self.S = self.params["Sfc"].copy()
         self.h = spec.wt0_sigma_m * self.rng.standard_normal((n, 1, 1)) * np.ones(self.shape)
         self.swe = np.zeros((n, *self.shape))
-        self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
+        self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng,
+                                        noise_dt_days=noise_dt)
         self.snow_params = snow_params or {}
         self.z = float(np.asarray(consts.z))
         import os
@@ -253,14 +284,25 @@ class SoilStateEnKF:
         return cache[key]
 
     # ---- forecast ---------------------------------------------------------------------------------
-    def forecast(self, precip, tmean, pet, dt_days=1.0, keep_fluxes=()):
+    def forecast(self, precip, tmean, pet, dt_days=None, keep_fluxes=()):
         """Advance every member one step. Members are independent, so they run in threads (NumPy
         releases the GIL on large arrays); the result does not depend on the thread count.
+
+        ``precip`` and ``pet`` are mm per step, ``tmean`` the step's mean temperature (deg C).
+        ``dt_days`` defaults to the filter's step; any other value raises, because the budget
+        constants were built for that step.
 
         ``keep_fluxes`` names fluxes of :func:`water_budget_step` (e.g. "runoff", "baseflow"), plus
         "liquid" (rain and melt reaching the soil), to keep for this step in ``self.fluxes`` as
         arrays of shape (n_members, ny, nx), in mm per step. Empty by default: nothing is kept."""
-        p, t, e = self.perturb(precip, tmean, pet)
+        if dt_days is None:
+            dt_days = self.dt_days
+        elif abs(float(dt_days) - self.dt_days) > 1e-12:
+            raise ValueError(f"forecast(dt_days={dt_days}) on a filter built for "
+                             f"dt_days={self.dt_days}: rebuild the budget constants for that step")
+        advance = self.n_steps % self.steps_per_draw == 0
+        self.n_steps += 1
+        p, t, e = self.perturb(precip, tmean, pet, advance=advance)
         n = self.cfg.n_members
         k = max(1, min(self.n_threads, n))
         chunks = np.array_split(np.arange(n), k)

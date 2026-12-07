@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.models.soil_state_enkf import (FilterConfig, Obs, PerturbationSpec,  # noqa: E402
                                         SoilStateEnKF, rescale_to_model)
 from src.models.water_budget import budget_constants  # noqa: E402
+from scripts.soil_state_clock import DailyClock  # noqa: E402
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
 
 log = logging.getLogger("soil_state_enkf")
@@ -71,28 +72,42 @@ def site_cells(inp, df):
     return pd.Series(np.where(ok, flat, -1), index=df.index)
 
 
-def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None):
+def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None,
+        clock=None, init_state=None, keep_fluxes=(), on_step=None):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
     assimilation diagnostics, and a long DataFrame of every member's value at every point site
-    (for rank histograms and spread-skill)."""
+    (for rank histograms and spread-skill).
+
+    ``clock`` (``scripts.soil_state_clock``) sets the step, the forcing and when observations are
+    assimilated; the default, ``DailyClock(inp)``, is one PRISM day per step. Site rows are written
+    every step, with ``date`` the step label; ``out_zarr`` and ``checkpoints`` act at the end of
+    each PRISM day only. ``init_state`` (S, h, swe arrays of shape (members, ny, nx), e.g. a
+    checkpoint) replaces the built-in initial state. ``on_step(k, t, f)`` is called after each
+    step's analysis, with ``keep_fluxes`` passed to ``SoilStateEnKF.forecast``."""
+    clock = clock if clock is not None else DailyClock(inp)
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
-                         root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
+                         root_depth_m=inp.root_depth_m, dt_days=clock.dt_days, hand_m=inp.hand,
                          slope_tan=inp.slope_tan)
-    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec)
+    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec, dt_days=clock.dt_days,
+                      noise_dt_days=clock.noise_dt_days)
+    if init_state is not None:
+        f.S, f.h, f.swe = (np.array(init_state[k], dtype="float64") for k in ("S", "h", "swe"))
+        f._fill_invalid()
     rec, diags, mem = [], [], []
     sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
     smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y
     writer = out_zarr if out_zarr else None
     B = smap_averaging_matrix(smap_blocks, inp.valid.size)
+    obs_at = clock.obs_times(rescaled["date"]) if assimilate else None
     t0 = time.time()
-    for k, day in enumerate(inp.days):
-        p, tm, pet = inp.forcing(day)
-        f.forecast(p, tm, pet)
+    for k, day in enumerate(clock.times):
+        p, tm, pet = clock.forcing(k)
+        f.forecast(p, tm, pet, keep_fluxes=keep_fluxes)
         th = f.theta.reshape(cfg.n_members, -1)
         wt = f.wt_depth.reshape(cfg.n_members, -1)
         if assimilate:
             obs = []
-            todays = rescaled[rescaled["date"] == day]
+            todays = rescaled[np.asarray(obs_at == day)]
             for r in todays.itertuples():
                 if r.kind != "smap" and r.site not in train:
                     continue
@@ -126,16 +141,19 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
             bt = np.asarray(B @ np.nan_to_num(th.T))                  # (n_pixels, n_members)
             rec.append(pd.DataFrame({"site": smap_blocks.index, "date": day,
                                      "model": bt.mean(1), "spread": bt.std(1)}))
-        if writer is not None:
-            writer(k, day, f)
-        if checkpoints is not None and day in checkpoints:
+        ends = clock.day_end(k)            # (index, PRISM day) at the end of a PRISM day
+        if ends is not None and writer is not None:
+            writer(ends[0], ends[1], f)
+        if ends is not None and checkpoints is not None and ends[1] in checkpoints:
             # full analysis ensemble at the end of this day: the start state of a forecast
             ckpt_dir.mkdir(parents=True, exist_ok=True)
-            np.savez(ckpt_dir / f"{day.date()}.npz", S=f.S.astype("float32"),
+            np.savez(ckpt_dir / f"{ends[1].date()}.npz", S=f.S.astype("float32"),
                      h=f.h.astype("float32"), swe=f.swe.astype("float32"))
-        if k % 10 == 0:
-            log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
-                     len(inp.days), day.date(), time.time() - t0)
+        if on_step is not None:
+            on_step(k, day, f)
+        if k % clock.log_every == 0:
+            log.info("%s step %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
+                     len(clock), day, time.time() - t0)
     return pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True)
 
 
