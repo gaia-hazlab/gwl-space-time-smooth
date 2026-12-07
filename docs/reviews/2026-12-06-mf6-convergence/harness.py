@@ -333,11 +333,17 @@ def set_starting_heads(t: Trial, heads) -> None:
 
 def run_mf6(t: Trial, timeout_s: int = TIMEOUT_S) -> dict:
     t0 = time.time()
+    # Python's own timeout, not the coreutils `timeout` command, so this also runs on macOS and
+    # Windows. On expiry subprocess.run kills mf6; returncode 124 keeps the old meaning.
     with open(t.dir / "run.log", "w") as log:
-        p = subprocess.run(["timeout", str(timeout_s), str(MF6)], cwd=t.dir, stdout=log,
-                           stderr=subprocess.STDOUT)
+        try:
+            p = subprocess.run([str(MF6)], cwd=t.dir, stdout=log, stderr=subprocess.STDOUT,
+                               timeout=timeout_s)
+            rc, timed_out = p.returncode, False
+        except subprocess.TimeoutExpired:
+            rc, timed_out = 124, True
     wall = time.time() - t0
-    return {"returncode": p.returncode, "timed_out": p.returncode == 124, "wall_s": round(wall, 2)}
+    return {"returncode": rc, "timed_out": timed_out, "wall_s": round(wall, 2)}
 
 
 def cleanup(t: Trial, limit_mb: float = 100.0) -> list[str]:
@@ -481,7 +487,7 @@ def compare(t_or_dir, fidelity: str | None = None, description: str | None = Non
 def run_trial(tag: str, modify=None, files: dict | None = None, outer_maximum: int | None = None,
               fidelity: str = "", description: str = "", timeout_s: int = TIMEOUT_S,
               keep_existing: bool = False) -> dict:
-    """Make runs/<tag>, apply ``files`` then ``modify(trial)``, run mf6 under ``timeout``,
+    """Make runs/<tag>, apply ``files`` then ``modify(trial)``, run mf6 with a timeout,
     compare, clean up. Returns the comparison dict (also in runs/<tag>/comparison.json)."""
     if fidelity not in FIDELITY:
         raise ValueError(f"fidelity must be one of {FIDELITY}")
