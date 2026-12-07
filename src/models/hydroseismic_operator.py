@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,16 +96,18 @@ def layer_grid(layers=LAYERS_M):
     return h, z
 
 
-def deep_profile(z_m, vs_top, vs30):
-    """Vs, Vp, rho below ``TOP_M`` [provisional, chosen by the agent]: linear in depth through
+def deep_profile(z_m, vs_top, vs30, vp_top=1600.0, rho_top=2000.0):
+    """Vs, Vp, rho below ``TOP_M`` [provisional, chosen by the agent]: Vs linear in depth through
     (TOP_M, vs_top), (550 m, max(2 Vs30, 800)), (2550 m, 2200 m/s), the layer values of
-    ``dvv.pnw_velocity_profile``. Vp = max(1.9 Vs, 1600 m/s) (saturated below 30 m); rho from
-    2000 to 2500 kg/m3."""
+    ``dvv.pnw_velocity_profile``. Vp = max(1.9 Vs, 1600 m/s, vp_top) (saturated below 30 m); rho
+    linear from rho_top at TOP_M to max(rho_top, 2500 kg/m3) at 2550 m. ``vp_top`` and ``rho_top``
+    are the column's values at 30 m, so none of Vs, Vp or rho drops across the join (a drop there
+    put a spurious low-Vp layer under rock and a kink in the kernels)."""
     z = np.asarray(z_m, float)
     vs = np.interp(z, [TOP_M, 550.0, 2550.0], [vs_top, max(2.0 * vs30, 800.0), 2200.0])
     vs = np.maximum(vs, vs_top)
-    vp = np.maximum(1.9 * vs, 1600.0)
-    rho = np.interp(z, [TOP_M, 2550.0], [2000.0, 2500.0])
+    vp = np.maximum(np.maximum(1.9 * vs, 1600.0), vp_top)
+    rho = np.interp(z, [TOP_M, 2550.0], [rho_top, max(rho_top, 2500.0)])
     return vs, vp, rho
 
 
@@ -137,7 +140,8 @@ def reference_model(static: nsm.ColumnStatic, vs30, theta_ref, wt_ref, layers=LA
     vs[top] = np.interp(z[top], col["z"], col["vs"][0])
     vp[top] = np.interp(z[top], col["z"], col["vp"][0])
     rho[top] = np.interp(z[top], col["z"], col["rho"][0])
-    vs[~top], vp[~top], rho[~top] = deep_profile(z[~top], float(col["vs"][0, -1]), float(vs30))
+    vs[~top], vp[~top], rho[~top] = deep_profile(z[~top], float(col["vs"][0, -1]), float(vs30),
+                                                 float(col["vp"][0, -1]), float(col["rho"][0, -1]))
     return VelocityModel(np.append(h, 0.0), np.append(vs, HALFSPACE["vs"]),
                          np.append(vp, HALFSPACE["vp"]), np.append(rho, HALFSPACE["rho"]))
 
@@ -244,7 +248,9 @@ def cached_band_kernels(model: VelocityModel, cache_dir=None, bands=BANDS_HZ,
         return BandKernels(**{k: d[k] for k in d.files})
     bk = build_band_kernels(model, bands, n_freq, dp)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, **bk.__dict__)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp.npz")         # atomic: parallel builders may race
+    np.savez(tmp, **bk.__dict__)
+    os.replace(tmp, path)
     return bk
 
 

@@ -120,4 +120,4 @@ def test_water_table_response_in_sediment_against_the_audit_probe(sediment):
     dwt, _ = op.response_per_unit(0, 5.0, 0.25, d_wt=-1.0)
     pct = -100.0 * dwt
     assert 0.04 <= pct[0] <= 0.20 and 0.04 <= pct[1] <= 0.20
-    np.testing.assert_allclose(pct, [0.074, 0.152, 0.427], rtol=0.05)
+    np.testing.assert_allclose(pct, [0.068, 0.141, 0.409], rtol=0.05)
