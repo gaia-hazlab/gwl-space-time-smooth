@@ -195,3 +195,7 @@ no result had been seen. X, Y, Z and the pass rule are unchanged.
    score. This is the decisive test of the mechanism: if the narrow offset prior made the filter
    treat dv/v as an absolute level, E3o should lose the level degradation and keep the change
    information.
+   (c) Added 15:50 PST: a bootstrap over the six nearest-station clusters of the qualifying points
+   instead of over points, for both the level and the change scores. 50 of the 60 qualifying
+   points lie near two stations, so the claim's point bootstrap treats correlated points as
+   independent. The pre-registered verdict uses the point bootstrap and is unchanged.

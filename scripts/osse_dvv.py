@@ -476,6 +476,21 @@ def _compare(a, b, mask, seed=0, n_boot=2000):
                 rmse_a=float(a.rmse[mask].mean()), rmse_b=float(b.rmse[mask].mean()))
 
 
+def _compare_cluster(a, b, mask, cluster, seed=0, n_boot=2000):
+    """As ``_compare``, but the bootstrap resamples whole clusters (here: the nearest station) of the
+    points in ``mask``, because points near one station are not independent. Exploratory."""
+    ca, cb, cl = a.crps[mask].to_numpy(), b.crps[mask].to_numpy(), np.asarray(cluster)[mask]
+    groups = [np.flatnonzero(cl == g) for g in np.unique(cl)]
+    rng = np.random.default_rng(seed)
+    boot = []
+    for _ in range(n_boot):
+        idx = np.concatenate([groups[i] for i in rng.integers(0, len(groups), len(groups))])
+        boot.append(1.0 - ca[idx].mean() / cb[idx].mean())
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    return dict(n=int(len(ca)), n_clusters=len(groups), rel_reduction=float(1.0 - ca.mean() / cb.mean()),
+                ci95_cluster=[float(lo), float(hi)])
+
+
 def score(out: Path):
     st, w, pts = _load_setup(out)
     nat = np.load(out / "nature.npz")
@@ -573,14 +588,21 @@ def score(out: Path):
         ec = (ens - ens[ref].mean(0, keepdims=True))[sm]
         chg[e] = pd.DataFrame(dict(crps=crps_ensemble(ec, yc).mean(0),
                                    rmse=np.sqrt(((ec.mean(1) - yc) ** 2).mean(0))))
+    near = np.argmin(np.hypot(pts.x.to_numpy()[:, None] - st.x_5070.to_numpy()[None],
+                              pts.y.to_numpy()[:, None] - st.y_5070.to_numpy()[None]), axis=1)
+    pairs = (("E3", "E2"), ("E4", "E1"), ("E5", "E2"), ("E5a", "E2"), ("E5b", "E2"), ("E3o", "E2"), ("E3o", "E3"))
+    res["exploratory_cluster_bootstrap"] = {
+        "note": ("not pre-registered; the claim's bootstrap resamples points, but the qualifying points "
+                 "cluster near a few stations; this resamples nearest-station clusters instead"),
+        "level": {f"{a}_vs_{b}": _compare_cluster(S[a], S[b], q, near) for a, b in pairs if a in S and b in S}}
     res["exploratory_change_since_sep"] = {
         "note": "not pre-registered; added after the claim result; does not change the verdict",
         "summary": {e: dict(crps_qualifying=float(c.crps[q].mean()), rmse_qualifying=float(c.rmse[q].mean()))
                     for e, c in chg.items()},
         "comparisons": {f"{a}_vs_{b}": _compare(chg[a], chg[b], q)
-                        for a, b in (("E3", "E2"), ("E4", "E1"), ("E5", "E2"), ("E5a", "E2"), ("E5b", "E2"),
-                                     ("E3o", "E2"), ("E3o", "E3"))
-                        if a in chg and b in chg}}
+                        for a, b in pairs if a in chg and b in chg}}
+    res["exploratory_cluster_bootstrap"]["change_since_sep"] = {
+        f"{a}_vs_{b}": _compare_cluster(chg[a], chg[b], q, near) for a, b in pairs if a in chg and b in chg}
     (out / "scores.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: res[k] for k in ("qualifying_points", "claim") if k in res}, indent=1))
     print(json.dumps(res["summary"], indent=1))
