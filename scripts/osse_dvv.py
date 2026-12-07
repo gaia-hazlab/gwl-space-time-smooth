@@ -528,7 +528,7 @@ def score(out: Path):
             c2 = cq["crps_a"] <= (1 - Z_FRAC) * cq["crps_b"]
             c3 = cq["ci95"][0] > 0
             verdict = "PASS" if (c2 and c3) else "FAIL: " + ", ".join(
-                x for x, ok in (("CRPS reduction below 10 %", c2), ("bootstrap interval includes zero", c3))
+                x for x, ok in (("CRPS reduction below 10 %", c2), ("bootstrap interval not entirely above zero", c3))
                 if not ok)
         res["claim"] = dict(verdict=verdict, **cq)
     # distance bins

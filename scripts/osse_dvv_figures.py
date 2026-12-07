@@ -125,7 +125,8 @@ def fig_dvv_series(out, st, nat, dvv):
             if e not in dvv:
                 continue
             d = dvv[e]
-            d = d[(d.station == i) & (d.band == b) & ~d.get("analysis_diag", False).fillna(False).astype(bool)]
+            diag = d["analysis_diag"].fillna(False).astype(bool) if "analysis_diag" in d else False
+            d = d[(d.station == i) & (d.band == b) & ~diag]          # forecasts, not analysis records
             c, ls, lab = EXP_STYLE[e]
             ax.plot(days[d.day.to_numpy()], 100 * d.prior_mean, ls, color=c, lw=1.8,
                     label=f"{lab}: forecast g H(x) + o")
