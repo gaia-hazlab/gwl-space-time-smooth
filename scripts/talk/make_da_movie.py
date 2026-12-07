@@ -169,9 +169,14 @@ def render(rec, frames=None):
 def main():
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--frames", type=int, nargs="*", help="draw only these days (0-based), no movie")
+    ap.add_argument("--frames", type=int, nargs="+", metavar="DAY",
+                    help="draw only these days (0-based), no movie")
     args = ap.parse_args()
     rec = run()
+    n = len(rec["truth"])
+    bad = [f for f in args.frames or [] if not 0 <= f < n]
+    if bad:
+        ap.error(f"--frames: days {bad} are outside 0..{n - 1}")
     h = len(rec["truth"]) // 2
     print(f"second-half mean RMSE of water-table depth on cells without a sensor: open loop "
           f"{rec['rmse_ol'][h:].mean():.3f} m, filter {rec['rmse_da'][h:].mean():.3f} m")

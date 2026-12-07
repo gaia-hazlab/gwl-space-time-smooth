@@ -8,8 +8,9 @@ To download a file, open its raw link, for example
 
 ## Movies
 
-Every frame is drawn at slide size: 13.33 × 7.5 in at 144 dpi, which is 1920 × 1080. A font size in
-the scripts is therefore the size the text has on a 16:9 slide, and no text is under 14 pt. The
+Every frame is drawn at slide size: 13.3334 × 7.5 in at 144 dpi, which is 1920 × 1080 (13.33 in
+would truncate to an odd 1919 px, which the H.264 encoder rejects). A font size in the scripts is
+therefore the size the text has on a 16:9 slide, and no text is under 14 pt. The
 files were redrawn on 2026-12-07 with this rule; the content is that of the 2026-12-05 versions.
 
 | File | Length | What it shows |
