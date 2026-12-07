@@ -51,6 +51,13 @@ def test_inner_blank_lines_and_indentation_are_kept():
     assert gaia_marked.extract(wrap(f"\n{body}\n")) == body
 
 
+def test_whitespace_only_edge_lines_are_trimmed():
+    # Edge lines holding only spaces or tabs must not reach the posted text; the indentation
+    # of the first and last real lines, and the blank line between them, must.
+    body = "    indented first\n\n  last line"
+    assert gaia_marked.extract(wrap(f"   \n\t\n{body}\n  \n\t ")) == body
+
+
 def test_markers_tolerate_surrounding_whitespace():
     reply = f"  {gaia_marked.OPEN}  \ntext\n\t{gaia_marked.CLOSE}\n"
     assert gaia_marked.extract(reply) == "text"

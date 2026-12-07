@@ -36,6 +36,9 @@ writing it. If a subagent writes it, copy the subagent's text between the marker
 def extract(reply: str) -> str | None:
     """Return the last complete marked block, trimmed of blank edge lines, or None.
 
+    A blank edge line is a leading or trailing line that holds only whitespace. Interior
+    blank lines and the indentation of the first and last non-blank lines are kept.
+
     The last block wins because a delegating session may quote the subagent's block before
     giving its own final one. An unclosed block, or one that is empty after trimming, counts
     as no block.
@@ -48,9 +51,12 @@ def extract(reply: str) -> str | None:
             buf = []
         elif marker == CLOSE:
             if buf is not None:
-                text = "\n".join(buf).strip("\n")
-                if text.strip():
-                    found = text
+                while buf and not buf[0].strip():
+                    buf.pop(0)
+                while buf and not buf[-1].strip():
+                    buf.pop()
+                if buf:
+                    found = "\n".join(buf)
             buf = None
         elif buf is not None:
             buf.append(line)
