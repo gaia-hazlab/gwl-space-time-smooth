@@ -1,14 +1,16 @@
-# Talk movies and slides
+# Talk movies and figures
 
-Movies and a slide for the AGU talk on the soil-state twin (10 December 2026). They are copies of files in
-`data/processed/talk/`, which is not tracked.
-
-Every file is drawn at slide size: 13.33 × 7.5 in at 144 dpi, which is 1920 × 1080. A font size in
-the scripts is therefore the size the text has on a 16:9 slide, and no text is under 14 pt. The
-files were redrawn on 2026-12-07 with this rule; the content is that of the 2026-12-05 versions.
+Movies and figures for the AGU talk on the soil-state twin (10 December 2026). They are copies of
+files in `data/processed/talk/`, which is not tracked.
 
 To download a file, open its raw link, for example
 <https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/main/docs/assets/talk/storm_movie_12fps.mp4>.
+
+## Movies
+
+Every frame is drawn at slide size: 13.33 × 7.5 in at 144 dpi, which is 1920 × 1080. A font size in
+the scripts is therefore the size the text has on a 16:9 slide, and no text is under 14 pt. The
+files were redrawn on 2026-12-07 with this rule; the content is that of the 2026-12-05 versions.
 
 | File | Length | What it shows |
 |---|---|---|
@@ -21,18 +23,22 @@ Scripts: `scripts/talk/make_storm_movie.py` (run `talk_green_lat30`, from
 `scripts/talk/prep_rain_dem.py`. The storm movie is one storm in one box; the limits of that run
 are in `docs/slope_hydromechanics.md`.
 
-## dv/v slide
+## dv/v figures
 
-`dvv_slide.png` shows the December 2025 storm in daily ambient-noise dv/v at 2–4 Hz on six Mount
-Rainier stations. Next to it are rain + melt at GTWY, Köpfli's model of GTWY with its
-water-storage term, the 2–5 Hz noise level, a locator map, and what the twin takes from the
-result. The dv/v series, forcing and model fits are Manuela Köpfli's (UW; Köpfli & Denolle,
-submitted) and are shown with her permission. Her data and the script that draws the slide are
-not in this repository.
+Four figures of the December 2025 drop in seismic velocity (dv/v) at Mount Rainier, in `dvv/`.
+Each comes in a light and a dark version (`_light`, `_dark`), as a 300 dpi PNG with a transparent
+background and as a vector PDF. Each is drawn at the size it should take on a 16:9 slide (12 in
+wide; the map 6.4 in), so the text is 16–20 pt when the file is placed at 100 %.
 
-The slide's last line summarizes a noise-source test run on 2026-12-07 on her correlations: lapse
-time, spectral re-weighting, causal against acausal lags, and dv/v before and after the storm at
-equal noise. At GTWY and SIFT the drop behaves like a change in the medium; at WOW and KAUT the
-test is unresolved. That test is not in this repository either.
+| File | What it shows |
+|---|---|
+| `1_gtwy_storm` | Rain + snowmelt at GTWY and daily 2–4 Hz dv/v at GTWY, with Köpfli's model and its water-storage term. The 9–19 Dec mean is −2.4 %. |
+| `2_six_stations` | dv/v at six stations as small multiples, each with its 9–19 Dec mean against 15–30 Nov. The other five stations are drawn in grey behind each panel. |
+| `3_noise_lag` | GTWY: the 2–5 Hz noise peaks on 10 Dec at 12 times the November level; dv/v reaches its lowest value, −3.4 %, ten days later. |
+| `4_station_map` | The six seismometers, the Puyallup gauge at Electron, the 11 Dec landslide and Mount Rainier on 3DEP terrain. |
+
+The dv/v series, forcing and model fits are Manuela Köpfli's (UW; Köpfli & Denolle, submitted) and
+are shown with her permission. Her data and the script that draws the figures are not in this
+repository.
 
 Produced with AI assistance (Claude Code).
