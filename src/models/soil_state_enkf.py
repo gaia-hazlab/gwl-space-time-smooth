@@ -308,8 +308,10 @@ class SoilStateEnKF:
         w = weights if weights is not None else (
             None if self.dvv_weights is None else self.dvv_weights[s])
         w = np.full(len(cells), 1.0 / len(cells)) if w is None else np.asarray(w, float) / np.sum(w)
-        mean = lambda a: a.reshape(n, -1)[:, cells] @ w
-        return self.dvv_op.band_dvv(s, mean(self.theta), mean(self.wt_depth), mean(self.swe))
+        at = lambda a: a.reshape(n, -1)[:, cells]           # only the footprint, not the grid
+        wt0 = np.broadcast_to(self.c.wt0, self.shape).ravel()[cells][None]
+        return self.dvv_op.band_dvv(s, (at(self.S) / self.z) @ w, (wt0 - at(self.h)) @ w,
+                                    at(self.swe) @ w)
 
     def push_dvv_history(self):
         """Store today's operator output for every station (call once per day, after the analysis),
