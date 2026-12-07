@@ -185,6 +185,103 @@ cells by a median absolute 0.20 ft, 95th percentile 5.0 ft and maximum 992 ft, w
 within 1 ft. Numbers in `data/processed/usgs_sepuget_nwt_ss_comparison.json`. Produced with AI
 assistance (Claude Code).
 
+## Check 5: why MODFLOW 6 did not converge, and what converges (2026-12-06)
+
+A Claude Code workflow ran 55 trials in six families plus combinations, each scored against the
+NWT rerun of Check 4 on the corridor's saturated cells. One agent diagnosed the base run first; an
+auditor agent rechecked the reported numbers at the end. Reports, the trial harness and the audit
+are in `docs/reviews/2026-12-06-mf6-convergence/`. Every change is labelled as the same equations
+(solver path only), a different discretization of the same inputs, or a change to the model.
+
+**The base run was crawling, not cycling.** From iteration 102 to 500 one cluster held the
+largest head change on every iteration. Within each stretch the change grew linearly with the
+iteration count, which fits delta-bar-delta weights that collapsed to about 0.003-0.02 and regrew
+by kappa = 1e-4 per iteration (an inference from the slope; the weights were not read). The
+drift was global: between iterations 400 and 500, 13,323 cells moved more than 1 ft, 90% of the
+moves upward, and the corridor 95th percentile against NWT got worse, from 4.64 to 4.98 ft.
+
+Two hot spots carry most of the head differences:
+
+- **A, a terrace at rows 198-208, columns 395-412.** Layer 5 has K of about 2,000 ft/d and is dry
+  in NWT. MODFLOW 6 builds a mound there, 70-125 ft above NWT, at the wet/dry switch of a large
+  horizontal conductance.
+- **B, a sheet of 0.2 ft cells in layer 5 at rows 228-236, columns 294-308,** the uppermost active
+  layer on an aquitard 170-213 ft thick. NWT holds a mound 150-286 ft above these cells; MODFLOW 6
+  drains them to their bottom.
+
+**Solver settings alone converge.** Delta-bar-delta with theta 0.9, kappa 5e-3, gamma 0.5 and
+momentum 1e-3 reaches OUTER_DVCLOSE 0.01 ft in 300 outer iterations (766 s on one core) with a
+budget error that rounds to 0.00%. Kappa 3e-3 takes 348 iterations; starting from the NWT heads
+takes 308; a pseudo-transient spin-up followed by the old settings takes 326. Six routes that
+solve the same equations reach the same field, agreeing to a 99th percentile of 0.012 ft or
+better. That is consistent with a single MF6 steady solution; it does not prove one. This is now
+the converter's default.
+
+The converter with the new default, run end to end (`--sim ss`, 2026-12-06), reproduces this:
+normal termination after 300 outer iterations, last head change 0.0098 ft, budget discrepancy
+-0.0%, 8 minutes of MODFLOW 6 on one core. Against the archived heads, the corridor's saturated
+cells give a median absolute difference of 0.619 ft and a 95th percentile of 9.45 ft. At the 3,992
+calibration wells of appendix table 1.7 the median absolute difference is 1.49 ft; the archived
+heads give 0.85 ft.
+
+**The converged field is further from NWT than the unconverged run was.**
+
+| Run | Converged | Corridor median abs. | 95th pct. | Max | Within 1 ft | Cells off > 20 ft |
+|---|---|---|---|---|---|---|
+| Base, stopped at 500 iterations | no | 0.202 ft | 4.98 ft | 262.0 ft | 78.8% | 8,212 |
+| Same equations, new solver settings | yes, 300 it. | 0.617 ft | 9.45 ft | 285.8 ft | 59.6% | 13,381 |
+| AMT-HMK averaging + new settings | yes, 261 it. | 0.316 ft | 6.05 ft | 285.9 ft | 73.3% | 15,571 |
+| LOGARITHMIC averaging + new settings | yes, 298 it. | 0.372 ft | 6.73 ft | 285.9 ft | 67.6% | — |
+
+The trial reports did not record the LOGARITHMIC run's count of cells off by more than 20 ft.
+
+The base run's closer match came from stopping early. Converging moves 237,787 cells by more
+than 1 ft from the 500-iteration heads, 97% of them upward.
+
+**What remains is the conductance rule, not the solver.** NWT computes horizontal conductance
+from a harmonic-mean K and the thickness of the upstream cell, chosen by flow direction. MODFLOW 6
+6.7.0 has no upstream-thickness option. Its rules fix one hot spot and worsen the other:
+
+- The default harmonic-transmissivity rule builds the mound at A.
+  `ALTERNATIVE_CELL_AVERAGING AMT-HMK` brings A to within about 1 ft of NWT.
+- At B, a 0.2 ft cell (K 200 ft/d) drains sideways into a 12.2 ft cell (K 7.7 ft/d). The
+  harmonic rule gives about 19 times NWT's conductance there and AMT-HMK about 31 times, so both
+  drain the sheet. AMT-HMK flips the bias: of its 15,571 cells off by more than 20 ft, 97.8% are
+  below NWT and 80% are thin.
+
+AMT-HMK differs from the faithful field by a 95th percentile of 9.22 ft on the corridor's
+saturated cells. It is a different discretization, offered as an opt-in
+(`--alt-cell-averaging AMT-HMK`), not as the conversion.
+
+**Negative results.**
+
+- Thickness floors that keep transmissivity (1, 5, 10 ft) and confining cells that are saturated
+  in NWT are model changes. They converge only with the new solver settings, and then to a 95th
+  percentile of 9.3-9.8 ft. The confinement assumption fails at the solution: 536 confined cells
+  end below their top.
+- Replacing SFR with RIV and DRN cells (NWT's dry-channel rule) changes neither convergence nor
+  heads. At convergence the net stream exchange is -1.0459e8 ft3/d with SFR, against NWT's
+  -1.0648e8 (1.8% less gain by streams). The same formulas give -1.0644e8 at the NWT heads, so the
+  shortfall comes from the MF6 heads, not from the stream rule.
+- The standard (non-Newton) formulation diverged at once. The COMPLEX and MODERATE presets,
+  COOLEY under-relaxation and two linear-solver variants were slower or diverged. The name-file
+  UNDER_RELAXATION flag had no effect: the iteration log was identical to the base.
+
+**Caveats.**
+
+- The convergence is marginal. The recommended run passes 0.01 ft only at its last iteration,
+  and the working window is narrow. Kappa 1e-2 with gamma 0.5 limit-cycles (last change 22.7 ft
+  after 500 iterations), and the archive's NWT relaxation values end at 7.4 ft.
+- Restarting the unchanged model from its own converged heads with fresh relaxation weights
+  (kappa 1e-2, gamma 0.2) took a 2,009 ft first step and never got below 49 ft in 500 iterations.
+  Restarts and the transient model will need care.
+- The transient model is untested with the new settings, and it has a known blocker. Archive
+  segment 471 drains into itself, so the converter writes a closed reach loop, 5752-5759. MODFLOW
+  6 warns about a circular dependency in every listing, and in the pseudo-transient runs the SFR
+  inflow check at reach 5752 failed in every time step. This is probably a conversion defect.
+- SFR with a stage exactly at the streambed top appears to give a reach no conductance. That is
+  an inference from the budget; the MF6 source was not read.
+
 ## What this does and does not establish
 
 Established: the archive's inputs load, the corridor lowland is inside the model, and the
@@ -193,20 +290,21 @@ the published heads.
 
 Established on 2026-12-04: the archive reruns in MODFLOW-NWT and reproduces its published heads (Check 4).
 
-Not established: a converged MODFLOW 6 steady state, and therefore the head and budget
-differences the acceptance test of #295 asks for. Whether the thin-cell conductance rule is
-what keeps the MODFLOW 6 run from settling is a reading of the two source codes and of where
-the head differences sit. It was not tested by changing the rule.
+Established on 2026-12-06 (Check 5): the converted model converges in MODFLOW 6 with different
+solver settings, and the remaining head differences come from the horizontal conductance rule at
+thin cells, tested by changing the rule. The converged MODFLOW 6 heads differ from NWT in the
+corridor's saturated cells by a median of 0.617 ft and a 95th percentile of 9.45 ft.
 
-Not done: the transient run, the comparison with the files in `output.zip`, a rerun of the
-original model in MODFLOW-NWT, the export of layer surfaces to the 90 m grid, and the overlap
-table for the eight gauge basins.
+Not established: whether those differences pass the acceptance test of #295, and a transient run.
 
-Options for a faithful benchmark, in order of effort: rerun the archive in MODFLOW-NWT and
-use it as the reference, which needs an NWT executable in the environment; or accept the
-MODFLOW 6 model as a new discretization, merge the sub-foot cells into their neighbours, and
-recalibrate. The second is a modelling decision for the Theoretician and the Auditor, not an
-engineering one.
+Not done: the transient run (blocked by the SFR loop above), the comparison with the files in
+`output.zip`, the export of layer surfaces to the 90 m grid, and the overlap table for the eight
+gauge basins.
+
+Options for the benchmark: use the NWT rerun as the reference heads, which works now; accept the
+faithful MODFLOW 6 field with its documented differences; or build the corridor model natively in
+MODFLOW 6 with the sub-foot cells merged into their neighbours and recalibrate. Which one is a
+modelling decision for the Theoretician and the Auditor, not an engineering one.
 
 ## Reproduce
 
@@ -215,6 +313,7 @@ pixi run python -m src.data.fetch_usgs_sepuget_model fetch
 pixi run python -m src.data.fetch_usgs_sepuget_model footprint
 pixi run python scripts/convert_sepuget_to_mf6.py --sim ss --at-archived-heads
 pixi run python scripts/convert_sepuget_to_mf6.py --sim ss
+pixi run python scripts/convert_sepuget_to_mf6.py --sim ss --alt-cell-averaging AMT-HMK --tag _amthmk   # not faithful
 pixi run pytest tests/test_usgs_sepuget_model.py -q
 ```
 

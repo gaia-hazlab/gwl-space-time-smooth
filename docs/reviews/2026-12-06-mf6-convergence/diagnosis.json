@@ -1,0 +1,149 @@
+{
+  "harness_path": "docs/reviews/2026-12-06-mf6-convergence/harness.py",
+  "harness_usage": "Run from the repo root under pixi. Python API: `import sys; sys.path.insert(0,'docs/reviews/2026-12-06-mf6-convergence'); import harness as H`, then `rep = H.run_trial(tag, modify=fn, files=None, outer_maximum=None, fidelity=..., description=...)`. `fidelity` is required and must be one of 'solver_path', 'discretization' or 'model_change'; it is copied into comparison.json. run_trial does five things: (1) builds runs/<tag> from data/processed/usgs_sepuget_mf6/ss. Small files are copied and ses.dis, ses.ic and ses.npf are symlinked. OC writes heads only (no .cbc) and the SFR binary budget is dropped. (2) Applies `files={'ses.npf': path_or_text}`, then `modify(t)`, where t.dir is the run directory. (3) Runs `timeout 2400 mf6` and records wall time. (4) Writes runs/<tag>/comparison.json. (5) Deletes the .cbc, the unchanged .grb and anything over 100 MB.\n\nEdit helpers for use inside modify(t):\n- H.set_ims(t, options={...}, nonlinear={...}, linear={...}): KEY=value; None removes a key, '' writes a bare keyword. Example: options={'NO_PTC':'ALL','COMPLEXITY':'COMPLEX'}.\n- H.set_npf_options(t, add=['ALTERNATIVE_CELL_AVERAGING AMT-HMK'], remove=[...]): copies the 80 MB npf into the run directory first.\n- H.set_nam_options(t, add, remove): GWF name-file options, e.g. NEWTON / UNDER_RELAXATION.\n- H.set_sim_options(t, add=['CONTINUE']).\n- H.set_package_options(t, 'ses.sfr', add, remove).\n- H.write_griddata(t, 'npf'|'ic'|'dis', {'k': arr, 'icelltype': arr, ...}, options=[...]): regenerates the package with external ASCII arrays. Arrays you do not pass come from the base. Tested: regenerating all three reproduces the base ims.csv to every printed digit.\n- H.set_starting_heads(t, array_or_hds_path).\n- H.base_arrays(): top, botm, idomain, icelltype, k, k33, strt, thick, sfr mask.\n\nUse H.summary_line(rep) for a one-line result.\n\nCLI: `pixi run python <trial root>/harness.py run --tag T --fidelity solver_path --desc '...' [--outer-maximum N] [--ims nonlinear.UNDER_RELAXATION_KAPPA=0.05 options.NO_PTC=ALL linear.PRECONDITIONER_LEVELS=3] [--npf-add 'ALTERNATIVE_CELL_AVERAGING AMT-HMK'] [--nam-remove NEWTON --nam-add NEWTON] [--start-heads file.hds]`. Use `harness.py compare --tag T` to recompute the comparison for an existing run.\n\ncomparison.json contents:\n- convergence: outer_iterations, last_outer_dvmax_ft, max_abs_outer_dvmax_last_20_ft, passes_at_0.01/0.1/5_ft with the first outer iteration at or below each, sign_flips_last_50, outer_iterations_with_inner_at_maximum, dvmax_nodes_last_100 as (layer,row,col), and mf6_error_report.\n- percent_discrepancy and the full budget (from the repo's mf6_budget).\n- heads_vs_nwt (from the repo's compare_heads) and headline_saturated_corridor: n, median_abs, p95, max, fraction within 1 ft, mean. The helpers are imported from scripts/convert_sepuget_to_mf6.py via importlib; the file is not edited.\n\nReference handling: 52 active cells hold 999.0 in the NWT rerun file and 1e30 in the archived SES_ss_last.hds. The harness sets them to 1e30 so they drop out of the comparison, which gives n = 671,879 in the corridor (the documented count).\n\nBaseline for comparisons: base at 500 iterations gives a corridor median of 0.202 ft, p95 4.98 ft, max 262.0 ft, 78.8% within 1 ft and a budget error of 1.83%. This is in <trial root>/cache/base500_comparison.json.\n\nRuns are deterministic: a rerun reproduces ses.ims.csv to all printed digits. Cost is about 0.9 s per outer iteration on one core (5 iterations took 16.8 s, 400 took 363 s), plus about 14 s of Python for the comparison. Keep at most 6 mf6 processes per agent. Existing diagnostic runs are in runs/: base_om5, base_om400, diag_restart500_om30, diag_restart500_noptc_om30, test_amthmk_om3, test_regen_om3, and diag_ptcout_om150 (failed on input).",
+  "base_runtime_s": 16.79,
+  "oscillation_summary": "The base run is not cycling at its maximum-change cell. It is crawling, and the crawl hides large oscillating Newton steps. All numbers below are from data/processed/usgs_sepuget_mf6/ss/ses.ims.csv (user node numbers) unless a test run is named. Dry or wet means NWT-rerun head below or above the cell bottom.\n\n1. The crawl\n- Over 500 outer iterations only 27 distinct nodes held dvmax. The sign of dvmax flipped 11 times, and 482 of the 500 values are positive.\n- Iterations 1-15 were large negative steps. The largest was +361.9 ft at iteration 2 in a 0.2 ft cell (L2 R272 C14).\n- Iterations 16-100 moved among small clusters: 0.2 ft cells at L2/L4 R96 C383-385 and L5 R231-235 C304-308, plus L5 R277 C16 and L1 R203 C406.\n- From iteration 102 to 500 one cluster held the maximum on every iteration: rows 201-204, columns 403-407 (1-based), layers 1, 2, 4 and 5. Nodes 808381 (131 times), 628255 (100), 807950 (52), 807519 (44), 808382 (37), 267999 (26) and 808814 (17).\n- Inside each run of the same node, dvmax grows linearly with iteration (r = 0.978-0.999; slope 0.006-0.05 ft per iteration). This fits delta-bar-delta (DBD) relaxation weights that collapsed to about 0.003-0.02 and regrow by kappa = 1e-4 per iteration. The implied full Newton steps are 64-520 ft. This is an inference from the slope, not a measured weight.\n\n2. The drift is global\n- base_om400 (deterministic rerun stopped at 400) against the 500-iteration heads: 182,330 active cells (21%) moved more than 0.1 ft, 13,323 moved more than 1 ft and 47 moved more than 10 ft. 90% of the moves were upward.\n- Of the cells moving more than 1 ft, 48% are under 1 ft thick, 31% are dry in NWT and 55% are within 2 cells of a reach column.\n- The budget error went from 2.12% at iteration 400 to 1.83% at 500. Over the same 100 iterations the corridor saturated-cell p95 against NWT got worse, from 4.64 to 4.98 ft. Iterating further moves the heads away from NWT.\n\n3. Fresh relaxation weights expose the oscillation\n- Restarting from the 500-iteration heads with base settings (diag_restart500_om30) took a 927 ft step at iteration 2. After that the steps were 20-130 ft, with 11 sign flips in 29 iterations.\n- With NO_PTC ALL (diag_restart500_noptc_om30) the first step was 2,975 ft, the second -2,967 ft, and there were 14 flips in 29 iterations. Corridor p95 rose to 8.3 ft and 9.7 ft respectively.\n- So the 500-iteration state is not inside a Newton convergence basin. DBD with kappa 1e-4 suppresses oscillating Newton steps, and what is left is the slow drift.\n- The linear solver is not the bottleneck: late outer iterations need 8-17 inner iterations, and none reached INNER_MAXIMUM 300.\n\n4. Hot spot A: a terrace, rows 198-208, columns 395-412\n- Layer stack: L1 (K 600, 28-150 ft thick); L2-L4 pinched to 0.2 ft (K 200, K33 2000); L5 (K about 2000 ft/d, 54-200 ft thick); L6, an aquitard 107-118 ft thick with K33 about 0.009.\n- NWT heads in L1-L5 are 50-192 ft below the L5 bottom, so the whole upper stack is dry. In NWT the recharge (0.0026 ft/d) drains vertically with about 15 ft of head drop between L5 and L6.\n- MF6 has built a mound in L5 with heads at or above the L5 bottom: -0.2, +1.3 and +6.6 ft at R203 C403, R203 C404 and R202 C407. That is 70-125 ft above NWT, and L6 is also 40-50 ft higher.\n- The hot cells sit on the wet/dry transition of a layer with K of 2000 ft/d, where the Newton saturation smoothing switches a large horizontal conductance on and off.\n- Stream reaches 3815-3835 run through these columns in L1. In the base sfr budget they have zero inflow and zero leakage, so streams do not drive this cluster.\n\n5. Hot spot B: thin-cell sheet in L5, rows 228-236, columns 294-308\n- These 0.2 ft cells (ICELLTYPE 1) are the uppermost active layer and receive recharge of 0.0072 ft/d. They sit on an L6 aquitard 170-213 ft thick with K33 0.0015-0.002.\n- NWT holds a mound 150-286 ft above these cells (heads 1000-1084 ft). MF6 heads are only 4-24 ft above the cell bottoms at the edge of the sheet.\n- R230 C297 is the largest difference in the corridor: -262 ft.\n- These cells hold dvmax with sign flips in both restart runs.\n\n6. Where the large differences sit\n- In the 500-iteration state, 8,264 active cells differ from NWT by more than 20 ft; 81.7% of them are above NWT.\n- 57% of them are under 1 ft thick, against 28% of all active cells.\n- 32% are dry in NWT, against 10.7% overall.\n- 67% are within 2 cells of a reach column, against 46% of all active cells; for columns it is 1,510 of 2,536.\n- So stream proximity is only a mild enrichment over its base rate. Thin cells and dry stacks are the strong signals.\n- Dry/wet disagreement: 2,388 cells are dry in NWT and wet in MF6; 1,099 are wet in NWT and dry in MF6.\n\n7. Correction to the documented maximum\n- The '992 ft maximum' in Check 4 and in data/processed/usgs_sepuget_nwt_ss_comparison.json is an artifact. 52 active cells hold 999.0 in the NWT rerun file and the 1e30 dry flag in the archived file.\n- With those cells excluded, the 500-iteration base gives, in the corridor's saturated cells (n = 671,879): median 0.202 ft, p95 4.98 ft, max 262.0 ft, 78.8% within 1 ft.",
+  "mf6_option_notes": "Sources: the FloPy 3.11.0 class docstrings and embedded dfn (.pixi/envs/default/lib/python3.11/site-packages/flopy/mf6/modflow/mfgwfnpf.py, mfims.py, mfgwf.py, mfgwfsto.py, mfutlats.py); no .dfn files and no mf6io are installed locally. Also the keyword tables and error strings inside the mf6 6.7.0 binary (.pixi/envs/default/bin/mf6, via `strings`), and test runs.\n\nNPF and Newton\n- Binary error strings:\n  - 'ERROR IN NPF OPTIONS. NEWTON OPTION CANNOT BE USED WITH PERCHED OPTION.'\n  - '... NEWTON OPTION CANNOT BE USED WITH VARIABLECV OPTION.'\n  - '... NEWTON OPTION CANNOT BE USED WITH REWET OPTION.'\n  So PERCHED, VARIABLECV [DEWATERED] and REWET/WETDRY need Newton off.\n- XT3D cannot be combined with ALTERNATIVE_CELL_AVERAGING, PERCHED, THICKSTRT or VARIABLECV (binary errors).\n- ALTERNATIVE_CELL_AVERAGING has no Newton restriction.\n  - Values: LOGARITHMIC, AMT-LMK, AMT-HMK. The binary prints 'Alternative cell averaging [1=logarithmic, 2=AMT-LMK, 3=AMT-HMK]'.\n  - Tested: AMT-HMK with NEWTON UNDER_RELAXATION ran and changed the iterates (test_amthmk_om3).\n  - Docstring: 'amt-hmk signifies that the conductance will be calculated using arithmetic-mean thickness and harmonic-mean hydraulic conductivity'.\n  - The docstring also says AMT-HMK 'in combination with the dry_cell_saturation option' reproduces MODFLOW-USG upstream weighting. There is no DRY_CELL_SATURATION keyword in 6.7.0. The matching option is HIGHEST_CELL_SATURATION.\n- HIGHEST_CELL_SATURATION: 'the maximum cell bottom will be used to calculate the saturation used to calculate the horizontal conductance... only applied when the newton-raphson formulation is used'. Without Newton the binary resets it to off with a warning.\n- THICKSTRT: 'cells having a negative icelltype are confined, and their cell thickness for conductance calculations will be computed as strt-bot rather than top-bot'. Without THICKSTRT, negative ICELLTYPE is reassigned to 1. No Newton restriction appears in the binary strings.\n- Developer options:\n  - DEV_NO_NEWTON: 'turn off newton for unconfined cells'.\n  - DEV_OMEGA: 'set saturation omega value', the width of the saturation smoothing.\n- No NWT-style upstream-weighting option exists in 6.7.0. The binary's dev keywords include no MODFLOWNWT or MODFLOWUSG upstream option.\n- GWF NAM: 'NEWTON ... Cells will not dry when this option is used'. UNDER_RELAXATION: 'groundwater head in a cell will be under-relaxed when water levels fall below the bottom of the model below any given cell'.\n\nIMS (6.7.0)\n- COMPLEXITY presets SIMPLE, MODERATE and COMPLEX. Default is SIMPLE; explicit entries override the preset.\n- UNDER_RELAXATION NONE, SIMPLE, COOLEY or DBD, tuned with GAMMA, THETA, KAPPA and MOMENTUM. The docstring's typical DBD values are theta 0.3-0.9 (0.7), kappa 0.03-0.3 (0.1), gamma 0.1-0.3 (0.2) and momentum 0.001. The base uses kappa 1e-4, gamma 0 and momentum 0.\n- Backtracking: BACKTRACKING_NUMBER, TOLERANCE, REDUCTION_FACTOR and RESIDUAL_LIMIT.\n- PTC: NO_PTC [FIRST|ALL]; the docstring says 'PTC is only available in MODFLOW 6'. DEV_PTC, DEV_PTC_OPTION, DEV_PTC_EXPONENT and DEV_PTC_DEL0 exist but are 'not supported' development options.\n- DEV_PTC_OUTPUT is in the FloPy dfn but this binary rejects it ('Invalid keyword DEV_PTC_OUTPUT', run diag_ptcout_om150).\n- ATS_OUTER_MAXIMUM_FRACTION applies only when ATS is used.\n- Linear block:\n  - INNER_MAXIMUM, INNER_DVCLOSE, INNER_RCLOSE [STRICT|L2NORM_RCLOSE|RELATIVE_RCLOSE].\n  - LINEAR_ACCELERATION CG or BICGSTAB.\n  - RELAXATION_FACTOR (MILU when above 0).\n  - PRECONDITIONER_LEVELS (above 0 selects ILUT) and PRECONDITIONER_DROP_TOLERANCE.\n  - NUMBER_ORTHOGONALIZATIONS.\n  - SCALING_METHOD NONE, DIAGONAL or L2NORM.\n  - REORDERING_METHOD NONE, RCM or MD.\n\nSTO and ATS\n- The base has no STO package, so the run is steady state.\n- STO with SS/SY, ICONVERT and STEADY-STATE/TRANSIENT period flags would allow a transient spin-up followed by a final steady-state period. That is a solver path only if the final period's equations are unchanged.\n- ATS (TDIS option ATS6; per period DT0, DTMIN, DTMAX, DTADJ, DTFAILADJ) adjusts time-step length from the outer-iteration count and retries failed steps. It has no meaning for a single steady-state step.\n\nArchive's NWT settings (data/raw/usgs_sepuget_model/model/externalfiles/SES.nwt)\n- HEADTOL 5.0 ft, FLUXTOL 4e5 ft3/d, MAXITEROUT 500, THICKFACT 1e-6, xMD solver, SPECIFIED.\n- DBD theta 0.7, kappa 0.01, gamma 0.1, momentum 1e-5.\n- BACKFLAG 1, MAXBACKITER 50, BACKTOL 1.05, BACKREDUCE 0.6.\n- UPW LAYTYP 1 in layer 1, 3 in layers 2-10, 0 in layers 11-13; LAYAVG 0 (harmonic).",
+  "hypotheses": [
+    "H1 (solver_path). The crawl comes from collapsed DBD weights: kappa 1e-4 lets a weight regrow by only 0.04 in 400 iterations. A larger kappa with some gamma memory may converge, but the archive's NWT values (kappa 0.01, theta 0.7, gamma 0.1) already led to 10-70 ft oscillation. Worth trying: intermediate kappa (1e-3 to 1e-2) with theta 0.9 and gamma 0.2-0.5, COOLEY, SIMPLE gamma 0.1-0.3, and COMPLEXITY COMPLEX. All are the same discrete equations.",
+    "H2. Converging may not make the result faithful. The MF6 iterate moves away from NWT as it iterates: corridor p95 2.71 ft at iteration 5, 4.64 at 400, 4.98 at 500. Restarts from the 500-iteration heads reach 8-10 ft p95. Strategies should be judged on the head comparison, not only on dvmax.",
+    "H3 (discretization). Hot spot B is a sheet of 0.2 ft L5 cells with recharge on top of a 170-213 ft aquitard. NWT holds a mound 150-286 ft above these cells; MF6 sits about 260 ft lower at the sheet edge. ALTERNATIVE_CELL_AVERAGING AMT-HMK, with or without HIGHEST_CELL_SATURATION, changes thick-to-thin conductances, but in both directions: it brings 100-ft-into-0.2-ft flow to within 2x of NWT and moves 0.2-ft-into-100-ft flow to 250x NWT. Test it against the head comparison. It was accepted with Newton in a 3-iteration test, with a corridor p95 of 1.92 ft after 3 iterations against 2.70 ft for the base.",
+    "H4 (solver_path). Hot spot A is a dry upper stack over the L6 aquitard (rows 198-208, columns 395-412), where L5 has K about 2000 ft/d and sits at its wet/dry transition. The Newton saturation smoothing switches a very large horizontal conductance on and off there. Options: PTC tuning (DEV_PTC_DEL0, DEV_PTC_EXPONENT, unsupported dev options), or a transient spin-up with STO and ATS ending in the unchanged steady-state period. Changing DEV_OMEGA would change the discretization.",
+    "H5 (model_change, not faithful). Making the pinched 0.2 ft cells confined (ICELLTYPE 0), using THICKSTRT with negative ICELLTYPE (thickness from strt-bot, which for hot spot B is about 290 ft), or making them pass-through all change the model. Check 3 showed that pass-through raises corridor p95 to 36 ft. These are useful only as diagnostics and must be labelled as model changes.",
+    "H6. Linear solver changes are low priority. Late outer iterations need 8-17 inner iterations and never reach INNER_MAXIMUM 300, and ILUT broke down in an earlier test. MD or RCM reordering and DIAGONAL scaling are cheap to try, but they are unlikely to fix the nonlinear behaviour.",
+    "H7. Streams are not the main driver at the hot spots. Reaches 3815-3835 at hot spot A have zero inflow and zero leakage in MF6. Cells more than 20 ft off are only mildly enriched near streams (67% against a 46% base rate), while thin cells (57% against 28%) and NWT-dry cells (32% against 10.7%) are strongly enriched. Changes to the SFR dry-channel rule may matter for the budget (about 2.7% of inflow at the archived heads) more than for convergence.",
+    "H8 (solver_path). Starting from the NWT rerun heads instead of the archived heads changes little, since the two agree to p95 0.007 ft. Restarting from an unconverged MF6 state with fresh DBD weights is worse: 927 ft or 2,975 ft first steps. NO_PTC FIRST is worth testing only together with stronger relaxation."
+  ],
+  "hot_cells": [
+    {
+      "node": 808381,
+      "layer": 5,
+      "row": 203,
+      "col": 403,
+      "times_max": 131,
+      "thickness_ft": 64.64,
+      "near_sfr": true,
+      "note": "ICELLTYPE 1, K 2010. NWT head 118.9 ft below cell bottom (dry); MF6 at 500 iterations 0.2 ft below bottom, +118.7 ft vs NWT. Reach in L1 of the same column, with zero flow. Monotone rise over 127 consecutive iterations."
+    },
+    {
+      "node": 628255,
+      "layer": 4,
+      "row": 203,
+      "col": 405,
+      "times_max": 100,
+      "thickness_ft": 0.2,
+      "near_sfr": true,
+      "note": "Pinched cell (K 200, K33 2000). NWT 191.5 ft below bottom; MF6 66.5 ft below, +125 ft vs NWT. dvmax rose linearly from 0.98 to 2.32 ft over iterations 102-193 (r=0.997)."
+    },
+    {
+      "node": 807950,
+      "layer": 5,
+      "row": 202,
+      "col": 405,
+      "times_max": 52,
+      "thickness_ft": 59.11,
+      "near_sfr": true,
+      "note": "NWT 123.6 ft below bottom; MF6 13.1 ft below, +110.6 ft vs NWT. Reach 3824 in L1 of the column carries no flow."
+    },
+    {
+      "node": 807519,
+      "layer": 5,
+      "row": 201,
+      "col": 407,
+      "times_max": 44,
+      "thickness_ft": 64.36,
+      "near_sfr": true,
+      "note": "NWT 77.1 ft below bottom; MF6 6.8 ft below, +70 ft vs NWT."
+    },
+    {
+      "node": 808382,
+      "layer": 5,
+      "row": 203,
+      "col": 404,
+      "times_max": 37,
+      "thickness_ft": 75.91,
+      "near_sfr": true,
+      "note": "NWT 120.5 ft below bottom; MF6 1.3 ft above bottom (dry in NWT, wet in MF6), +121.8 ft vs NWT."
+    },
+    {
+      "node": 267999,
+      "layer": 2,
+      "row": 203,
+      "col": 405,
+      "times_max": 26,
+      "thickness_ft": 0.2,
+      "near_sfr": true,
+      "note": "Pinched cell. NWT 191.9 ft below bottom; MF6 66.9 ft below."
+    },
+    {
+      "node": 808814,
+      "layer": 5,
+      "row": 204,
+      "col": 403,
+      "times_max": 17,
+      "thickness_ft": 78.83,
+      "near_sfr": true,
+      "note": "Held the maximum for iterations 485-500, with dvmax rising from 1.54 to 2.32 ft (r=0.999). NWT 113 ft below bottom; MF6 83.1 ft below."
+    },
+    {
+      "node": 87872,
+      "layer": 1,
+      "row": 203,
+      "col": 406,
+      "times_max": 16,
+      "thickness_ft": 56.91,
+      "near_sfr": true,
+      "note": "Drain and recharge (0.0027 ft/d) cell. NWT 165.1 ft below bottom; MF6 44.5 ft below."
+    },
+    {
+      "node": 822138,
+      "layer": 5,
+      "row": 235,
+      "col": 304,
+      "times_max": 10,
+      "thickness_ft": 0.2,
+      "near_sfr": false,
+      "note": "In the thin-cell sheet (hot spot B), recharge 0.0069 ft/d. NWT 13.1 ft above bottom; MF6 0.1 ft above."
+    },
+    {
+      "node": 221646,
+      "layer": 2,
+      "row": 96,
+      "col": 383,
+      "times_max": 7,
+      "thickness_ft": 0.2,
+      "near_sfr": true,
+      "note": "Pinched cell. NWT 51.7 ft below bottom; MF6 8.5 ft below, +43 ft. Part of the R96 C383-385 cluster in iterations 36-60, with L4/L5 neighbours."
+    },
+    {
+      "node": 297485,
+      "layer": 2,
+      "row": 272,
+      "col": 14,
+      "times_max": 6,
+      "thickness_ft": 0.2,
+      "near_sfr": true,
+      "note": "Took the +361.9 ft step at iteration 2. NWT 46.2 ft below bottom; MF6 106.6 ft above, +153 ft vs NWT."
+    },
+    {
+      "node": 233232,
+      "layer": 2,
+      "row": 123,
+      "col": 278,
+      "times_max": 5,
+      "thickness_ft": 0.2,
+      "near_sfr": true,
+      "note": "Pinched cell. NWT 81 ft below bottom; MF6 27 ft below. Held the maximum in iterations 11-15."
+    },
+    {
+      "node": 820399,
+      "layer": 5,
+      "row": 231,
+      "col": 297,
+      "times_max": 0,
+      "thickness_ft": 0.2,
+      "near_sfr": false,
+      "note": "Not a dvmax cell in the base, but the most frequent one when restarting from the 500-iteration heads (with and without PTC). Thin-cell sheet: NWT 276.6 ft above bottom, MF6 20.6 ft above. Neighbour R230 C297 holds the largest corridor difference, -262 ft. Node number computed from (layer,row,col), not read from the csv."
+    }
+  ]
+}
