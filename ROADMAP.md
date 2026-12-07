@@ -45,7 +45,8 @@ Milestone descriptions carry a `[loop: …]` tag recording their stage.
 The groundwater is modelled with physics: MODFLOW 6 solves groundwater flow below the root zone. The
 soil water above it stays in a 90 m land-surface model with a root-zone bucket. The PI chose this on
 2026-10-18 and approved the design record, section A of
-[#265](../../issues/265), on 2026-11-21. The plan text is
+[#265](../../issues/265), on 2026-11-21 (closure check:
+[`docs/reviews/2026-12-03-issue-265-closure/`](docs/reviews/2026-12-03-issue-265-closure/README.md)). The plan text is
 [`docs/reviews/2026-10-18-modflow-groundwater-core/plan.md`](docs/reviews/2026-10-18-modflow-groundwater-core/plan.md),
 read with the amendments of 2026-11-09 (#296) and 2026-11-11 (#319); where they disagree, #265
 governs.
