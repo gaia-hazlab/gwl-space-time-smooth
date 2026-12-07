@@ -2,6 +2,26 @@
 
 AI assistance: Claude ran these trials and wrote this report.
 
+> **Errata from `audit.md`.** The report below is kept as the agent wrote it. Five of its
+> statements are corrected by the audit, and Check 5 of `docs/usgs_sepuget_benchmark.md` uses the
+> corrected versions:
+>
+> - "No solver setting will move it closer to NWT" is stronger than the evidence. Six routes
+>   agreeing to p99 ≤ 0.012 ft is consistent with a single MF6 steady solution, but does not prove it.
+> - "AMT-HMK and the faithful field differ by p95 13.6 ft" gives no mask. On the corridor's
+>   saturated cells it is 9.22 ft (8.92 ft on all saturated cells); about 14 ft appears only over all
+>   active cells.
+> - For combo-amthmk-hcs-d5, |dvmax| over the last 50 iterations is 20.5–58.5 ft, not 18–63 ft
+>   (the 26 sign flips are confirmed).
+> - The model changes did not all match NWT worse: on p95 the differences are mixed or marginal.
+> - The "Ranked table of every run" leaves out fifteen run folders (transient legs, diagnostics,
+>   harness tests); none changes the conclusion.
+>
+> The audit also asks for two points the report leaves out: the transient path is blocked by an
+> SFR self-loop (segment 471 drains into itself, reaches 5752–5759), and restarting the unchanged
+> model from converged heads with fresh DBD weights failed (2,009 ft first step, never below 49 ft
+> in 500 iterations).
+
 ## Answer
 
 The most faithful configuration that converges changes the IMS under-relaxation only:
