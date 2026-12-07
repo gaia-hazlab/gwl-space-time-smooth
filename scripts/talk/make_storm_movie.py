@@ -128,12 +128,12 @@ def init(tag):
 def frame(k):
     import matplotlib.pyplot as plt
     from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize, TwoSlopeNorm
-    plt.rcParams.update({"font.size": 13, "text.color": "#e8e8e8", "axes.labelcolor": "#e8e8e8",
+    plt.rcParams.update({"font.size": 16, "text.color": "#e8e8e8", "axes.labelcolor": "#e8e8e8",
                          "xtick.color": "#bdbdbd", "ytick.color": "#bdbdbd",
                          "axes.edgecolor": "#6a6a6a", "font.family": "DejaVu Sans"})
     t = G["rain_t"][k]
     tl = pd.Timestamp(t).tz_localize("UTC").tz_convert(TZ)
-    fig = plt.figure(figsize=(16, 9), dpi=120, facecolor="#0e0e10")
+    fig = plt.figure(figsize=(13.3334, 7.5), dpi=144, facecolor="#0e0e10")   # slide size, 1920 x 1080: 1 pt = 1 pt
     # ---- 3D rain ----
     ax = fig.add_axes([-0.04, 0.16, 0.6, 0.84], projection="3d", facecolor="#0e0e10")
     r = G["rain"][k]
@@ -154,21 +154,22 @@ def frame(k):
         pz = G["dem"][iy, ix] / 1000 + dz
         ax.scatter([px], [py], [pz], s=46, c=color, marker=marker, depthshade=False,
                    edgecolors="black", linewidths=0.8, zorder=10)
-        ax.text(px, py, pz + 0.25, text, color=color, fontsize=12, zorder=11,
+        ax.text(px, py, pz + 0.25, text, color=color, fontsize=15, zorder=11,
                 ha="center", va="bottom", fontweight="bold")
     for name, xy in LABELS.items():
         mark(xy, name, dz=0.05 if name != "Mount Rainier" else 0.1)
     mark(SLIDE, "slide, 11 Dec", color="#ff6b6b", marker="X")
-    mark(PR03, "seismometer PR03\n+ river gauge", color="#ffd166", marker="^")
-    fig.text(0.03, 0.94, "December 2025 atmospheric river", fontsize=22, fontweight="bold")
-    fig.text(0.03, 0.905, "Stage IV radar–gauge rain on the 3DEP terrain, Rainier to Tacoma",
-             fontsize=13, color="#bdbdbd")
-    fig.text(0.03, 0.85, tl.strftime("%a %d %b %Y, %H:%M %Z"), fontsize=20, color="#ffffff",
+    mark(PR03, "PR03 + gauge", color="#ffd166", marker="^")
+    fig.text(0.03, 0.935, "December 2025 storm", fontsize=26, fontweight="bold")
+    fig.text(0.03, 0.895, "Stage IV rain on 3DEP terrain, Rainier to Tacoma",
+             fontsize=16, color="#bdbdbd")
+    fig.text(0.03, 0.835, tl.strftime("%a %d %b %Y, %H:%M %Z"), fontsize=22, color="#ffffff",
              family="DejaVu Sans Mono")
-    cax = fig.add_axes([0.031, 0.785, 0.115, 0.012])
+    cax = fig.add_axes([0.04, 0.31, 0.17, 0.016])
     sm = plt.cm.ScalarMappable(cmap=G["rcm"], norm=Normalize(0, 12))
     cb = fig.colorbar(sm, cax=cax, orientation="horizontal")
-    cb.set_label("rain, mm/h", fontsize=11)
+    cb.set_label("rain, mm/h", fontsize=16)
+    cb.ax.tick_params(labelsize=14)
     cb.outline.set_edgecolor("#6a6a6a")
 
     # ---- cross-section ----
@@ -196,60 +197,62 @@ def frame(k):
         axs.plot(dist, elev - EXAG * sd, color="#a0a0a0", lw=0.8, ls="--")
         i0 = np.argmin(np.hypot(s["x"] - SLIDE[0], s["y"] - SLIDE[1]))
         axs.annotate("slide", (dist[i0], elev[i0] + 8), (dist[i0], elev[i0] + 70), color="#ff6b6b",
-                     ha="center", fontsize=11, arrowprops=dict(arrowstyle="-|>", color="#ff6b6b"))
+                     ha="center", fontsize=15, arrowprops=dict(arrowstyle="-|>", color="#ff6b6b"))
         axs.set_xlim(xe[0], xe[-1])
         axs.set_ylim(ee.min() - EXAG * zf[-1] - 20, ee.max() + 90)
-        axs.set_ylabel("elevation, m")
+        axs.set_ylabel("elevation, m", fontsize=16)
         c = fig.colorbar(m, ax=axs, pad=0.01, fraction=0.035)
-        c.set_label(label, fontsize=11)
+        c.set_label(label, fontsize=15)
+        c.ax.tick_params(labelsize=14)
         c.outline.set_edgecolor("#6a6a6a")
         for sp in ("top", "right"):
             axs.spines[sp].set_visible(False)
         return axs
 
-    fig.text(0.56, 0.94, "One hillslope, ridge to channel (Green River)", fontsize=17, fontweight="bold")
-    fig.text(0.56, 0.912, f"Richards columns with lateral flow; soil depth ×{EXAG:.0f}; cyan: water perched on bedrock",
-             fontsize=11, color="#bdbdbd")
-    a1 = fig.add_axes([0.56, 0.66, 0.4, 0.23])
+    fig.text(0.575, 0.935, "One hillslope, ridge to channel", fontsize=22, fontweight="bold")
+    fig.text(0.575, 0.895, f"Green River; soil ×{EXAG:.0f}; cyan: perched water",
+             fontsize=15, color="#bdbdbd")
+    a1 = fig.add_axes([0.59, 0.635, 0.33, 0.235])
     draw_section(a1, G["sat"], plt.cm.YlGnBu, Normalize(0.5, 1.0), "saturation θ/θs")
     a1.set_xticklabels([])
-    a2 = fig.add_axes([0.56, 0.40, 0.4, 0.23])
+    a2 = fig.add_axes([0.59, 0.385, 0.33, 0.235])
     draw_section(a2, G["u"], plt.cm.RdBu_r, TwoSlopeNorm(0.0, -20.0, 10.0), "pore pressure, kPa")
     a2.set_xticklabels([])
-    a3 = fig.add_axes([0.56, 0.29, 0.355, 0.085], facecolor="#0e0e10")
+    a3 = fig.add_axes([0.59, 0.27, 0.295, 0.085], facecolor="#0e0e10")
     fs = G["fs"][k]
     a3.axhline(1.0, color="#ff6b6b", lw=1, ls="--")
     a3.bar(dist, np.minimum(fs, 3), width=0.8 * np.diff(xe), color=np.where(fs < 1, "#ff6b6b", "#7fbf7f"))
     a3.set_ylim(0, 3); a3.set_xlim(xe[0], xe[-1])
-    a3.set_ylabel("FS", fontsize=11)
-    a3.set_xlabel("distance from ridge, m", fontsize=11)
-    a3.text(1.01, 0.5, "red: FS < 1\n(placeholder\nstrength)", transform=a3.transAxes, fontsize=9,
+    a3.set_ylabel("FS", fontsize=16)
+    a3.set_xticks([0, 500, 1000]); a3.set_xticklabels(["0", "500", "1000 m from ridge"])
+    a3.get_xticklabels()[-1].set_horizontalalignment("left")
+    a3.text(1.02, 0.62, "red:\nFS < 1", transform=a3.transAxes, fontsize=14,
             color="#bdbdbd", va="center")
     for sp in ("top", "right"):
         a3.spines[sp].set_visible(False)
 
     # ---- time series ----
-    a4 = fig.add_axes([0.06, 0.06, 0.88, 0.13], facecolor="#0e0e10")
+    a4 = fig.add_axes([0.075, 0.075, 0.885, 0.105], facecolor="#0e0e10")
     tt = G["rain_t"] - pd.Timedelta(hours=8)               # UTC -> PST, to match the clock
     day = (pd.Timestamp("2025-12-11"), pd.Timestamp("2025-12-12"))
     a4.axvspan(*day, color="#ff6b6b", alpha=0.12, lw=0)
-    a4.text(day[0] + pd.Timedelta(hours=12), 1.0, "slide\nreported", color="#ff8a8a", fontsize=9,
+    a4.text(day[0] + pd.Timedelta(hours=12), 1.0, "slide\nreported", color="#ff8a8a", fontsize=14,
             ha="center", va="top", bbox=dict(facecolor="#0e0e10", alpha=0.8, lw=0, pad=1))
     a4.bar(tt, G["rain_slide"] / np.nanmax(G["rain_slide"]), width=1 / 24, color="#4292c6",
-           alpha=0.55, label="rain at the slide (Stage IV)")
-    a4.plot(tt, G["gauge"], color="#e8e8e8", lw=1.6, label="Puyallup River discharge, USGS gauge at Electron")
-    a4.plot(tt, G["proxy"], color="#ffd166", lw=1.6, label="2–8 Hz seismic power, PR03, 0.2 km from the gauge")
+           alpha=0.55, label="rain at the slide")
+    a4.plot(tt, G["gauge"], color="#e8e8e8", lw=1.6, label="Puyallup discharge, Electron")
+    a4.plot(tt, G["proxy"], color="#ffd166", lw=1.6, label="2–8 Hz seismic power, PR03")
     a4.axvline(t - pd.Timedelta(hours=8), color="#ff6b6b", lw=2)
     a4.set_xlim(tt[0], tt[-1]); a4.set_ylim(0, 1.05)
-    a4.set_yticks([0, 1]); a4.set_ylabel("scaled to\nstorm max", fontsize=10)
+    a4.set_yticks([0, 1]); a4.set_ylabel("÷ max", fontsize=15)
     import matplotlib.dates as mdates
     a4.xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
-    a4.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), fontsize=10, frameon=False, ncol=3,
+    a4.legend(loc="lower left", bbox_to_anchor=(0.0, 1.0), fontsize=15, frameon=False, ncol=3,
               borderaxespad=0.0)
     for sp in ("top", "right"):
         a4.spines[sp].set_visible(False)
-    fig.text(0.94, 0.012, "Denolle group · GAIA HazLab · model output, placeholder soil strength · made with AI assistance (Claude Code)",
-             fontsize=8, color="#8a8a8a", ha="right")
+    fig.text(0.96, 0.008, "Denolle group · model output, placeholder soil strength · made with AI assistance (Claude Code)",
+             fontsize=14, color="#8a8a8a", ha="right")
     p = OUT / "frames" / f"f{k:04d}.png"
     fig.savefig(p, facecolor=fig.get_facecolor())
     plt.close(fig)

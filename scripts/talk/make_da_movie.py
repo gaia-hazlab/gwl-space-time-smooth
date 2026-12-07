@@ -12,7 +12,7 @@ observations (open loop) and once assimilating them (filter). Each frame is one 
 
 The numbers are those of the test (same seeds and settings); nothing here is real data.
 
-    PYTHONPATH=. python scripts/talk/make_da_movie.py
+    PYTHONPATH=. python scripts/talk/make_da_movie.py [--frames 0 45 89]
 
 Writes data/processed/talk/da_movie.mp4 (ffmpeg through `pixi exec`).
 
@@ -84,12 +84,16 @@ def run(seed=7, n_days=90, pet_mm=1.5, precip_mean_mm=5.0):
     return rec
 
 
-def render(rec):
+def render(rec, frames=None):
+    """Draw one PNG per day at slide size (13.3334 x 7.5 in at 144 dpi = 1920 x 1080; 13.333 truncates to an odd 1919), so matplotlib
+    points are slide points: nothing under 14 pt, titles and axis labels 18 pt or more."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    plt.rcParams.update({"font.size": 13, "text.color": "#e8e8e8", "axes.labelcolor": "#e8e8e8",
+    from matplotlib.ticker import MaxNLocator
+    plt.rcParams.update({"font.size": 16, "text.color": "#e8e8e8", "axes.labelcolor": "#e8e8e8",
                          "xtick.color": "#bdbdbd", "ytick.color": "#bdbdbd",
+                         "xtick.labelsize": 15, "ytick.labelsize": 15,
                          "axes.edgecolor": "#6a6a6a"})
     fr = OUT / "da_frames"
     fr.mkdir(parents=True, exist_ok=True)
@@ -98,71 +102,82 @@ def render(rec):
     lo = min(rec["ol_m"].min(), rec["da_m"].min(), rec["truth"][:, 12, 12].min()) - 0.1
     hi = max(rec["ol_m"].max(), rec["da_m"].max(), rec["truth"][:, 12, 12].max()) + 0.1
     days = np.arange(1, n + 1)
-    for d in range(n):
-        fig = plt.figure(figsize=(16, 9), dpi=120, facecolor="#0e0e10")
-        fig.text(0.03, 0.94, "Data assimilation: how the filter finds the water table",
-                 fontsize=22, fontweight="bold")
-        fig.text(0.03, 0.905, "Synthetic twin experiment: a known truth, 16 sites measuring soil moisture and depth to water every 2nd day, 24 ensemble members",
-                 fontsize=12, color="#bdbdbd")
-        fig.text(0.97, 0.94, f"day {d + 1:2d}", fontsize=22, ha="right", family="DejaVu Sans Mono")
-        titles = ("truth", "model without data (open-loop mean)", "model + data (filter mean)")
+    for d in (range(n) if frames is None else frames):
+        fig = plt.figure(figsize=(13.3334, 7.5), dpi=144, facecolor="#0e0e10")
+        fig.text(0.03, 0.935, "How the filter finds the water table", fontsize=26, fontweight="bold")
+        fig.text(0.03, 0.885, "Synthetic twin: a known truth, 16 sensors every 2nd day, 24 members",
+                 fontsize=16, color="#bdbdbd")
+        fig.text(0.97, 0.935, f"day {d + 1:2d}", fontsize=26, ha="right", family="DejaVu Sans Mono")
+        titles = ("truth", "no data (open loop)", "with data (filter)")
         for i, (key, title) in enumerate(zip(("truth", "ol", "da"), titles)):
-            ax = fig.add_axes([0.04 + 0.295 * i, 0.43, 0.26, 0.41], facecolor="#0e0e10")
+            ax = fig.add_axes([0.04 + 0.26 * i, 0.43, 0.225, 0.40], facecolor="#0e0e10")
             im = ax.imshow(rec[key][d], cmap="viridis_r", vmin=vmin, vmax=vmax, origin="upper",
                            extent=(0, 30, 30, 0))
-            ax.set_title(title, fontsize=14, color="#ffffff")
+            ax.set_title(title, fontsize=19, color="#ffffff")
             ax.set_xticks([]); ax.set_yticks([])
             if key == "da":
-                ax.scatter(rec["obs_rc"][:, 1] + 0.5, rec["obs_rc"][:, 0] + 0.5, marker="^", s=60,
+                ax.scatter(rec["obs_rc"][:, 1] + 0.5, rec["obs_rc"][:, 0] + 0.5, marker="^", s=80,
                            c="#ffd166" if rec["obs_day"][d] else "#6a6a6a", edgecolors="black")
             if key != "truth":
                 err = np.sqrt(((rec[key][d] - rec["truth"][d])[~rec["mask"]] ** 2).mean())
-                ax.text(0.03, 0.04, f"error {err:.2f} m", transform=ax.transAxes, fontsize=13,
+                ax.text(0.03, 0.04, f"error {err:.2f} m", transform=ax.transAxes, fontsize=16,
                         color="#ffffff", bbox=dict(facecolor="#0e0e10", alpha=0.7, lw=0))
-            ax.plot(12.5, 12.5, "o", mfc="none", mec="#ff6b6b", ms=14, mew=2)
-        cax = fig.add_axes([0.915, 0.45, 0.012, 0.37])
-        cb = fig.colorbar(im, cax=cax)
-        cb.set_label("depth to water, m", fontsize=11)
-        fig.text(0.04, 0.395, "Red circle: a cell with no sensor. Yellow triangles: sensors reporting today. The filter corrects cells within about 6 km of a sensor (its localization radius).",
-                 fontsize=11, color="#bdbdbd")
-        ax = fig.add_axes([0.06, 0.1, 0.55, 0.24], facecolor="#0e0e10")
-        ax.plot(days[:d + 1], rec["ol_m"][:d + 1], color="#9e9ac8", lw=0.7, alpha=0.6)
-        ax.plot(days[:d + 1], rec["da_m"][:d + 1], color="#4fc3f7", lw=0.7, alpha=0.6)
-        ax.plot(days[:d + 1], rec["truth"][:d + 1, 12, 12], color="#ffffff", lw=2.5)
-        ax.plot([], [], color="#9e9ac8", label="open-loop members")
-        ax.plot([], [], color="#4fc3f7", label="filter members")
-        ax.plot([], [], color="#ffffff", lw=2.5, label="truth")
+            ax.plot(12.5, 12.5, "o", mfc="none", mec="#ff6b6b", ms=16, mew=2.5)
+        cax = fig.add_axes([0.81, 0.45, 0.013, 0.36])
+        cb = fig.colorbar(im, cax=cax, extend="both")   # open-loop mean runs past the truth range
+        cb.set_label("depth to water, m", fontsize=17)
+        cb.ax.tick_params(labelsize=15)
+        cb.ax.yaxis.set_major_locator(MaxNLocator(5))
+        fig.text(0.04, 0.385, "red circle: no sensor   ·   yellow triangles: sensors reporting today"
+                 "   ·   each sensor corrects cells within ~6 km", fontsize=15, color="#bdbdbd")
+        ax = fig.add_axes([0.07, 0.11, 0.52, 0.205], facecolor="#0e0e10")
+        ax.plot(days[:d + 1], rec["ol_m"][:d + 1], color="#9e9ac8", lw=0.8, alpha=0.6)
+        ax.plot(days[:d + 1], rec["da_m"][:d + 1], color="#4fc3f7", lw=0.8, alpha=0.6)
+        ax.plot(days[:d + 1], rec["truth"][:d + 1, 12, 12], color="#ffffff", lw=3)
+        ax.plot([], [], color="#9e9ac8", lw=2.5, label="open loop")
+        ax.plot([], [], color="#4fc3f7", lw=2.5, label="filter")
+        ax.plot([], [], color="#ffffff", lw=3, label="truth")
         ax.set_xlim(1, n); ax.set_ylim(hi, lo)
-        ax.set_xlabel("day"); ax.set_ylabel("depth to water, m")
-        ax.set_title("at the red-circle cell (no sensor)", fontsize=13, color="#ffffff", loc="left")
-        ax.legend(loc="lower right", frameon=False, fontsize=11, ncol=3)
+        ax.yaxis.set_major_locator(MaxNLocator(3))
+        ax.set_xlabel("day", fontsize=17, labelpad=2); ax.set_ylabel("depth, m", fontsize=17)
+        ax.set_title("24 members at the red-circle cell", fontsize=18, color="#ffffff", loc="left")
+        ax.legend(loc="lower right", fontsize=15, ncol=3, handlelength=1.4, columnspacing=1.0,
+                  frameon=True, facecolor="#0e0e10", edgecolor="none", framealpha=0.85)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-        ax = fig.add_axes([0.68, 0.1, 0.29, 0.24], facecolor="#0e0e10")
-        ax.plot(days[:d + 1], rec["rmse_ol"][:d + 1], color="#9e9ac8", lw=2, label="open loop")
-        ax.plot(days[:d + 1], rec["rmse_da"][:d + 1], color="#4fc3f7", lw=2, label="filter")
+        ax = fig.add_axes([0.69, 0.11, 0.28, 0.205], facecolor="#0e0e10")
+        ax.plot(days[:d + 1], rec["rmse_ol"][:d + 1], color="#9e9ac8", lw=2.5, label="open loop")
+        ax.plot(days[:d + 1], rec["rmse_da"][:d + 1], color="#4fc3f7", lw=2.5, label="filter")
         ax.set_xlim(1, n); ax.set_ylim(0, max(rec["rmse_ol"].max(), rec["rmse_da"].max()) * 1.1)
-        ax.set_xlabel("day"); ax.set_ylabel("RMSE, m")
-        ax.set_title("water-table error, cells with no sensor", fontsize=13, color="#ffffff", loc="left")
-        ax.legend(frameon=False, fontsize=11)
+        ax.yaxis.set_major_locator(MaxNLocator(3))
+        ax.set_xlabel("day", fontsize=17, labelpad=2); ax.set_ylabel("RMSE, m", fontsize=17)
+        ax.set_title("error away from sensors", fontsize=18, color="#ffffff", loc="left")
+        ax.legend(frameon=False, fontsize=15, handlelength=1.4)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-        fig.text(0.97, 0.004, "synthetic test (tests/test_soil_state_enkf.py), not field data · made with AI assistance (Claude Code)",
-                 fontsize=8, color="#8a8a8a", ha="right", va="bottom")
+        fig.text(0.97, 0.006, "synthetic test, not field data · made with AI assistance (Claude Code)",
+                 fontsize=14, color="#8a8a8a", ha="right", va="bottom")
         fig.savefig(fr / f"d{d:03d}.png", facecolor=fig.get_facecolor())
         plt.close(fig)
+    if frames is not None:
+        return
     cmd = ["pixi", "exec", "ffmpeg", "-y", "-framerate", "6", "-i", str((fr / "d%03d.png").resolve()),
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str((OUT / "da_movie.mp4").resolve())]
     subprocess.run(cmd, check=True, cwd="/tmp", capture_output=True)
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--frames", type=int, nargs="*", help="draw only these days (0-based), no movie")
+    args = ap.parse_args()
     rec = run()
     h = len(rec["truth"]) // 2
     print(f"second-half mean RMSE of water-table depth on cells without a sensor: open loop "
           f"{rec['rmse_ol'][h:].mean():.3f} m, filter {rec['rmse_da'][h:].mean():.3f} m")
-    render(rec)
-    print("wrote", OUT / "da_movie.mp4")
+    render(rec, args.frames)
+    if args.frames is None:
+        print("wrote", OUT / "da_movie.mp4")
 
 
 if __name__ == "__main__":

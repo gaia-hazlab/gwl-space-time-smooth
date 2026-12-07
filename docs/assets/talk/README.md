@@ -1,7 +1,14 @@
 # Talk movies
 
-Three movies made on 2026-12-05 for a talk on the soil-state twin. They are copies of the files in
+Movies for the AGU talk on the soil-state twin (10 December 2026). They are copies of files in
 `data/processed/talk/`, which is not tracked.
+
+Every frame is drawn at slide size: 13.33 × 7.5 in at 144 dpi, which is 1920 × 1080. A font size in
+the scripts is therefore the size the text has on a 16:9 slide, and no text is under 14 pt. The
+files were redrawn on 2026-12-07 with this rule; the content is that of the 2026-12-05 versions.
+
+To download a file, open its raw link, for example
+<https://github.com/gaia-hazlab/gwl-space-time-smooth/raw/main/docs/assets/talk/storm_movie_12fps.mp4>.
 
 | File | Length | What it shows |
 |---|---|---|
