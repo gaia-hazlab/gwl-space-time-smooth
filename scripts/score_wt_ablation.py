@@ -43,6 +43,16 @@ def crps_ensemble(x, y):
     return float(np.mean(np.abs(x - y)) - 0.5 * np.mean(np.abs(x[:, None] - x[None, :])))
 
 
+def assimilated_wells(run_dir):
+    """site_no of the wells the run's filter could assimilate (its training wells)."""
+    p = Path(run_dir) / "sites.csv"
+    if not p.exists():
+        return set()
+    s = pd.read_csv(p, dtype={"site": str})
+    s = s[(s["kind"] == "well") & (s["role"] == "assimilated")]
+    return {x.split(":", 1)[1] for x in s["site"]}
+
+
 def well_table(run_dir, wells, window="year2025", pas="da"):
     m = pd.read_parquet(Path(run_dir) / "well_scores_members.parquet")
     m = m[(m["window"] == window) & (m["run"] == pas)]
@@ -170,9 +180,14 @@ def main():
     wells["site_no"] = wells["site_no"].astype(str)
     runs = dict(r.split("=", 1) for r in a.runs)
     names = list(runs)
+    # a held-out well that is also one of the filter's training wells is not held out
+    train = set().union(*(assimilated_wells(d) for d in runs.values()))
+    dropped = sorted(set(wells["site_no"]) & train)
+    wells = wells[~wells["site_no"].isin(train)]
     rng = np.random.default_rng(a.seed)
 
-    res = {"runs": runs, "window": a.window, "reference": names[0], "wells": {}, "gauges": {},
+    res = {"runs": runs, "window": a.window, "reference": names[0],
+           "wells_dropped_as_filter_training_wells": dropped, "wells": {}, "gauges": {},
            "insitu": {}, "paired_wells": {}, "paired_gauges": {}}
     wt, gt = {}, {}
     for n, d in runs.items():

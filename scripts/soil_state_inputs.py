@@ -212,6 +212,22 @@ def wt0_from_zarr(path, var, xs, ys, bbox):
     return wt0, info
 
 
+def fill_wt0(wt0_map, fallback, land):
+    """Put a starting-depth map on exactly the cells the default (TOPMODEL) start carries.
+
+    Cells where the map is empty take ``fallback``; cells where ``fallback`` is NaN become NaN, so
+    the valid mask, and with it every comparison against a default run, does not depend on the
+    map. Returns the depth and counts over ``land`` cells (the map's land cells filled, dropped for
+    want of a fallback, and above ground)."""
+    gap = ~np.isfinite(wt0_map) & np.isfinite(fallback)
+    dropped = np.isfinite(wt0_map) & ~np.isfinite(fallback) & land
+    with np.errstate(invalid="ignore"):
+        above = np.isfinite(wt0_map) & (wt0_map < 0) & land
+    out = np.where(gap, fallback, np.where(np.isfinite(fallback), wt0_map, np.nan))
+    return out, dict(n_gap_filled_land=int((gap & land).sum()),
+                     n_dropped_no_twi_land=int(dropped.sum()), n_above_ground_land=int(above.sum()))
+
+
 def load_inputs(manifest, start, end, bbox=None, smap=True, wt0_zarr=None, wt0_var="dtw_m"):
     """``wt0_zarr`` (optional) starts the water table from that map instead of the manifest's
     ``baseline_water_table`` or the TOPMODEL fallback; see :func:`wt0_from_zarr`. Cells the map
@@ -237,16 +253,10 @@ def load_inputs(manifest, start, end, bbox=None, smap=True, wt0_zarr=None, wt0_v
         from src.models.water_budget import topmodel_watertable
         twi = _subset(_read_tif(path("terrain_twi")), bbox).values.astype("float64")
         fallback = np.asarray(topmodel_watertable(5.0, twi), dtype="float64")
-        gap = ~np.isfinite(wt0) & np.isfinite(fallback)
         land = np.isfinite(wp) & np.isfinite(fc) & np.isfinite(sat) & np.isfinite(hand)
-        # the map is used on exactly the cells the default (TOPMODEL) start carries, so the valid
-        # mask, and with it every comparison against a default run, does not depend on the source
-        dropped = np.isfinite(wt0) & ~np.isfinite(fallback) & land
-        info.update(n_gap_filled_land=int((gap & land).sum()), n_above_ground=int(np.nansum(wt0 < 0)),
-                    n_dropped_no_twi_land=int(dropped.sum()),
-                    gap_fill="TOPMODEL from TWI around a 5 m mean depth (the fallback rule)",
+        wt0, counts = fill_wt0(wt0, fallback, land)
+        info.update(counts, gap_fill="TOPMODEL from TWI around a 5 m mean depth (the fallback rule)",
                     above_ground="clipped to 0 m")
-        wt0 = np.where(gap, fallback, np.where(np.isfinite(fallback), wt0, np.nan))
         prov["wt0"] = f"{wt0_zarr}:{wt0_var}"
         prov["wt0_info"] = info
         log.info("wt0 from %s: %s", wt0_zarr, info)

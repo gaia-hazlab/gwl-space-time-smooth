@@ -103,7 +103,15 @@ def main():
     series = {s: ace2_daily(s) for s in a.sources if s != "prism"}
 
     start, end = summ["window"]
-    inp = load_inputs(a.manifest, start, end, bbox=summ["bbox_5070"], smap=False)
+    wt_cfg = summ.get("water_table") or {}
+    if wt_cfg.get("drainage", "hand_anchored") != "hand_anchored":
+        # the checkpoints hold S, h and swe only; under the linear law each member also has its
+        # own long-term level (gw_h_eq) and tau, which a forecast would have to restore
+        raise SystemExit(f"{run}: forecasts from a run with drainage={wt_cfg['drainage']!r} are "
+                         "not supported yet (the checkpoints do not carry gw_h_eq or tau)")
+    wt0 = wt_cfg.get("wt0_info") or {}
+    inp = load_inputs(a.manifest, start, end, bbox=summ["bbox_5070"], smap=False,
+                      wt0_zarr=wt0.get("path"), wt0_var=wt0.get("var", "dtw_m"))
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
                          slope_tan=inp.slope_tan)

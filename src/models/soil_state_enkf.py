@@ -212,8 +212,12 @@ class SoilStateEnKF:
         if getattr(consts, "drainage", "hand_anchored") == "linear":
             # Under the linear law the table relaxes to its long-term level in about tau. The
             # initial spread stands for uncertainty in that level (wt0), so each member keeps its
-            # offset as its own long-term table instead of draining back to the shared wt0.
-            self.params["gw_h_eq"] = self.h[:, :1, :1].copy()
+            # offset as its own long-term table instead of draining back to the shared wt0. A
+            # member drawn above the land surface starts, and stays anchored, at the surface:
+            # otherwise the law releases the excess as return flow on the first step.
+            wt0 = np.broadcast_to(np.asarray(consts.wt0, float), self.shape)[None]
+            self.h = np.minimum(self.h, wt0)
+            self.params["gw_h_eq"] = self.h.copy()
         self.swe = np.zeros((n, *self.shape))
         self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng)
         self.snow_params = snow_params or {}

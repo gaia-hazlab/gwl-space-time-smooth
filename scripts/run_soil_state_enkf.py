@@ -166,6 +166,7 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     if score_cells is not None:
         wells = acc / np.maximum(cnt, 1)[:, None, None]
         wells[cnt == 0] = np.nan
+        wells = (wells, {k: int(n) for k, n in zip(score_windows, cnt)})
     return (pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True),
             wells)
 
@@ -365,7 +366,7 @@ def main():
                                       score_windows=score_windows)
     if score_cells is not None:
         parts = []
-        for pas, arr in (("ol", ol_wells), ("da", da_wells)):
+        for pas, (arr, _) in (("ol", ol_wells), ("da", da_wells)):
             for i, name in enumerate(score_windows):
                 parts.append(pd.DataFrame({
                     "site_no": np.tile(wells_sc["site_no"].astype(str).to_numpy(), cfg.n_members),
@@ -408,7 +409,8 @@ def main():
         "water_table": wt_cfg,
         "score_wells": ({"path": a.score_wells, "n_wells": int(len(score_cells)),
                          "windows": {k: [str(v[0].date()), str(v[1].date())]
-                                     for k, v in score_windows.items()}}
+                                     for k, v in score_windows.items()},
+                         "days_in_window": da_wells[1]}
                         if score_cells is not None else None),
         "obs_sigma_effective": {s: float(SIGMA[g["kind"].iloc[0]] * g["scale"].iloc[0])
                                 for s, g in rescaled.groupby("site")},

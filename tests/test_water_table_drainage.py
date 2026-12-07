@@ -85,12 +85,15 @@ def test_unforced_table_follows_closed_form_recession(dt):
     np.testing.assert_allclose(bf, 0.3 * 1000.0 * (h0 - h[0]), rtol=1e-12)
 
 
-def test_steady_at_reference_recharge():
+@pytest.mark.parametrize("sy", [0.3, 0.1])
+def test_steady_at_reference_recharge(sy):
     """At recharge = R_ref every step, a table that starts at wt0 stays there."""
     from src.models.water_budget import RECHARGE_REF_MM_DAY
     for dt in (1.0, 1.0 / 24.0):
-        c = _one_cell(dt)
-        r = RECHARGE_REF_MM_DAY * dt / 1000.0 / 0.3
+        c = _one_cell(dt, sy=sy)
+        np.testing.assert_allclose(float(c.gw_delta_m), RECHARGE_REF_MM_DAY / 1000.0 * TAU / sy,
+                                   rtol=1e-12)
+        r = RECHARGE_REF_MM_DAY * dt / 1000.0 / sy
         H = linear_reservoir_step(float(c.gw_delta_m), r, float(c.gw_a))
         np.testing.assert_allclose(H, float(c.gw_delta_m), rtol=1e-12)
 
@@ -101,17 +104,18 @@ def test_water_balance_closes(dt):
     every step, to round-off. Cells cover a deep table, a shallow table with capillary rise, a
     table at the surface (exfiltration) and a table below its drainage base."""
     rng = np.random.default_rng(3)
-    shape = (6,)
-    wt0 = np.array([12.0, 1.2, 0.3, 0.05, 4.0, 2.0])
+    shape = (8,)
+    wt0 = np.array([12.0, 1.2, 0.3, 0.05, 4.0, 2.0, 0.5, 0.2])
     c = budget_constants(WP, FC, SAT, wt0, shape, root_depth_m=1.0, dt_days=dt, specific_yield=0.2,
-                         slope_tan=np.linspace(0, 0.6, 6), drainage="linear", gw_tau_days=TAU)
+                         slope_tan=np.linspace(0, 0.6, 8), drainage="linear", gw_tau_days=TAU)
     S = c.Sfc * np.ones(shape)
-    h = np.array([0.0, 0.5, 0.2, 0.0, -2.0, 0.0])
+    S[6] = c.Ssat - 0.5               # near-saturated root zone: capillary rise is cut at Ssat
+    h = np.array([0.0, 0.5, 0.2, 0.0, -2.0, 0.0, 0.0, 0.5])   # cell 7 starts 0.3 m above ground
     n = int(round(200 / dt))
     liquid = rng.gamma(0.4, 30.0 * dt, (n, *shape))
     pet = 3.0 * dt * rng.random((n, *shape))
     sy = 0.2
-    caps = 0.0
+    caps, exfil = 0.0, 0.0
     for k in range(n):
         store0 = S + sy * 1000.0 * h
         S, h, f = water_budget_step(S, h, liquid[k], pet[k], c)
@@ -121,7 +125,10 @@ def test_water_balance_closes(dt):
         assert np.all(f["baseflow"] >= -1e-12)
         assert np.all(c.wt0 - h >= -1e-12)           # never above the land surface
         caps += f["cap_rise"].sum()
+        exfil += f["exfiltration"].sum()
+        assert np.all(f["exfiltration"] <= f["runoff"] + 1e-12)
     assert caps > 0                                  # the shallow cells exercised capillary rise
+    assert exfil > 0                                 # and return flow
 
 
 def test_old_law_creates_capillary_water_and_the_debit_removes_it():
@@ -137,6 +144,27 @@ def test_old_law_creates_capillary_water_and_the_debit_removes_it():
         gap = (S + 300.0 * h) - store0 + f["baseflow"]
         assert f["cap_rise"][0] > 0
         np.testing.assert_allclose(gap, f["cap_rise"] if not debit else 0.0, atol=1e-9)
+
+
+def test_old_law_pinned_to_parent_commit():
+    """hand_anchored outputs on fixed inputs, as computed by the code of commit 29ab772."""
+    rng = np.random.default_rng(42)
+    shape = (4,)
+    wp = np.array([0.08, 0.10, 0.12, 0.09])
+    c = budget_constants(wp, wp + 0.18, wp + 0.38, np.array([2.0, 1.0, 5.0, 8.0]), shape,
+                         dt_days=1.0, hand_m=np.array([0.5, 3.0, 20.0, 150.0]),
+                         slope_tan=np.array([0.0, 0.1, 0.3, 0.6]))
+    S, h = c.Sfc.copy(), np.zeros(shape)
+    liq, pet = rng.gamma(0.5, 12.0, (30, 4)), 1.0 + 2 * rng.random((30, 4))
+    bf, cap = 0.0, 0.0
+    for t in range(30):
+        S, h, f = water_budget_step(S, h, liq[t], pet[t], c)
+        bf, cap = bf + f["baseflow"], cap + f["cap_rise"]
+        assert np.all(f["exfiltration"] == 0)
+    np.testing.assert_allclose(S, [268.56036199, 283.34186766, 300.87937113, 269.2319908], rtol=1e-9)
+    np.testing.assert_allclose(h, [0.29719409, 0.10452989, -0.06320238, -0.21408771], rtol=1e-7)
+    np.testing.assert_allclose(bf, [0.0, 92.29171896, 89.95268849, 89.94320804], rtol=1e-9)
+    np.testing.assert_allclose(cap, [1.07630492, 7.76464479, 0.0, 0.0], rtol=1e-8, atol=1e-12)
 
 
 def test_default_law_is_unchanged():
@@ -160,11 +188,51 @@ def test_whole_series_runner_passes_the_law():
         np.testing.assert_array_equal(f["baseflow"].astype("float32"), wb.baseflow_mm[t])
 
 
-def _filter(sigma, n=6, shape=(5, 4)):
-    c = budget_constants(np.full(shape, WP), np.full(shape, FC), np.full(shape, SAT), 20.0, shape,
-                         dt_days=1.0, drainage="linear", gw_tau_days=TAU)
+def _filter(sigma, n=6, shape=(5, 4), drainage="linear", wt0=20.0):
+    c = budget_constants(np.full(shape, WP), np.full(shape, FC), np.full(shape, SAT), wt0, shape,
+                         dt_days=1.0, drainage=drainage, gw_tau_days=TAU, hand_m=np.full(shape, 30.0))
     spec = PerturbationSpec(coarse_m=3000.0, seed=11, gw_tau_log_sigma=sigma)
     return c, SoilStateEnKF(c, np.ones(shape, bool), 1000.0, 0.0, 0.0, FilterConfig(n_members=n), spec)
+
+
+def test_member_base_matches_each_members_tau_and_sy():
+    """Delta_m * S_y,m / tau_m = R_ref for every member and cell, so the member's long-term level
+    is its equilibrium at the reference recharge."""
+    from src.models.water_budget import RECHARGE_REF_MM_DAY
+    _, f = _filter(0.29, n=8)
+    p = f.params
+    assert np.ptp(p["specific_yield"]) > 0 and np.ptp(p["gw_a"]) > 0
+    np.testing.assert_allclose(p["gw_delta_m"] * p["specific_yield"] * p["gw_a"],
+                               RECHARGE_REF_MM_DAY / 1000.0, rtol=1e-12)
+
+
+def test_member_tau_is_median_preserving_with_the_requested_spread():
+    _, f = _filter(0.29, n=400, shape=(3, 3))
+    ln_tau = np.log(1.0 / f.params["gw_a"][:, 1, 1])
+    assert abs(np.median(ln_tau) - np.log(TAU)) < 0.05
+    assert abs(ln_tau.std() - 0.29) < 0.04
+
+
+def test_linear_law_does_not_change_the_other_random_draws():
+    """tau is drawn after field capacity, drainage time and S_y, so switching the law (and the tau
+    spread) leaves those, and the initial water table, as they were under hand_anchored."""
+    _, old = _filter(0.0, drainage="hand_anchored")
+    _, new = _filter(0.29)
+    for k in ("Sfc", "drain_step", "specific_yield"):
+        np.testing.assert_array_equal(old.params[k], new.params[k])
+    np.testing.assert_array_equal(old.h, new.h)
+
+
+def test_members_drawn_above_ground_start_at_the_surface():
+    """With a shallow wt0 some members are drawn above the land surface. Under the linear law they
+    start, and stay anchored, at the surface, so the first step releases no stored return flow."""
+    c, f = _filter(0.29, n=16, wt0=0.3)
+    assert np.all(f.wt_depth >= 0)
+    np.testing.assert_array_equal(f.params["gw_h_eq"], f.h)
+    z = np.zeros(f.shape)
+    f.forecast(z, np.full(f.shape, 10.0), z, keep_fluxes=("runoff", "baseflow"))
+    assert f.fluxes["runoff"].max() < 1e-6
+    assert f.fluxes["baseflow"].max() <= 3.0 + 1e-4      # at most R_ref: no stored pulse
 
 
 def test_filter_members_recede_to_their_own_level():
@@ -213,8 +281,35 @@ def test_wt0_from_zarr_checks_grid_and_crs(tmp_path):
     assert info["crs"] == "EPSG:5070"
     with pytest.raises(ValueError, match="does not match"):
         wt0_from_zarr(_zarr(tmp_path, xs + 45.0, ys, vals, name="shift.zarr"), "dtw_m", xs, ys, None)
+    with pytest.raises(ValueError, match="does not match"):
+        wt0_from_zarr(_zarr(tmp_path, xs, ys - 90.0, vals, name="yshift.zarr"), "dtw_m", xs, ys, None)
     with pytest.raises(ValueError, match="CRS"):
         wt0_from_zarr(_zarr(tmp_path, xs, ys, vals, epsg=32610, name="utm.zarr"), "dtw_m", xs, ys,
                       None)
     with pytest.raises(KeyError):
         wt0_from_zarr(_zarr(tmp_path, xs, ys, vals, name="v.zarr"), "nope", xs, ys, None)
+
+
+def test_fill_wt0_fills_gaps_and_keeps_the_default_mask():
+    from scripts.soil_state_inputs import fill_wt0
+    m = np.array([[1.0, np.nan, 3.0], [-0.5, 5.0, np.nan]])
+    fb = np.array([[9.0, 9.0, np.nan], [9.0, 9.0, 9.0]])
+    land = np.array([[True, True, True], [True, True, False]])
+    out, n = fill_wt0(m, fb, land)
+    np.testing.assert_array_equal(out, [[1.0, 9.0, np.nan], [-0.5, 5.0, 9.0]])
+    np.testing.assert_array_equal(np.isfinite(out), np.isfinite(fb))   # mask = the default start's
+    assert n == dict(n_gap_filled_land=1, n_dropped_no_twi_land=1, n_above_ground_land=1)
+
+
+def test_capillary_debit_is_the_water_actually_added():
+    """When capillary rise would overfill the root zone it is cut at Ssat; the table gives up only
+    what the root zone took (cap_eff), not the uncut flux. Needs a rise rate above the storage span,
+    so the rate here is far above the default."""
+    c = budget_constants(WP, FC, SAT, 0.5, (1,), root_depth_m=1.0, dt_days=1.0, specific_yield=0.2,
+                         cap_max_mm=1e5, drainage="linear", gw_tau_days=TAU)
+    S, h = np.array([c.Ssat - 2.0]), np.zeros(1)
+    store0 = S + 200.0 * h
+    S, h, f = water_budget_step(S, h, np.zeros(1), np.zeros(1), c)
+    np.testing.assert_allclose(f["cap_rise"], 2.0, rtol=1e-12)       # cut at Ssat
+    np.testing.assert_allclose((S + 200.0 * h) - store0,
+                               -f["baseflow"] - f["runoff"] - f["interflow"] - f["aet"], atol=1e-9)
