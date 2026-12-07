@@ -40,6 +40,13 @@ def stage4_path(directory, t_end):
     return Path(directory) / f"ST4.{t:%Y%m%d%H}.01h.grib"
 
 
+def block_hours(t_end, n=6):
+    """The n hours (labelled by their ends) of the n-hour block holding the hour ending ``t_end``.
+    Blocks end at multiples of n hours UTC (00, 06, 12, 18 for n = 6, the Stage IV 6 h files)."""
+    end = pd.Timestamp(t_end).ceil(f"{n}h")
+    return pd.date_range(end - pd.Timedelta(hours=n - 1), end, freq="h")
+
+
 def grid_of(path):
     """(crs, transform, shape) of a Stage IV GRIB file."""
     import rasterio
@@ -151,11 +158,14 @@ class Stage4Hourly:
     """Stage IV hourly precipitation for a list of hours, remapped to a 90 m grid on demand.
 
     All windows are read once (they are small). ``hour(t)`` is the remapped accumulation of the
-    hour ending ``t`` (mm per hour); ``day_sum(hours)`` remaps the sum of several hours.
-    Cells outside ``valid`` get 0, as in ``soil_state_inputs.Inputs.forcing``. Missing Stage IV
-    values are counted in ``n_missing`` and set to 0 (none in the December 2025 corridor)."""
+    hour ending ``t`` (mm per hour); ``day_sum(hours)`` remaps the sum of several hours;
+    ``block_mean(t, n)`` is the mean hour of the n-hour block (ending at a multiple of n hours
+    UTC) that holds the hour ending ``t``. Cells outside ``valid`` get 0, as in
+    ``soil_state_inputs.Inputs.forcing``. A missing Stage IV value in the window raises, unless
+    ``allow_missing``: then it is counted in ``n_missing`` and read as 0 mm, which W does not
+    renormalise (none in the December 2025 corridor)."""
 
-    def __init__(self, directory, hours, xs, ys, res, valid, sub=5):
+    def __init__(self, directory, hours, xs, ys, res, valid, sub=5, allow_missing=False):
         hours = pd.DatetimeIndex(hours)
         files = [stage4_path(directory, t) for t in hours]
         absent = [f.name for f in files if not f.exists()]
@@ -169,6 +179,10 @@ class Stage4Hourly:
         self.sub = sub
         stack = np.stack([read_window(f, self.window) for f in files])
         self.n_missing = int(np.isnan(stack).sum())
+        if self.n_missing and not allow_missing:
+            bad = [t for t, a in zip(hours, stack) if np.isnan(a).any()]
+            raise ValueError(f"{self.n_missing} missing Stage IV values in {len(bad)} hours, "
+                             f"first {bad[0]}; pass allow_missing=True to read them as 0 mm")
         self.win = {t: np.nan_to_num(a, nan=0.0) for t, a in zip(hours, stack)}
         self.hours = hours
 
@@ -181,6 +195,9 @@ class Stage4Hourly:
 
     def day_sum(self, hours):
         return self._remap(np.sum([self.win[pd.Timestamp(t)] for t in hours], axis=0))
+
+    def block_mean(self, t_end, n=6):
+        return self.day_sum(block_hours(t_end, n)) / n
 
     def mass_check(self, xs, ys):
         """Area check of W on the Stage IV cells entirely inside the grid's footprint."""

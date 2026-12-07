@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 from affine import Affine
 
-from src.data.stage4_regrid import area_weights, interior_cells, mass_check, source_cell_areas
+from src.data.stage4_regrid import (Stage4Hourly, area_weights, block_hours, interior_cells,
+                                    mass_check, source_cell_areas, stage4_path)
 from src.models.forecast import snow_step
 from src.models.soil_state_enkf import (FilterConfig, ForcingPerturber, Obs, PerturbationSpec,
                                         SoilStateEnKF)
@@ -229,7 +230,11 @@ def test_hourly_clock_preserves_daily_totals():
         def day_sum(self, hours):
             return np.sum([hourly_p[pd.Timestamp(t)] for t in hours], axis=0)
 
-    for shape_name in ("diurnal", "flat"):
+        def block_mean(self, t, n=6):
+            return self.day_sum(block_hours(t, n)) / n
+
+    from scripts.soil_state_clock import SHAPES
+    for shape_name in sorted(SHAPES):
         clk = HourlyClock(Inp(), S4(), "2025-11-30T12", "2025-12-03T12", shape=shape_name)
         assert len(clk) == 72 and list(clk.days) == list(days)
         P = np.zeros((3,) + shape)
@@ -249,3 +254,195 @@ def test_hourly_clock_preserves_daily_totals():
             np.testing.assert_allclose(E[i], fields[("pet_mm", d)], rtol=1e-12)
         assert clk.obs_times(pd.Series([pd.Timestamp("2025-12-02")]))[0] == \
             pd.Timestamp("2025-12-02T20:00")
+
+
+def test_hourly_discharge_is_labelled_by_the_hour_it_ends(monkeypatch):
+    import dataretrieval.nwis as nwis
+
+    from src.data.fetch_usgs_discharge import CFS_TO_M3S, fetch_discharge_mm_hour
+
+    t = pd.date_range("2025-12-01T12:15", "2025-12-01T14:00", freq="15min", tz="UTC")
+    q = pd.Series(100.0, index=t)
+    q[t > pd.Timestamp("2025-12-01T13:00", tz="UTC")] = 200.0      # the hour ending 14:00
+    q.iloc[2] = -999999.0                                            # a sentinel, masked
+    iv = pd.DataFrame({"00060": q, "00060_cd": "A", "site_no": "1"}, index=t)
+    info = pd.DataFrame({"site_no": ["1"], "drain_area_va": [1.0]})
+    monkeypatch.setattr(nwis, "get_info", lambda **k: (info, None))
+    monkeypatch.setattr(nwis, "get_iv", lambda **k: (iv, None))
+    out = fetch_discharge_mm_hour(["1"], "2025-12-01", "2025-12-02").set_index("time")
+    mm_h = lambda cfs: cfs * CFS_TO_M3S * 3600.0 / 2.589988e6 * 1000.0
+    assert list(out.index) == [pd.Timestamp("2025-12-01T13:00"), pd.Timestamp("2025-12-01T14:00")]
+    np.testing.assert_allclose(out.loc["2025-12-01T13:00", "q_mm_h"], mm_h(100.0), rtol=1e-12)
+    np.testing.assert_allclose(out.loc["2025-12-01T14:00", "q_mm_h"], mm_h(200.0), rtol=1e-12)
+    assert out.loc["2025-12-01T13:00", "n"] == 3                     # 4 readings, 1 masked
+
+
+def test_hourly_clock_with_held_noise_must_start_at_the_end_of_a_prism_day():
+    from scripts.soil_state_clock import HourlyClock
+
+    class Inp:
+        days = pd.date_range("2025-12-01", "2025-12-03")
+    try:
+        HourlyClock(Inp(), None, "2025-11-30T18", "2025-12-02T12", shape="flat")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("held noise with a start off 12:00 UTC must raise")
+    clk = HourlyClock(Inp(), None, "2025-11-30T18", "2025-12-02T12", shape="flat",
+                      noise_dt_days=1 / 24)
+    assert clk.times[0] == pd.Timestamp("2025-11-30T19")
+
+
+def test_block_hours_are_the_stage4_six_hour_windows():
+    assert list(block_hours("2025-12-01T13")) == list(pd.date_range("2025-12-01T13",
+                                                                     "2025-12-01T18", freq="h"))
+    assert list(block_hours("2025-12-01T18")) == list(block_hours("2025-12-01T13"))
+    assert block_hours("2025-12-02T00")[0] == pd.Timestamp("2025-12-01T19")
+    # the four blocks of a PRISM day are exactly its 24 hours
+    day = pd.Timestamp("2025-12-02")
+    hrs = prism_day_hours(day)
+    got = sorted({t for h in hrs for t in block_hours(h)})
+    assert got == list(hrs)
+
+
+def _write_stage4(directory, hours, values, window_pad=2):
+    """Small GeoTIFFs on the HRAP grid named like Stage IV files (rasterio reads them the same)."""
+    import rasterio
+    xs, ys, res = _corridor_grid(nx=60, ny=50)
+    _, (r0, r1, c0, c1) = area_weights(xs, ys, res, HRAP_CRS, HRAP_TRANSFORM, HRAP_SHAPE, sub=1)
+    r0, c0 = r0 - window_pad, c0 - window_pad
+    shape = (r1 - r0 + window_pad, c1 - c0 + window_pad)
+    tr = HRAP_TRANSFORM * Affine.translation(c0, r0)
+    for t, v in zip(hours, values):
+        a = np.broadcast_to(np.asarray(v, "float32"), shape)
+        with rasterio.open(stage4_path(directory, t), "w", driver="GTiff", height=shape[0],
+                           width=shape[1], count=1, dtype="float32", crs=HRAP_CRS,
+                           transform=tr) as d:
+            d.write(a, 1)
+    return xs, ys, res, shape
+
+
+def test_stage4_hourly_reads_remaps_and_averages_blocks(tmp_path):
+    hours = prism_day_hours(pd.Timestamp("2025-12-02"))
+    rng = np.random.default_rng(4)
+    xs, ys, res, shape = _write_stage4(tmp_path, hours, [0.0] * 24)
+    fields = [rng.gamma(0.5, 2.0, shape).astype("float32") for _ in hours]
+    _write_stage4(tmp_path, hours, fields)
+    valid = np.ones((len(ys), len(xs)), bool)
+    valid[0, :5] = False
+    s4 = Stage4Hourly(tmp_path, hours, xs, ys, res, valid)
+    assert s4.n_missing == 0
+    total = s4.day_sum(hours)
+    np.testing.assert_allclose(sum(s4.hour(t) for t in hours), total, rtol=1e-10, atol=1e-12)
+    blocks = sum(s4.block_mean(t) for t in hours)
+    np.testing.assert_allclose(blocks, total, rtol=1e-10, atol=1e-12)
+    b = s4.block_mean(hours[2])
+    np.testing.assert_allclose(b, s4.day_sum(hours[:6]) / 6, rtol=1e-12)
+    np.testing.assert_array_equal(s4.block_mean(hours[0]), s4.block_mean(hours[5]))
+    assert (total[~valid] == 0).all() and (total[valid] > 0).all()
+
+
+def test_stage4_hourly_raises_on_missing_values(tmp_path):
+    hours = pd.date_range("2025-12-01T13", periods=3, freq="h")
+    xs, ys, res, shape = _write_stage4(tmp_path, hours, [1.0, 9999.0, 2.0])
+    valid = np.ones((len(ys), len(xs)), bool)
+    try:
+        Stage4Hourly(tmp_path, hours, xs, ys, res, valid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a missing Stage IV value must raise")
+    s4 = Stage4Hourly(tmp_path, hours, xs, ys, res, valid, allow_missing=True)
+    r0, r1, c0, c1 = s4.window                 # only the window W reads is checked
+    assert s4.n_missing == (r1 - r0) * (c1 - c0)
+    np.testing.assert_array_equal(s4.hour(hours[1]), 0.0)
+
+
+def test_perturber_without_hold_refuses_to_repeat_a_draw():
+    p = ForcingPerturber(2, (4, 4), 1000.0, PerturbationSpec(coarse_m=2000.0),
+                         np.random.default_rng(0), hold=False)
+    one = np.ones((4, 4))
+    p(one, one, one)
+    try:
+        p(one, one, one, advance=False)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("advance=False without hold must raise")
+
+
+def test_run_with_an_hourly_clock(caplog):
+    """run() steps the hourly clock, assimilates a daily observation at 20:00 UTC of its day,
+    writes fields at 12:00 UTC only, starts from init_state, and logs observations it drops."""
+    import logging
+
+    from scripts.run_soil_state_enkf import run
+    from scripts.soil_state_clock import HourlyClock
+
+    rng, shape, wp, fc, sat, hand = _small_case()
+    days = pd.date_range("2025-12-01", "2025-12-02")
+    temp = {d: np.full(shape, 6.0 + i) for i, d in enumerate(days)}
+    hourly_p = {t: np.full(shape, 0.8 * (t.hour % 5 == 0))
+                for t in pd.date_range("2025-11-30T13", "2025-12-02T12", freq="h")}
+
+    class Inp:
+        theta_wp, theta_fc, theta_sat, wt0 = wp, fc, sat, 3.0
+        valid = np.ones(shape, bool)
+        root_depth_m, slope_tan, res, x0, y0 = 1.0, 0.15, 1000.0, 0.0, 0.0
+        smap_blocks = None
+        sites = pd.DataFrame({"kind": ["insitu", "insitu"], "var": ["theta", "theta"],
+                              "cell": [3 * shape[1] + 3, 8 * shape[1] + 6],
+                              "x": [3000.0, 6000.0], "y": [-3000.0, -8000.0]},
+                             index=pd.Index(["a", "b"], name="site"))
+
+        def field(self, v, d):
+            d = pd.Timestamp(d)
+            if v in ("tmean_c", "tmin_c", "tmax_c"):
+                return temp[d] + {"tmean_c": 0.0, "tmin_c": -3.0, "tmax_c": 3.0}[v]
+            return np.full(shape, 0.5)
+
+    Inp.hand, Inp.days = hand, days
+
+    class S4:
+        def hour(self, t):
+            return hourly_p[pd.Timestamp(t)]
+
+        def day_sum(self, hours):
+            return np.sum([hourly_p[pd.Timestamp(t)] for t in hours], axis=0)
+
+    inp, cfg = Inp(), FilterConfig(n_members=5)
+    spec = PerturbationSpec(coarse_m=4000.0, seed=3)
+    clock = HourlyClock(inp, S4(), "2025-11-30T12", "2025-12-02T12", shape="stage4")
+    init = {"S": np.full((5,) + shape, 250.0), "h": np.full((5,) + shape, -1.5),
+            "swe": np.zeros((5,) + shape)}
+
+    # the same model stepped by hand: run() must give the same open-loop site values
+    c = budget_constants(wp, fc, sat, 3.0, shape, root_depth_m=1.0, dt_days=1 / 24, hand_m=hand,
+                         slope_tan=0.15)
+    f = SoilStateEnKF(c, inp.valid, 1000.0, 0.0, 0.0, cfg, spec, dt_days=1 / 24,
+                      noise_dt_days=1.0)
+    f.S, f.h, f.swe = (init[k].copy() for k in ("S", "h", "swe"))
+    f._fill_invalid()
+    want = []
+    for k in range(len(clock)):
+        f.forecast(*clock.forcing(k))
+        want.append(f.theta.reshape(5, -1)[:, inp.sites["cell"]].mean(0))
+    ol, _, _ = run(inp, cfg, spec, assimilate=False, train={"a"}, rescaled=None, clock=clock,
+                   init_state=init)
+    got = ol.pivot(index="date", columns="site", values="model")[["a", "b"]].to_numpy()
+    np.testing.assert_array_equal(got, np.array(want))
+
+    written = []
+    resc = pd.DataFrame({"site": ["a", "b", "a"], "kind": "insitu",
+                         "date": pd.to_datetime(["2025-12-01", "2025-12-01", "2025-12-02"]),
+                         "value": [0.30, 0.30, 0.30], "scale": 1.0})
+    with caplog.at_level(logging.WARNING):
+        _, diags, _ = run(inp, cfg, spec, assimilate=True, train={"a"}, rescaled=resc,
+                          clock=clock, init_state=init,
+                          out_zarr=lambda i, d, filt: written.append((i, d)))
+    # one training observation in the window, at 20:00 UTC on its day; "b" is held out;
+    # the 2 December one would be at 20:00 UTC, after the run ends at 12:00 UTC
+    assert list(diags["date"]) == [pd.Timestamp("2025-12-01T20:00")]
+    assert list(diags["site"]) == ["a"]
+    assert written == [(0, days[0]), (1, days[1])]
+    assert "1 of 3 observations fall on no step" in caplog.text

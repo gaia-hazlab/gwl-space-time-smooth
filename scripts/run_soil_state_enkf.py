@@ -82,8 +82,11 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     assimilated; the default, ``DailyClock(inp)``, is one PRISM day per step. Site rows are written
     every step, with ``date`` the step label; ``out_zarr`` and ``checkpoints`` act at the end of
     each PRISM day only. ``init_state`` (S, h, swe arrays of shape (members, ny, nx), e.g. a
-    checkpoint) replaces the built-in initial state. ``on_step(k, t, f)`` is called after each
-    step's analysis, with ``keep_fluxes`` passed to ``SoilStateEnKF.forecast``."""
+    checkpoint) replaces the built-in initial state; ``rescaled`` must then hold no observation
+    the state has already assimilated, since ``run`` cannot tell. An observation whose
+    ``clock.obs_times`` is not a step of the clock is never assimilated; ``run`` logs how many.
+    ``on_step(k, t, f)`` is called after each step's analysis, with ``keep_fluxes`` passed to
+    ``SoilStateEnKF.forecast``."""
     clock = clock if clock is not None else DailyClock(inp)
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=clock.dt_days, hand_m=inp.hand,
@@ -99,6 +102,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     writer = out_zarr if out_zarr else None
     B = smap_averaging_matrix(smap_blocks, inp.valid.size)
     obs_at = clock.obs_times(rescaled["date"]) if assimilate else None
+    if assimilate:
+        lost = ~np.asarray(pd.DatetimeIndex(obs_at).isin(pd.DatetimeIndex(clock.times)))
+        if lost.any():
+            log.warning("%d of %d observations fall on no step of the clock and are not "
+                        "assimilated (first %s)", int(lost.sum()), len(lost),
+                        rescaled["date"].iloc[np.flatnonzero(lost)[0]])
     t0 = time.time()
     for k, day in enumerate(clock.times):
         p, tm, pet = clock.forcing(k)

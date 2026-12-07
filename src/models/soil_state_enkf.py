@@ -114,23 +114,29 @@ class ForcingPerturber:
     gives every member exactly the multiplicative precipitation factor, temperature offset and PET
     factor that a daily run with the same seed gives it on that day."""
 
-    def __init__(self, n_members, shape, res_m, spec: PerturbationSpec, rng, noise_dt_days=1.0):
+    def __init__(self, n_members, shape, res_m, spec: PerturbationSpec, rng, noise_dt_days=1.0,
+                 hold=True):
         mk = lambda: CorrelatedNoise(n_members, shape, res_m, spec.coarse_m, spec.tau_days, rng,
                                      dt_days=noise_dt_days)
         self.p, self.t, self.e = mk(), mk(), mk()
         self.spec = spec
+        self.hold = hold               # keep the draw for advance=False (three member-size fields)
         self._draw = None
 
     def __call__(self, precip, tmean, pet, advance=True):
         s = self.spec
         sp, se = s.precip_log_sigma, s.pet_rel_sigma
         if advance or self._draw is None:
+            if not advance and not self.hold:
+                raise ValueError("advance=False needs a perturber built with hold=True")
             # same draws, in the same order, as one call per day always made
-            fp = np.exp(sp * self.p.step() - 0.5 * sp ** 2)
-            dt = s.tmean_sigma_c * self.t.step()
-            fe = np.exp(se * self.e.step() - 0.5 * se ** 2)
-            self._draw = (fp, dt, fe)
-        fp, dt, fe = self._draw
+            draw = (np.exp(sp * self.p.step() - 0.5 * sp ** 2),
+                    s.tmean_sigma_c * self.t.step(),
+                    np.exp(se * self.e.step() - 0.5 * se ** 2))
+            self._draw = draw if self.hold else None
+        else:
+            draw = self._draw
+        fp, dt, fe = draw
         return precip[None] * fp, tmean[None] + dt, pet[None] * fe
 
 
@@ -238,7 +244,7 @@ class SoilStateEnKF:
         self.h = spec.wt0_sigma_m * self.rng.standard_normal((n, 1, 1)) * np.ones(self.shape)
         self.swe = np.zeros((n, *self.shape))
         self.perturb = ForcingPerturber(n, self.shape, self.res, spec, self.rng,
-                                        noise_dt_days=noise_dt)
+                                        noise_dt_days=noise_dt, hold=self.steps_per_draw > 1)
         self.snow_params = snow_params or {}
         self.z = float(np.asarray(consts.z))
         import os

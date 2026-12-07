@@ -12,14 +12,17 @@ before that day's observation time, and every run gets the same observations): t
 window, so nothing here is tuned on the scored data. Observations of the start day are not
 assimilated again; the checkpoint has them.
 
-Step and forcing (one change at a time between runs):
+Step and forcing (each run differs from the one above it in one thing, except where noted):
 
   --step daily  --precip prism            the reference's own forcing, one step per PRISM day
   --step daily  --precip stage4           Stage IV summed over each PRISM day (24 h ending 12Z)
-  --step hourly --precip stage4 --subdaily flat     1/24 of those daily values every hour
-  --step hourly --precip stage4 --subdaily diurnal  Stage IV hourly, diurnal T, daylight PET
+  --step hourly --subdaily flat           1/24 of those daily values every hour
+  --step hourly --subdaily stage4-6h      Stage IV, each 6 h block (ending 00/06/12/18Z) flat
+  --step hourly --subdaily stage4         Stage IV hours; daily-mean temperature, flat PET
+  --step hourly --subdaily diurnal        + cosine temperature day and daylight PET (two changes)
 
-The forcing noise is drawn once per PRISM day in every run (``noise_dt_days`` = 1), so the four
+(``--subdaily`` takes the keys of ``soil_state_clock.SHAPES``; hourly runs always use Stage IV.)
+The forcing noise is drawn once per PRISM day in every run (``noise_dt_days`` = 1), so the
 runs give each member the same perturbation factors; their differences come from the step and the
 forcing. [provisional, chosen by the agent: an hourly AR(1) with the same 3-day memory is the other
 option, ``--noise-step hourly``; it gives each member different noise from the daily run.]
@@ -58,7 +61,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.run_soil_state_enkf import run, score, site_cells, split_sites  # noqa: E402
-from scripts.soil_state_clock import OBS_HOUR_UTC, DailyClock, HourlyClock  # noqa: E402
+from scripts.soil_state_clock import OBS_HOUR_UTC, SHAPES, DailyClock, HourlyClock  # noqa: E402
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
 from src.data.stage4_regrid import Stage4Hourly  # noqa: E402
 from src.models.soil_state_enkf import FilterConfig, PerturbationSpec  # noqa: E402
@@ -110,7 +113,7 @@ def main():
     ap.add_argument("--end-day", default="2025-12-31", help="last PRISM day of the run")
     ap.add_argument("--step", choices=("daily", "hourly"), required=True)
     ap.add_argument("--precip", choices=("prism", "stage4"), default="stage4")
-    ap.add_argument("--subdaily", choices=("diurnal", "flat"), default="diurnal")
+    ap.add_argument("--subdaily", choices=sorted(SHAPES), default="diurnal")
     ap.add_argument("--noise-step", choices=("daily", "hourly"), default="daily")
     ap.add_argument("--obs-hour-utc", type=int, default=OBS_HOUR_UTC)
     ap.add_argument("--last-obs-day", default="2025-12-30",
@@ -289,6 +292,7 @@ def main():
         "label": clock.label, "step": a.step, "dt_days": clock.dt_days,
         "noise_dt_days": clock.noise_dt_days, "precip": a.precip,
         "subdaily": a.subdaily if a.step == "hourly" else None,
+        "obs_hour_utc": a.obs_hour_utc if a.step == "hourly" else 12,
         "start_instant_utc": str(start_instant), "end_instant_utc": str(end_instant),
         "n_steps": len(clock), "init_checkpoint": str(ref / "checkpoints" / f"{init.date()}.npz"),
         "ref_run": str(ref), "bbox_5070": s["bbox_5070"], "members": s["members"],
@@ -299,7 +303,8 @@ def main():
                            f"{a.obs_hour_utc:02d}:00 UTC on D" if a.step == "hourly" else
                            "observation of day D -> end of PRISM day D (12:00 UTC on D)"),
         "obs_assimilated": int(diags["used"].sum()) if len(diags) else 0,
-        "obs_offered": int(len(resc)),
+        "obs_offered": int(resc["site"].isin(train).sum()),      # training rows in the window
+        "obs_rows_in_window": int(len(resc)),                    # training and held-out rows
         "filter": asdict(cfg), "perturbations": asdict(spec),
         "run_seconds": timings, "threads": {k: os.environ.get(k) for k in
                                             ("SOIL_STATE_THREADS", "OMP_NUM_THREADS",

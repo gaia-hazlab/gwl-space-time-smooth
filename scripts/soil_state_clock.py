@@ -20,7 +20,9 @@ Precipitation is the Stage IV accumulation of that hour, remapped to 90 m (``src
 stage4_regrid``). Temperature and PET are PRISM daily values spread over the hours of their PRISM
 day (``src.models.subdaily_forcing``). With ``shape="flat"`` every hour gets 1/24 of the Stage IV
 PRISM-day total, the PRISM daily mean temperature and 1/24 of the daily PET, which isolates the
-effect of the step length from the effect of the sub-daily forcing. A daily-mean observation of
+effect of the step length from the effect of the sub-daily forcing. ``SHAPES`` also holds two steps
+in between: Stage IV hours with the daily-mean temperature and flat PET (``stage4``), and the same
+with each 6 h block of Stage IV hours made flat (``stage4-6h``). A daily-mean observation of
 Pacific calendar day D is assimilated after the step ending ``obs_hour_utc`` on D (default 20:00
 UTC = 12:00 PST, the middle of the day it averages).
 
@@ -66,19 +68,38 @@ class DailyClock:
         return pd.to_datetime(dates)
 
 
+# sub-daily shape presets: (precipitation, temperature, PET)
+SHAPES = {
+    "flat": ("flat", "mean", "flat"),          # the daily forcing, 1/24 per hour: step length only
+    "stage4": ("hourly", "mean", "flat"),      # + Stage IV hourly timing of the rain
+    "stage4-6h": ("6h", "mean", "flat"),       # Stage IV, each 6 h block (ending 00/06/12/18Z) flat
+    "diurnal": ("hourly", "diurnal", "daylight"),  # + cosine temperature day and daylight PET
+}
+
+
 class HourlyClock:
     """One-hour steps from ``start`` (exclusive) to ``end`` (inclusive), both UTC instants.
 
-    ``start`` should be the end of a PRISM day (12:00 UTC), the instant a daily checkpoint holds;
-    ``inp`` must hold the PRISM days of every hour (``prism_day``)."""
+    ``start`` must be the end of a PRISM day (12:00 UTC), the instant a daily checkpoint holds,
+    whenever the noise is held for more than one step: the noise is redrawn by step count, so a
+    start at another hour would put the draws out of step with the PRISM days. ``inp`` must hold
+    the PRISM days of every hour (``prism_day``).
+
+    ``shape`` is one of ``SHAPES``: how precipitation (``flat``: 1/24 of the PRISM-day Stage IV
+    total; ``6h``: the mean of the Stage IV hours of the 6 h block; ``hourly``: the Stage IV
+    hour), temperature (``mean``: PRISM daily mean; ``diurnal``: the cosine day) and PET
+    (``flat``: 1/24; ``daylight``: daylight weights) are spread over the hours of a PRISM day."""
     dt_days = 1.0 / 24.0
     log_every = 24 * 5
 
     def __init__(self, inp, stage4, start, end, shape="diurnal", noise_dt_days=1.0,
                  obs_hour_utc=OBS_HOUR_UTC, label=None):
-        if shape not in ("diurnal", "flat"):
-            raise ValueError("shape is 'diurnal' or 'flat'")
+        if shape not in SHAPES:
+            raise ValueError(f"shape is one of {sorted(SHAPES)}")
         start, end = pd.Timestamp(start), pd.Timestamp(end)
+        if noise_dt_days > self.dt_days and start != start.normalize() + pd.Timedelta(hours=12):
+            raise ValueError("an hourly run with held noise must start at 12:00 UTC, the end of a "
+                             f"PRISM day; got {start}")
         self.times = pd.date_range(start + pd.Timedelta(hours=1), end, freq="h")
         self.pday = prism_day(self.times)
         missing = set(self.pday) - set(inp.days)
@@ -87,13 +108,15 @@ class HourlyClock:
         ends = self.times[self.times.hour == 12]
         self.days = pd.DatetimeIndex(prism_day(ends))          # PRISM days that end in the run
         self.inp, self.stage4, self.shape = inp, stage4, shape
+        self.p_shape, self.t_shape, self.e_shape = SHAPES[shape]
         self.noise_dt_days = float(noise_dt_days)
         self.obs_hour_utc = int(obs_hour_utc)
         self.label = label or f"hourly-{shape}"
         self._day = None
-        X, Y = np.meshgrid(inp.xs, inp.ys)
-        from pyproj import Transformer
-        self.lon, self.lat = Transformer.from_crs(5070, 4326, always_xy=True).transform(X, Y)
+        if self.e_shape == "daylight":
+            X, Y = np.meshgrid(inp.xs, inp.ys)
+            from pyproj import Transformer
+            self.lon, self.lat = Transformer.from_crs(5070, 4326, always_xy=True).transform(X, Y)
 
     def __len__(self):
         return len(self.times)
@@ -104,13 +127,12 @@ class HourlyClock:
         tmean, tmin, tmax, pet = (inp.field(v, day) for v in ("tmean_c", "tmin_c", "tmax_c",
                                                                "pet_mm"))
         self._hours = {t: i for i, t in enumerate(hours)}
-        if self.shape == "diurnal":
+        self._tmean, self._pet = tmean, pet
+        if self.t_shape == "diurnal":
             self._T = diurnal_temperature(tmean, tmin, tmax, hours)
+        if self.e_shape == "daylight":
             self._W = daylight_weights(hours, self.lat, self.lon)
-            self._pet = pet
-        else:
-            self._tmean = tmean
-            self._pet = pet
+        if self.p_shape == "flat":
             self._P = self.stage4.day_sum(hours) / 24.0
         self._day = day
 
@@ -120,14 +142,15 @@ class HourlyClock:
             self._load_day(day)
         i = self._hours[t]
         valid = self.inp.valid
-        if self.shape == "diurnal":
+        if self.p_shape == "hourly":
             p = self.stage4.hour(t)
-            tm = np.where(valid, self._T[i], 0.0)
-            e = np.where(valid, self._pet * self._W[i], 0.0)
+        elif self.p_shape == "6h":
+            p = self.stage4.block_mean(t, 6)
         else:
             p = self._P
-            tm = self._tmean
-            e = self._pet / 24.0
+        tm = np.where(valid, self._T[i], 0.0) if self.t_shape == "diurnal" else self._tmean
+        e = np.where(valid, self._pet * self._W[i], 0.0) if self.e_shape == "daylight" \
+            else self._pet / 24.0
         return p, tm, e
 
     def day_end(self, k):
