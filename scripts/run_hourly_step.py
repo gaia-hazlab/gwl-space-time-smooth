@@ -1,15 +1,17 @@
 """December 2025 soil-state runs at a daily or an hourly step, restarted from a reference run.
 
     PROJ_NETWORK=ON pixi run python scripts/run_hourly_step.py --step hourly --precip stage4 \\
-        --subdaily diurnal --out <dir>
+        --subdaily stage4 --out <dir>
 
 Every run starts from the same state: the reference run's checkpoint at the end of PRISM day
 ``--init-date`` (default 2025-11-30, i.e. 12:00 UTC on 30 November, the instant before the first
 hour of PRISM day 1 December). It uses the reference's members, seed, area and site holdout, and
 assimilates the reference's rescaled observations (``site_series.parquet``) of the days after
 ``--init-date`` up to ``--last-obs-day`` (30 December: the hourly runs end at 12 UTC on 31 December,
-before that day's observation time, and every run gets the same observations): the rescaling was fitted on January-June 2026, outside this
-window, so nothing here is tuned on the scored data. Observations of the start day are not
+before that day's observation time, and every run gets the same observations): the rescaling was
+fitted on January-June 2026, outside this window, so nothing here is tuned on the scored data.
+[provisional, chosen by the agent: the hourly runs reuse the daily reference's rescaling; refitting
+it for the hourly model needs an hourly run outside the scored window.] Observations of the start day are not
 assimilated again; the checkpoint has them.
 
 Step and forcing (each run differs from the one above it in one thing, except where noted):
@@ -18,7 +20,10 @@ Step and forcing (each run differs from the one above it in one thing, except wh
   --step daily  --precip stage4           Stage IV summed over each PRISM day (24 h ending 12Z)
   --step hourly --subdaily flat           1/24 of those daily values every hour
   --step hourly --subdaily stage4-6h      Stage IV, each 6 h block (ending 00/06/12/18Z) flat
-  --step hourly --subdaily stage4         Stage IV hours; daily-mean temperature, flat PET
+  --step hourly --subdaily stage4         Stage IV hours; daily-mean temperature, flat PET (the
+                                         default and the main hourly configuration [provisional,
+                                         chosen by the agent: the cosine day fits SNOTEL hourly
+                                         temperature worse than the flat day])
   --step hourly --subdaily diurnal        + cosine temperature day and daylight PET (two changes)
 
 (``--subdaily`` takes the keys of ``soil_state_clock.SHAPES``; hourly runs always use Stage IV.)
@@ -115,7 +120,7 @@ def main():
     ap.add_argument("--end-day", default="2025-12-31", help="last PRISM day of the run")
     ap.add_argument("--step", choices=("daily", "hourly"), required=True)
     ap.add_argument("--precip", choices=("prism", "stage4"), default="stage4")
-    ap.add_argument("--subdaily", choices=sorted(SHAPES), default="diurnal")
+    ap.add_argument("--subdaily", choices=sorted(SHAPES), default="stage4")
     ap.add_argument("--noise-step", choices=("daily", "hourly"), default="daily")
     ap.add_argument("--obs-hour-utc", type=int, default=OBS_HOUR_UTC)
     ap.add_argument("--last-obs-day", default="2025-12-30",

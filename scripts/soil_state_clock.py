@@ -36,7 +36,9 @@ import pandas as pd
 from src.models.subdaily_forcing import (daylight_weights, diurnal_temperature, prism_day,
                                          prism_day_hours)
 
-OBS_HOUR_UTC = 20       # 12:00 PST: the centre of a Pacific calendar day's daily mean
+# 12:00 PST: the centre of a Pacific calendar day's daily mean. [provisional, chosen by the agent:
+# the alternatives are 12 UTC, the daily run's instant, or a time-averaged operator]
+OBS_HOUR_UTC = 20
 
 
 class DailyClock:
