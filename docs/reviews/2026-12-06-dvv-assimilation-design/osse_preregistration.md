@@ -199,3 +199,29 @@ no result had been seen. X, Y, Z and the pass rule are unchanged.
    instead of over points, for both the level and the change scores. 50 of the 60 qualifying
    points lie near two stations, so the claim's point bootstrap treats correlated points as
    independent. The pre-registered verdict uses the point bootstrap and is unchanged.
+
+3. **Exploratory runs added after the pre-PR review, 2026-12-07, committed before either run
+   started.** Five reviewers read the branch after the claim had failed. All five named the same
+   problem: the synthetic data are referenced to nature's mean stack over September 2025, but the
+   filter predicts dv/v relative to the operator's fixed reference state, so the offset has to
+   absorb the gap. Two runs follow, each E3 with one change. Both are labelled exploratory and
+   neither changes the verdict.
+   (a) **E3r**: `DvvConfig(reference="member_window")`. Each member predicts g (H − H_ref) + o,
+   where H_ref is that member's own mean stack over 2025-09-01 to 2025-09-30, the data's reference
+   window. dv/v cannot be assimilated until the window has closed, so E3r starts on 2025-10-03, the
+   first observation day after it, and does without the September dv/v that E3 used. That follows
+   from the method; I could not avoid it without a second change. Its effective true offset is
+   o_eff plus g_eff times the filter operator's September mean on nature's state.
+   (b) **E3c**: the dv/v data hold the clean signal and the correlated noise only, with no thermal
+   term and no storm artefact. This asks whether the non-hydrological terms in the data cause the
+   failure; one reviewer pointed out that a cooling trend has the sign of recharge.
+   (c) Also from the review, all in `score()`: the fair CRPS (exploratory); distance bins measured
+   from each run's own well network (the E2d and E3d bins had used the primary network's
+   distances); and the diagnostics quoted in `docs/dvv_operator.md`, so each number there comes
+   from `scores.json`.
+   (d) Corrections to this record. The times in the headings above are clock times I noted while
+   working. The commits are the record: fcd606d 14:35:22 (design, X, Y, Z), d44bfb0 14:41:02
+   (changes before the first run), 90c05a8 14:55:56 (item 1), 2de1a8c 15:27:41 (item 2 a and b),
+   a0bbe8f 15:44:07 (item 2 c), all PST on 2026-12-07. The "−0.32 % per m in sediment at 5 m" under
+   "Assimilated band" is the Stage 1 value from before the item 1 fix; the table now gives −0.298.
+   The choice of band is unchanged.

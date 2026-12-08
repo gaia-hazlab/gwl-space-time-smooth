@@ -73,7 +73,19 @@ EXPERIMENTS = {"E1": dict(wells=False, dvv=False, op="base", net="real"),
                # 1e-3 to 5e-3, about the prior water-table spread (1 m) times the 4-8 Hz sediment
                # response; chosen from the prior, not from any score. It does not change the verdict.
                "E3o": dict(wells=True, dvv=True, op="base", net="real", offset_sigma=5e-3,
+                           exploratory=True),
+               # Exploratory, NOT pre-registered: added 2026-12-07 after the pre-PR review
+               # (osse_preregistration.md, "Changes after the first run", item 3), each E3 with one
+               # change. E3r: the filter predicts dv/v relative to each member's own mean stack over
+               # the September reference window, as the data are referenced (DvvConfig.reference =
+               # "member_window"); dv/v is assimilated only after the window closes. E3c: the dv/v
+               # data hold the clean signal and the correlated noise only, no thermal term and no
+               # storm artefact. Neither changes the verdict.
+               "E3r": dict(wells=True, dvv=True, op="base", net="real", reference="member_window",
+                           exploratory=True),
+               "E3c": dict(wells=True, dvv=True, op="base", net="real", obs="clean_noise",
                            exploratory=True)}
+LITH_NAME = {0: "sediment", 1: "fractured bedrock", 2: "young volcanic", 3: "CRBG"}
 
 
 def _inputs():
@@ -370,10 +382,15 @@ def run(out: Path, exp: str):
     opcfg = FILTER_OP[e["op"]]
     op = _operator(st, out, opcfg["n_s"], opcfg["vs30_factor"])
     dcfg = DvvConfig(stack_days=STACK_DAYS,
-                     **({"offset_sigma": e["offset_sigma"]} if "offset_sigma" in e else {}))
+                     **({"offset_sigma": e["offset_sigma"]} if "offset_sigma" in e else {}),
+                     **({"reference": e["reference"]} if "reference" in e else {}))
     f.attach_dvv(op, [np.asarray(x, int) for x in st.footprint], dcfg)
     nx = inp.valid.shape[1]
     days = inp.days
+    member_ref = dcfg.reference == "member_window"
+    dts = pd.DatetimeIndex(days)
+    ref_idx = np.flatnonzero((dts >= REF_START) & (dts <= REF_END))
+    obs_src = nat["obs_dvv"] if e.get("obs", "full") == "full" else nat["clean"] + nat["noise"]
     nd, ns, nb = len(days), len(st), op.n_bands
     ens_wt = np.zeros((nd, N_MEMBERS, len(pts)), "float32")
     ens_th = np.zeros((nd, N_MEMBERS, len(pts)), "float32")
@@ -395,10 +412,10 @@ def run(out: Path, exp: str):
                                np.array([cell]), inp.x0 + (cell % nx) * inp.res,
                                inp.y0 - (cell // nx) * inp.res, str(r.site)))
         dv_obs = []
-        if nat["obs_day"][k]:
+        if nat["obs_day"][k] and (not member_ref or f.dvv_ref is not None):
             for i in range(ns):
                 for b in range(nb):
-                    ob = Obs("dvv", "dvv", float(nat["obs_dvv"][k, i, b]), DVV_SD,
+                    ob = Obs("dvv", "dvv", float(obs_src[k, i, b]), DVV_SD,
                              np.asarray(st.footprint[i], int), float(st.x_5070[i]), float(st.y_5070[i]),
                              str(st.station[i]), station=i, band=b)
                     ye = f.predict(ob)
@@ -416,7 +433,11 @@ def run(out: Path, exp: str):
                                     reason=dg.get("reason", ""), analysis_diag=True))
             elif dg["kind"] == "well":
                 well_rec.append(dict(day=k, used=dg["used"], innov=dg.get("innov", np.nan)))
+        if member_ref and k == ref_idx[0]:
+            f.dvv_reference_start()
         f.push_dvv_history()
+        if member_ref and k == ref_idx[-1]:
+            f.dvv_reference_end()
         wt, th = f.wt_depth.reshape(N_MEMBERS, -1), f.theta.reshape(N_MEMBERS, -1)
         ens_wt[k] = wt[:, pts.cell.to_numpy()]
         ens_th[k] = th[:, pts.cell.to_numpy()]
@@ -438,13 +459,15 @@ def run(out: Path, exp: str):
 # scoring
 # --------------------------------------------------------------------------------------------------
 
-def crps_ensemble(ens, y):
-    """CRPS of an ensemble (..., m, n) against y (..., n), along the member axis -2."""
+def crps_ensemble(ens, y, fair=False):
+    """CRPS of an ensemble (..., m, n) against y (..., n), along the member axis -2. The default is
+    the plain estimator (the pre-registered score); ``fair=True`` divides the spread term by
+    m (m - 1) instead of m^2 (Ferro 2014), which removes its bias for a finite ensemble."""
     a = np.abs(ens - y[..., None, :]).mean(axis=-2)
     m = ens.shape[-2]
     s = np.sort(ens, axis=-2)
     i = np.arange(1, m + 1).reshape((1,) * (ens.ndim - 2) + (m, 1))
-    b = (2 * (2 * i - m - 1) * s).sum(axis=-2) / (2 * m * m)    # 0.5 E|X - X'|
+    b = (2 * (2 * i - m - 1) * s).sum(axis=-2) / (2 * m * (m - 1 if fair else m))   # 0.5 E|X - X'|
     return a - b
 
 
@@ -454,11 +477,12 @@ def _point_scores(run_npz, nat, score_mask):
     y = nat["wt_pts"][score_mask].astype(float)
     yth = nat["th_pts"][score_mask].astype(float)
     crps = crps_ensemble(ew, y).mean(axis=0)
+    crps_fair = crps_ensemble(ew, y, fair=True).mean(axis=0)
     mean = ew.mean(axis=1)
     rmse = np.sqrt(((mean - y) ** 2).mean(axis=0))
     spread = np.sqrt(ew.var(axis=1, ddof=1).mean(axis=0))
     th_rmse = np.sqrt(((eth.mean(axis=1) - yth) ** 2).mean(axis=0))
-    return pd.DataFrame(dict(crps=crps, rmse=rmse, spread=spread, th_rmse=th_rmse))
+    return pd.DataFrame(dict(crps=crps, rmse=rmse, spread=spread, th_rmse=th_rmse, crps_fair=crps_fair))
 
 
 def _compare(a, b, mask, seed=0, n_boot=2000):
@@ -491,6 +515,93 @@ def _compare_cluster(a, b, mask, cluster, seed=0, n_boot=2000):
                 ci95_cluster=[float(lo), float(hi)])
 
 
+def _o_eff(nat, e, days):
+    """Effective true offset of run ``e``'s operator, per station, 4-8 Hz. The stored o_eff fits the
+    clean data against the operator output itself (the fixed reference state); a member-referenced run
+    predicts g (H - mean of H over the reference window) + o, whose offset is o_eff + g_eff x that mean."""
+    opn = EXPERIMENTS[e]["op"]
+    o = nat[f"o_eff_{opn}"]
+    if EXPERIMENTS[e].get("reference") != "member_window":
+        return o
+    ref = np.asarray((days >= REF_START) & (days <= REF_END))
+    return o + nat[f"g_eff_{opn}"] * nat[f"Hf_nature_{opn}"][ref][:, :, ASSIM_BAND].mean(axis=0)
+
+
+def _q(a, ps=(50, 25, 75)):
+    a = np.asarray(a, float)
+    a = a[np.isfinite(a)]
+    return [float(v) for v in np.percentile(a, ps)] if a.size else [np.nan] * len(ps)
+
+
+def _diagnostics(st, pts, nat, runs, S, q, near, days, sm):
+    """Numbers quoted in docs/dvv_operator.md, Section 6 (added after the pre-PR review, so that each
+    is traceable to scores.json). All exploratory; none is part of the pre-registered claim."""
+    lith = st.lithology.to_numpy()
+    clean = nat["clean"][sm][:, :, ASSIM_BAND].std(0)
+    out = {"signal_4_8hz_sd_scoring_days": dict(
+        median_all=float(np.median(clean)), n_stations=int(len(clean)), n_above_2e_4=int((clean > 2e-4).sum()),
+        by_lithology={LITH_NAME.get(int(c), str(c)): dict(n=int((lith == c).sum()),
+                                                         median=float(np.median(clean[lith == c])))
+                      for c in np.unique(lith)}),
+        "median_sd_per_station": {   # same statistic, two windows, for the signal and the thermal term
+            "clean_4_8hz": dict(scoring_days=float(np.median(clean)),
+                                all_days=float(np.median(nat["clean"][:, :, ASSIM_BAND].std(0)))),
+            "thermal": dict(scoring_days=float(np.median(nat["thermal"][sm].std(0))),
+                            all_days=float(np.median(nat["thermal"].std(0))))}}
+    out["effective_truth"] = {
+        k: dict(g_median_min_max=[float(np.median(nat[f"g_eff_{k}"])), float(nat[f"g_eff_{k}"].min()),
+                                  float(nat[f"g_eff_{k}"].max())],
+                o_median_min_max=[float(np.median(nat[f"o_eff_{k}"])), float(nat[f"o_eff_{k}"].min()),
+                                  float(nat[f"o_eff_{k}"].max())])
+        for k in FILTER_OP}
+    strong = clean > 2e-4
+    gt = {}
+    for e, r in runs.items():
+        if not EXPERIMENTS[e]["dvv"]:
+            continue
+        opn = EXPERIMENTS[e]["op"]
+        g_eff = nat[f"g_eff_{opn}"][strong]
+        o_eff = _o_eff(nat, e, days)[strong]
+        g_est = r["g_mean"][-1][strong]
+        g_prior = r["g_mean"][0][strong]          # the drawn prior's ensemble mean (no dv/v on day 0)
+        o_est = r["o_mean"][-1][strong, ASSIM_BAND]
+        ratio = g_est / g_eff
+        gt[e] = dict(n_stations=int(strong.sum()), g_eff_median=float(np.median(g_eff)),
+                     ratio_median_iqr=_q(ratio), frac_within_30pct=float((np.abs(ratio - 1) < 0.3).mean()),
+                     prior_frac_within_30pct=float((np.abs(g_prior / g_eff - 1) < 0.3).mean()),
+                     o_eff_median_min_max=[float(np.median(o_eff)), float(o_eff.min()), float(o_eff.max())],
+                     o_est_median_min_max=[float(np.median(o_est)), float(o_est.min()), float(o_est.max())],
+                     o_corr=float(np.corrcoef(o_eff, o_est)[0, 1]))
+    out["gain_offset_last_day_strong_stations"] = gt
+    # level and change at the qualifying points: filter ensemble mean minus nature (negative: too shallow)
+    sep = np.asarray((days.year == 2025) & (days.month == 9))
+    jan = np.asarray((days.year == 2026) & (days.month == 1))
+    y = nat["wt_pts"].astype(float)
+    mean = {e: r["ens_wt"].astype(float).mean(axis=1) for e, r in runs.items()}
+
+    def _lv(m, mask):
+        return dict(
+            bias_sep=float((m[sep][:, mask] - y[sep][:, mask]).mean()),
+            bias_jan=float((m[jan][:, mask] - y[jan][:, mask]).mean()),
+            change_sep_to_scoring=float(m[sm][:, mask].mean() - m[sep][:, mask].mean()),
+            change_sep_to_jan=float(m[jan][:, mask].mean() - m[sep][:, mask].mean()))
+    out["level_and_change_qualifying"] = dict(
+        nature=dict(change_sep_to_scoring=float(y[sm][:, q].mean() - y[sep][:, q].mean()),
+                    change_sep_to_jan=float(y[jan][:, q].mean() - y[sep][:, q].mean())),
+        **{e: _lv(m, q) for e, m in mean.items()})
+    cl = {}
+    for s_ in np.unique(near[q]):
+        mk = q & (near == s_)
+        name = str(st.station[s_])
+        cl[name] = dict(lithology=LITH_NAME.get(int(lith[s_]), str(lith[s_])), n_points=int(mk.sum()),
+                        nature_change_sep_to_jan=float(y[jan][:, mk].mean() - y[sep][:, mk].mean()),
+                        nature_footprint_wt_sep_jan=[float(nat["fp_wt"][sep, s_].mean()),
+                                                     float(nat["fp_wt"][jan, s_].mean())],
+                        runs={e: dict(crps=float(S[e].crps[mk].mean()), **_lv(m, mk)) for e, m in mean.items()})
+    out["qualifying_by_nearest_station"] = cl
+    return out
+
+
 def score(out: Path):
     st, w, pts = _load_setup(out)
     nat = np.load(out / "nature.npz")
@@ -503,8 +614,9 @@ def score(out: Path):
     allp = np.ones(len(pts), bool)
     res = dict(qualifying_points=int(q.sum()), scoring_days=int(sm.sum()), experiments=list(runs))
     summ = {}
+    dense = {e: EXPERIMENTS[e]["net"] == "dense" for e in runs}
     for e, s in S.items():
-        qq = qd if e.endswith("d") else q
+        qq = qd if dense[e] else q
         summ[e] = {sub: dict(crps=float(s.crps[m].mean()), rmse=float(s.rmse[m].mean()),
                              spread=float(s.spread[m].mean()),
                              spread_skill=float(s.spread[m].mean() / s.rmse[m].mean()),
@@ -515,9 +627,9 @@ def score(out: Path):
     res["qualifying_points_dense"] = int(qd.sum())
     for a, b in (("E3", "E2"), ("E4", "E1"), ("E2", "E1"), ("E3", "E1"), ("E5", "E2"), ("E5", "E3"),
                  ("E5a", "E2"), ("E5b", "E2"), ("E3d", "E2d"), ("E2d", "E1"), ("E3d", "E3"),
-                 ("E3o", "E2"), ("E3o", "E3")):
+                 ("E3o", "E2"), ("E3o", "E3"), ("E3r", "E2"), ("E3r", "E3"), ("E3c", "E2"), ("E3c", "E3")):
         if a in S and b in S:
-            qq = qd if (a.endswith("d") or b.endswith("d")) else q
+            qq = qd if (dense[a] or dense[b]) else q
             comps[f"{a}_vs_{b}"] = {"qualifying": _compare(S[a], S[b], qq), "all": _compare(S[a], S[b], allp)}
     res["comparisons"] = comps
     if "E3_vs_E2" in comps:
@@ -533,12 +645,12 @@ def score(out: Path):
         res["claim"] = dict(verdict=verdict, **cq)
     # distance bins
     bins = [0, 1, 2, 3, 5, 10, 100]
-    far = (pts.d_well_km > X_KM).to_numpy()
     rows = []
-    for e, s in S.items():
+    for e, s in S.items():                        # "far" from the wells of the run's own network
+        far = (pts.d_well_dense_km if dense[e] else pts.d_well_km).to_numpy() > X_KM
         for lo, hi in zip(bins[:-1], bins[1:]):
             m = far & (pts.d_sta_km >= lo).to_numpy() & (pts.d_sta_km < hi).to_numpy()
-            rows.append(dict(exp=e, d_sta_lo=lo, d_sta_hi=hi, n=int(m.sum()), crps=float(s.crps[m].mean()) if m.any() else np.nan,
+            rows.append(dict(exp=e, network="dense" if dense[e] else "real", d_sta_lo=lo, d_sta_hi=hi, n=int(m.sum()), crps=float(s.crps[m].mean()) if m.any() else np.nan,
                              rmse=float(s.rmse[m].mean()) if m.any() else np.nan))
     pd.DataFrame(rows).to_csv(out / "crps_by_station_distance.csv", index=False)
     res["crps_by_station_distance_far_from_wells"] = rows
@@ -563,7 +675,7 @@ def score(out: Path):
                      rejected=int((~ad.used.astype(bool)).sum()) if len(ad) else 0)
         r = runs[e]
         opn = EXPERIMENTS[e]["op"]
-        g_eff, o_eff = nat[f"g_eff_{opn}"], nat[f"o_eff_{opn}"]
+        g_eff, o_eff = nat[f"g_eff_{opn}"], _o_eff(nat, e, days)
         sig = nat["clean"][sm][:, :, ASSIM_BAND].std(0)
         g_last = r["g_mean"][-1]
         strong = sig > 2e-4
@@ -590,7 +702,8 @@ def score(out: Path):
                                    rmse=np.sqrt(((ec.mean(1) - yc) ** 2).mean(0))))
     near = np.argmin(np.hypot(pts.x.to_numpy()[:, None] - st.x_5070.to_numpy()[None],
                               pts.y.to_numpy()[:, None] - st.y_5070.to_numpy()[None]), axis=1)
-    pairs = (("E3", "E2"), ("E4", "E1"), ("E5", "E2"), ("E5a", "E2"), ("E5b", "E2"), ("E3o", "E2"), ("E3o", "E3"))
+    pairs = (("E3", "E2"), ("E4", "E1"), ("E5", "E2"), ("E5a", "E2"), ("E5b", "E2"), ("E3o", "E2"), ("E3o", "E3"),
+             ("E3r", "E2"), ("E3r", "E3"), ("E3c", "E2"), ("E3c", "E3"))
     res["exploratory_cluster_bootstrap"] = {
         "note": ("not pre-registered; the claim's bootstrap resamples points, but the qualifying points "
                  "cluster near a few stations; this resamples nearest-station clusters instead"),
@@ -603,6 +716,15 @@ def score(out: Path):
                         for a, b in pairs if a in chg and b in chg}}
     res["exploratory_cluster_bootstrap"]["change_since_sep"] = {
         f"{a}_vs_{b}": _compare_cluster(chg[a], chg[b], q, near) for a, b in pairs if a in chg and b in chg}
+    # Exploratory, NOT pre-registered (added after the pre-PR review): the fair CRPS (finite-ensemble
+    # correction) for the same comparisons, so the plain estimator's bias can be judged.
+    Sf = {e: s.assign(crps=s.crps_fair) for e, s in S.items()}
+    res["exploratory_fair_crps"] = {
+        "note": "not pre-registered; fair CRPS (spread term over m(m-1)); the claim uses the plain CRPS",
+        "summary": {e: dict(crps_fair_qualifying=float(s.crps_fair[qd if dense[e] else q].mean()),
+                            crps_fair_all=float(s.crps_fair.mean())) for e, s in S.items()},
+        "comparisons": {f"{a}_vs_{b}": _compare(Sf[a], Sf[b], q) for a, b in pairs if a in Sf and b in Sf}}
+    res["diagnostics"] = _diagnostics(st, pts, nat, runs, S, q, near, days, sm)
     (out / "scores.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: res[k] for k in ("qualifying_points", "claim") if k in res}, indent=1))
     print(json.dumps(res["summary"], indent=1))
