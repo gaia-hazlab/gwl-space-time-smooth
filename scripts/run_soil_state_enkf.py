@@ -40,9 +40,10 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.models.soil_state_enkf import (FilterConfig, Obs, PerturbationSpec,  # noqa: E402
-                                        SoilStateEnKF, rescale_to_model)
+from src.models.soil_state_enkf import (FilterConfig, ForcingPerturber, Obs,  # noqa: E402
+                                        PerturbationSpec, SoilStateEnKF, rescale_to_model)
 from src.models.water_budget import budget_constants  # noqa: E402
+from scripts.soil_state_clock import DailyClock  # noqa: E402
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
 
 log = logging.getLogger("soil_state_enkf")
@@ -60,6 +61,21 @@ def split_sites(sites, frac_holdout, seed):
     return set(sites[~hold]), set(sites[hold])
 
 
+def reseed_forcing_noise(f, seed):
+    """Give filter ``f`` a new forcing-noise stream from ``seed`` and leave everything else alone.
+
+    The members' parameters come from ``spec.seed`` through their own stream and stay as they are,
+    so a checkpoint's states still match them; only the forcing noise changes. The new generator
+    first draws what the filter's own draws before its noise fields (the initial water-table
+    offsets), so ``seed == f.spec.seed`` gives back the filter's own noise stream."""
+    n = f.cfg.n_members
+    f.rng = np.random.default_rng(seed)
+    f.rng.standard_normal((n, 1, 1))
+    f.perturb = ForcingPerturber(n, f.shape, f.res, f.spec, f.rng,
+                                 noise_dt_days=f.steps_per_draw * f.dt_days,
+                                 hold=f.steps_per_draw > 1)
+
+
 def site_cells(inp, df):
     """Flat cell index for each point site; drops sites off the grid or on invalid cells."""
     col = np.round((df["x"].to_numpy() - inp.x0) / inp.res).astype(int)
@@ -71,28 +87,60 @@ def site_cells(inp, df):
     return pd.Series(np.where(ok, flat, -1), index=df.index)
 
 
-def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None):
+def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None,
+        clock=None, init_state=None, keep_fluxes=(), on_step=None, noise_skip=0,
+        noise_seed=None):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
     assimilation diagnostics, and a long DataFrame of every member's value at every point site
-    (for rank histograms and spread-skill)."""
+    (for rank histograms and spread-skill).
+
+    ``clock`` (``scripts.soil_state_clock``) sets the step, the forcing and when observations are
+    assimilated; the default, ``DailyClock(inp)``, is one PRISM day per step. Site rows are written
+    every step, with ``date`` the step label; ``out_zarr`` and ``checkpoints`` act at the end of
+    each PRISM day only. ``init_state`` (S, h, swe arrays of shape (members, ny, nx), e.g. a
+    checkpoint) replaces the built-in initial state; ``rescaled`` must then hold no observation
+    the state has already assimilated, since ``run`` cannot tell. An observation whose
+    ``clock.obs_times`` is not a step of the clock is never assimilated; ``run`` logs how many.
+    ``on_step(k, t, f)`` is called after each step's analysis, with ``keep_fluxes`` passed to
+    ``SoilStateEnKF.forecast``. ``noise_skip`` advances the forcing noise by that many draws
+    before the first step: with a checkpoint as ``init_state`` and the number of daily draws the
+    writing run made before it, the noise continues that run's. ``noise_seed`` (default: none)
+    draws the forcing noise from that seed instead of ``spec.seed`` and keeps the members'
+    parameters (``reseed_forcing_noise``)."""
+    clock = clock if clock is not None else DailyClock(inp)
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
-                         root_depth_m=inp.root_depth_m, dt_days=1.0, hand_m=inp.hand,
+                         root_depth_m=inp.root_depth_m, dt_days=clock.dt_days, hand_m=inp.hand,
                          slope_tan=inp.slope_tan)
-    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec)
+    f = SoilStateEnKF(c, inp.valid, inp.res, inp.x0, inp.y0, cfg, spec, dt_days=clock.dt_days,
+                      noise_dt_days=clock.noise_dt_days)
+    if init_state is not None:
+        f.S, f.h, f.swe = (np.array(init_state[k], dtype="float64") for k in ("S", "h", "swe"))
+        f._fill_invalid()
+    if noise_seed is not None:
+        reseed_forcing_noise(f, noise_seed)
+    if noise_skip:
+        f.perturb.skip(noise_skip)
     rec, diags, mem = [], [], []
     sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
     smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y
     writer = out_zarr if out_zarr else None
     B = smap_averaging_matrix(smap_blocks, inp.valid.size)
+    obs_at = clock.obs_times(rescaled["date"]) if assimilate else None
+    if assimilate:
+        lost = ~np.asarray(pd.DatetimeIndex(obs_at).isin(pd.DatetimeIndex(clock.times)))
+        if lost.any():
+            log.warning("%d of %d observations fall on no step of the clock and are not "
+                        "assimilated (first %s)", int(lost.sum()), len(lost),
+                        rescaled["date"].iloc[np.flatnonzero(lost)[0]])
     t0 = time.time()
-    for k, day in enumerate(inp.days):
-        p, tm, pet = inp.forcing(day)
-        f.forecast(p, tm, pet)
+    for k, day in enumerate(clock.times):
+        p, tm, pet = clock.forcing(k)
+        f.forecast(p, tm, pet, keep_fluxes=keep_fluxes)
         th = f.theta.reshape(cfg.n_members, -1)
         wt = f.wt_depth.reshape(cfg.n_members, -1)
         if assimilate:
             obs = []
-            todays = rescaled[rescaled["date"] == day]
+            todays = rescaled[np.asarray(obs_at == day)]
             for r in todays.itertuples():
                 if r.kind != "smap" and r.site not in train:
                     continue
@@ -106,11 +154,12 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
                                    np.array([s.cell]), s.x, s.y, r.site))
             # point sites first, then SMAP: the precise observations set the structure
             obs.sort(key=lambda o: o.kind == "smap")
-            for dgn in f.assimilate(obs):
-                dgn["date"] = day
-                diags.append(dgn)
-            th = f.theta.reshape(cfg.n_members, -1)
-            wt = f.wt_depth.reshape(cfg.n_members, -1)
+            if obs:          # with none, assimilate() changes nothing; skip its spread pass
+                for dgn in f.assimilate(obs):
+                    dgn["date"] = day
+                    diags.append(dgn)
+                th = f.theta.reshape(cfg.n_members, -1)
+                wt = f.wt_depth.reshape(cfg.n_members, -1)
         cells = sites["cell"].to_numpy()
         is_th = (sites["var"] == "theta").to_numpy()
         mean = np.where(is_th, th[:, cells].mean(0), wt[:, cells].mean(0))
@@ -126,16 +175,19 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
             bt = np.asarray(B @ np.nan_to_num(th.T))                  # (n_pixels, n_members)
             rec.append(pd.DataFrame({"site": smap_blocks.index, "date": day,
                                      "model": bt.mean(1), "spread": bt.std(1)}))
-        if writer is not None:
-            writer(k, day, f)
-        if checkpoints is not None and day in checkpoints:
+        ends = clock.day_end(k)            # (index, PRISM day) at the end of a PRISM day
+        if ends is not None and writer is not None:
+            writer(ends[0], ends[1], f)
+        if ends is not None and checkpoints is not None and ends[1] in checkpoints:
             # full analysis ensemble at the end of this day: the start state of a forecast
             ckpt_dir.mkdir(parents=True, exist_ok=True)
-            np.savez(ckpt_dir / f"{day.date()}.npz", S=f.S.astype("float32"),
+            np.savez(ckpt_dir / f"{ends[1].date()}.npz", S=f.S.astype("float32"),
                      h=f.h.astype("float32"), swe=f.swe.astype("float32"))
-        if k % 10 == 0:
-            log.info("%s day %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
-                     len(inp.days), day.date(), time.time() - t0)
+        if on_step is not None:
+            on_step(k, day, f)
+        if k % clock.log_every == 0:
+            log.info("%s step %d/%d %s (%.0f s)", "DA" if assimilate else "OL", k + 1,
+                     len(clock), day, time.time() - t0)
     return pd.concat(rec, ignore_index=True), pd.DataFrame(diags), pd.concat(mem, ignore_index=True)
 
 

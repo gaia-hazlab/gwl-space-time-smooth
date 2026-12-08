@@ -79,6 +79,53 @@ def _fetch_series(triplet: str, element: str, start: str, end: str) -> pd.Series
     return pd.Series([v.get("value") for v in vals], index=idx, dtype="float64")
 
 
+def fetch_sms_hourly(triplet: str, depths_in, start: str, end: str,
+                     utc_offset_h: float = -8.0) -> pd.DataFrame:
+    """Hourly soil moisture (element ``SMS``, instantaneous reading at the hour) for one station.
+
+    ``depths_in`` are sensor depths in inches (positive); ``start``/``end`` are local
+    'YYYY-MM-DD HH:MM'. AWDB reports SNOTEL hours in local standard time all year; ``time_utc``
+    adds ``-utc_offset_h`` (Pacific: +8 h). Returns long rows: time_utc, depth_m, theta (m3/m3),
+    with values outside 0-60 % dropped. Produced with AI assistance (Claude Code).
+    """
+    import requests
+
+    rows = []
+    for d in depths_in:
+        r = requests.get(f"{_BASE}/data", params={"stationTriplets": triplet,
+                                                  "elements": f"SMS:-{int(d)}:1",
+                                                  "duration": "HOURLY", "beginDate": start,
+                                                  "endDate": end}, timeout=120)
+        if not r.ok or not r.json() or not r.json()[0].get("data"):
+            continue
+        vals = r.json()[0]["data"][0]["values"]
+        t = pd.to_datetime([v["date"] for v in vals]) - pd.Timedelta(hours=utc_offset_h)
+        v = pd.Series([v.get("value") for v in vals], index=t, dtype="float64")
+        v = v[(v >= 0) & (v <= 60)]
+        rows.append(pd.DataFrame({"time_utc": v.index, "depth_m": d * 0.0254, "theta": v / 100.0}))
+    out = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
+        columns=["time_utc", "depth_m", "theta"])
+    return out.assign(station=triplet)
+
+
+def fetch_hourly_element(triplet: str, element: str, start: str, end: str,
+                         utc_offset_h: float = -8.0) -> pd.Series:
+    """Hourly values of one AWDB element (e.g. ``TOBS``, air temperature at the hour, degF) for
+    one station, indexed by UTC time (AWDB hours are local standard time; Pacific: +8 h).
+    ``start``/``end`` are local 'YYYY-MM-DD HH:MM'. Empty Series when there are no data.
+    Produced with AI assistance (Claude Code)."""
+    import requests
+
+    r = requests.get(f"{_BASE}/data", params={"stationTriplets": triplet, "elements": element,
+                                              "duration": "HOURLY", "beginDate": start,
+                                              "endDate": end}, timeout=120)
+    if not r.ok or not r.json() or not r.json()[0].get("data"):
+        return pd.Series(dtype="float64")
+    vals = r.json()[0]["data"][0]["values"]
+    t = pd.to_datetime([v["date"] for v in vals]) - pd.Timedelta(hours=utc_offset_h)
+    return pd.Series([v.get("value") for v in vals], index=t, dtype="float64", name=element)
+
+
 def fetch_station_theta(triplet: str, start: str, end: str) -> pd.DataFrame | None:
     """Depth-weighted, QC'd, monthly root-zone θ (m³/m³) for one station.
 
