@@ -55,7 +55,10 @@ def assimilated_wells(run_dir):
 
 def well_table(run_dir, wells, window="year2025", pas="da"):
     m = pd.read_parquet(Path(run_dir) / "well_scores_members.parquet")
-    m = m[(m["window"] == window) & (m["run"] == pas)]
+    if window not in set(m["window"]):
+        raise SystemExit(f"{run_dir}: no window {window!r} in well_scores_members.parquet "
+                         f"(has {sorted(set(m['window']))})")
+    m = m[(m["window"] == window) & (m["run"] == pas)].copy()
     m["site_no"] = m["site_no"].astype(str)
     rows = []
     obs = wells.set_index("site_no")
@@ -201,11 +204,14 @@ def gauge_table(run_dir):
 def paired_gauges(ref, alt, rng):
     j = ref.merge(alt, on=["site_no", "name"], suffixes=("_ref", "_alt"))
     out = {"n_gauges": int(len(j))}
-    idx_all = np.arange(len(j))
     for k in GAUGE_METRICS:
         d = (j[k + "_alt"] - j[k + "_ref"]).to_numpy()
-        out[k] = dict(mean_diff=float(d.mean()), ci=boot_ci(lambda i: d[i].mean(), idx_all, rng),
-                      improved=int((d < 0).sum()), per_gauge={g: float(v) for g, v in zip(j.site_no, d)})
+        dd = d[np.isfinite(d)]          # a gauge with no recession constant or zero flow is left out
+        out[k] = dict(n=int(len(dd)), mean_diff=float(dd.mean()) if len(dd) else None,
+                      ci=(boot_ci(lambda i: dd[i].mean(), np.arange(len(dd)), rng) if len(dd) > 1
+                          else None),
+                      improved=int((dd < 0).sum()),
+                      per_gauge={g: (float(v) if np.isfinite(v) else None) for g, v in zip(j.site_no, d)})
     return out
 
 
@@ -228,7 +234,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--static-maps", nargs="*", default=[],
                     help="NAME=ZARR (or NAME=terrain): score these starting maps alone at the wells")
-    ap.add_argument("--bbox", type=float, nargs=4, default=[-2000000, 2900000, -1925000, 2985000])
+    ap.add_argument("--bbox", type=float, nargs=4, default=None,
+                    help="grid box for --static-maps; default: bbox_5070 of the reference run")
     ap.add_argument("--train-wells", default=None,
                     help="map-building wells; their median depth is scored as a constant")
     ap.add_argument("--out", required=True)
@@ -269,7 +276,13 @@ def main():
         if ref in gt and n in gt:
             res["paired_gauges"][n] = paired_gauges(gt[ref], gt[n], rng)
     if a.static_maps:
-        st = static_map_errors(dict(m.split("=", 1) for m in a.static_maps), wells, a.bbox)
+        bbox = a.bbox
+        if bbox is None:
+            bbox = json.loads((Path(runs[ref]) / "summary.json").read_text()).get("bbox_5070")
+            if bbox is None:
+                raise SystemExit("--static-maps needs --bbox: the reference run has no bbox_5070")
+        res["static_maps_bbox"] = list(bbox)
+        st = static_map_errors(dict(m.split("=", 1) for m in a.static_maps), wells, bbox)
         res["static_maps"] = {}
         for n, t in st.items():
             e = t["err"].to_numpy()
@@ -314,8 +327,11 @@ def main():
             pg = res["paired_gauges"][n]
             for k in GAUGE_METRICS:
                 q = pg[k]
+                if q["ci"] is None:
+                    lines.append(f"  - {k}: n/a ({q['n']} gauges with a value)")
+                    continue
                 lines.append(f"  - {k}: {q['mean_diff']:+.3f} {fmt(q['ci'], 3)}, better at "
-                             f"{q['improved']}/{pg['n_gauges']} gauges")
+                             f"{q['improved']}/{q['n']} gauges")
     if "static_maps" in res:
         lines += ["", "Starting depth alone, no model, at the same wells:", ""]
         for n, v in res["static_maps"].items():
