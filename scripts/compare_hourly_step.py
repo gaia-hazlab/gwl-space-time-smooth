@@ -18,32 +18,42 @@ Writes to --out:
                           same step (otherwise the snapshots are analyses of different age)
   sites_daily_range.csv   hourly runs: median and largest within-day range at each site
   scores.csv              held-out scores of every run (from each run's scores_heldout.csv)
-  heldout_r_bootstrap.csv held-out stations: open-loop correlation at the observation step, and
-                          a 5-day block bootstrap 95% interval of its difference from daily-stage4
+  heldout_r_bootstrap.csv held-out stations: correlation of the free run at the observation step
+                          and its difference from daily-stage4 (also daily-stage4 interpolated to
+                          20 UTC, hourly runs at 12 UTC), block bootstrap intervals (3, 5, 7, 10
+                          days) and leave-one-block-out range
   innovations.csv         per run and assimilated site: n, mean innovation with a 5-day block
                           standard error, and mean d^2 / (var_y + R)
+  innovations_paired.csv  per run: the same observations' innovation minus daily-stage4's, mean
+                          and 5-day block standard error
   obs_time_offset.csv     per station and hourly run: open-loop theta at 20:00 UTC on D and at
-                          12:00 UTC on D minus the daily-stage4 open loop of day D (12:00 UTC)
-  basin_water.csv         per run and gauge basin: December totals (mm, ensemble mean, open loop)
+                          12:00 UTC on D minus the daily-stage4 free run of day D (12:00 UTC)
+  basin_water.csv         per run and gauge basin: December totals (mm, ensemble mean, free run)
                           of Stage IV or PRISM precipitation, liquid input (rain + melt), runoff,
                           interflow, baseflow and recharge
-  restart_vs_reference.csv  daily-prism against the reference run's December at its sites
-  discharge_lag.csv       per gauge: lag (h) of the best correlation between the model's
-                          streamflow generation and observed discharge, hourly runs; same at
-                          daily resolution for every run
+  restart_vs_reference.csv  daily-prism runs (new noise; --continue-noise) against the reference
+                          run's December analysis at its sites, ensemble mean and members
+  discharge_lag.csv       per gauge: lag (h, -24..72) of the best correlation between the model's
+                          streamflow generation and observed discharge, hourly runs, with two
+                          baselines (basin precipitation, and it through a 2-day linear
+                          reservoir); and the correlation at daily resolution for every run
   discharge_peaks.csv     per gauge and observed December peak (scipy find_peaks): model peak
                           time in a window bounded by the neighbouring peaks, the difference,
                           and whether the model peak sits on the window edge
   runtimes.csv            wall-clock seconds per pass
   station_timing.csv      per SNOTEL station and run: correlation of 6-hour changes in observed
                           soil moisture (hourly AWDB readings, mean of the depths used by the
-                          filter) with 6-hour changes in model theta, at lags -12..+48 h; hourly
-                          runs only, open loop
+                          filter) with 6-hour changes in model theta, at lags -24..+48 h; hourly
+                          runs only, free run
   figures/*.png
 
 Model streamflow generation is runoff + interflow + baseflow over the gauge's basin, ensemble
-mean, open loop, the same step it is made: there is no channel routing, so a positive lag (the
-river peaks after the model) is expected and measures travel time through the network.
+mean, free run, the same step it is made. There is no channel routing; a positive lag (the river
+peaks after the model) would be travel time through the network.
+
+"Free run" is the pass the files call ``ol``: no assimilation from the first December step on.
+It starts from the reference's analysis ensemble at 30 November (the checkpoint), so it is not
+the reference's open loop.
 
 Produced with AI assistance (Claude Code).
 """
@@ -64,9 +74,10 @@ PAIRS = [("daily-prism", "daily-stage4", "precipitation source"),
          ("hourly-stage4", "hourly-diurnal", "diurnal temperature and daylight PET")]
 # categorical slots in a fixed order; a colour follows its run in every figure
 COLORS = {"daily-stage4": "#257de0", "hourly-stage4": "#f47230", "hourly-flat": "#00b894",
-          "hourly-diurnal": "#f2a600", "hourly-stage4-6h": "#ee7fac", "daily-prism": "#6a4ce2",
+          "hourly-diurnal": "#6a4ce2", "hourly-stage4-6h": "#ee7fac", "daily-prism": "#008a17",
           "obs": "#191919", "precip": "#666666"}
 MAX_LAG_H = 72
+MIN_LAG_H = -24
 
 
 def load_run(d):
@@ -107,7 +118,7 @@ def site_kind(site):
 
 
 def basin_q(run):
-    """Ensemble-mean basin streamflow generation and rain, open loop: (time, site_no) rows."""
+    """Ensemble-mean basin streamflow generation and rain, free run: (time, site_no) rows."""
     fl = run["fluxes"]
     fl = fl[fl["run"] == "ol"]
     g = fl.groupby(["time", "site_no"])[["runoff", "interflow", "baseflow", "recharge",
@@ -123,14 +134,23 @@ def obs_daily(q):
     return g[g["n"] == 24]
 
 
-def lag_corr(model, obs, max_lag):
-    """Correlation of obs(t) with model(t - lag), lag = 0..max_lag steps; returns (lags, r)."""
+def lag_corr(model, obs, max_lag, min_lag=0):
+    """Correlation of obs(t) with model(t - lag), lag = min_lag..max_lag steps; returns
+    (lags, r). A positive lag: the observation comes after the model."""
+    lags = np.arange(min_lag, max_lag + 1)
     out = []
-    for lag in range(0, max_lag + 1):
+    for lag in lags:
         m = model.shift(lag)
         ok = m.notna() & obs.notna()
         out.append(np.corrcoef(m[ok], obs[ok])[0, 1] if ok.sum() > 10 else np.nan)
-    return np.arange(max_lag + 1), np.array(out)
+    return lags, np.array(out)
+
+
+def reservoir(x, tau_steps):
+    """Linear reservoir: y_t = a y_(t-1) + (1 - a) x_t, a = exp(-1 / tau_steps)."""
+    from scipy.signal import lfilter
+    a = np.exp(-1.0 / tau_steps)
+    return pd.Series(lfilter([1 - a], [1, -a], np.nan_to_num(x.to_numpy())), index=x.index)
 
 
 def best(r):
@@ -261,6 +281,26 @@ def main():
                                                             (g["var_y"] + g["R"])).mean()),
                          "mean_spread_over_R": float((g["var_y"] / g["R"]).mean())})
     pd.DataFrame(rows).to_csv(out / "innovations.csv", index=False, float_format="%.5g")
+    # paired: the same observation in two runs, so the shared weather cancels
+    rows = []
+    base = runs.get("daily-stage4")
+    if base is not None and len(base["diags"]):
+        bd = base["diags"][base["diags"]["used"]].assign(day=lambda d: d["date"].dt.normalize())
+        for k, r in runs.items():
+            dg = r["diags"]
+            if k == "daily-stage4" or not len(dg):
+                continue
+            dg = dg[dg["used"]].assign(day=lambda d: d["date"].dt.normalize())
+            m = dg.merge(bd, on=["site", "day"], suffixes=("", "_base"))
+            for site, g in m.groupby("site"):
+                d = g["innov"] - g["innov_base"]
+                blk = ((g["day"] - g["day"].min()) // pd.Timedelta(days=5)).to_numpy()
+                bm = d.groupby(blk).mean()
+                rows.append({"run": k, "base": "daily-stage4", "site": site, "n": len(g),
+                             "mean_innov_minus_base": d.mean(),
+                             "se_5day_blocks": bm.std(ddof=1) / np.sqrt(len(bm)),
+                             "n_blocks": len(bm)})
+    pd.DataFrame(rows).to_csv(out / "innovations_paired.csv", index=False, float_format="%.5g")
 
     # open-loop theta at the hourly runs' observation time vs the daily run's (station sites)
     rows = []
@@ -295,19 +335,47 @@ def main():
     bw.to_csv(out / "basin_water.csv", index=False, float_format="%.3f")
 
     # ---- the restart: daily-prism vs the reference run's own December -----------------------
+    # The December free run starts from the reference's analysis, so only the analysis pass is
+    # comparable with the reference's December; daily-prism draws new noise, a run made with
+    # --continue-noise continues the reference's.
     rows = []
     ref_series = Path(a.ref) / "site_series.parquet"
-    if "daily-prism" in runs and ref_series.exists():
+    ref_members = Path(a.ref) / "site_members.parquet"
+    for k in [k for k in runs if k.startswith("daily-prism")]:
+        if not ref_series.exists():
+            break
         ref = pd.read_parquet(ref_series)
         ref["date"] = pd.to_datetime(ref["date"])
-        x = runs["daily-prism"]["steps"].rename(columns={"time": "date"})
-        m = x.merge(ref[["site", "date", "ol", "da"]], on=["site", "date"],
-                    suffixes=("", "_ref"))
+        x = runs[k]["steps"].rename(columns={"time": "date"})
+        m = x.merge(ref[["site", "date", "da"]], on=["site", "date"], suffixes=("", "_ref"))
+        mem = None
+        if ref_members.exists() and (runs[k]["dir"] / "site_members.parquet").exists():
+            rm = pd.read_parquet(ref_members)
+            rm = rm[rm["run"] == "da"].rename(columns={"value": "ref"})
+            rm["date"] = pd.to_datetime(rm["date"])
+            xm = pd.read_parquet(runs[k]["dir"] / "site_members.parquet")
+            xm = xm.rename(columns={"time": "date"})
+            xm["date"] = pd.to_datetime(xm["date"])
+            mem = xm.merge(rm[["site", "date", "member", "ref"]], on=["site", "date", "member"])
+        # the December runs assimilate up to their last observation day; the reference also
+        # assimilated 31 December
+        dg = runs[k]["diags"]
+        last = dg["date"].max().normalize() if len(dg) else m["date"].max()
         for site, g in m.groupby("site"):
-            for col in ("ol", "da"):
-                d = g[col] - g[f"{col}_ref"]
-                rows.append({"site": site, "pass": col, "n_days": int(d.notna().sum()),
-                             "mean_restart_minus_ref": d.mean(), "max_abs_diff": d.abs().max()})
+            d = g["da"] - g["da_ref"]
+            upto = g["date"] <= last
+            row = {"run": k, "noise_skip_draws": runs[k]["summary"].get("noise_skip_draws", 0),
+                   "site": site, "pass": "da", "n_days": int(d.notna().sum()),
+                   "last_obs_day": last.date(), "mean_restart_minus_ref": d.mean(),
+                   "max_abs_diff_mean": d.abs().max(),
+                   "max_abs_diff_mean_to_last_obs_day": d[upto].abs().max()}
+            if mem is not None:
+                gm = mem[mem["site"] == site]
+                dm = (gm["value"] - gm["ref"]).abs()
+                row["n_member_values"] = len(gm)
+                row["max_abs_diff_member"] = float(dm.max())
+                row["max_abs_diff_member_to_last_obs_day"] = float(dm[gm["date"] <= last].max())
+            rows.append(row)
     pd.DataFrame(rows).to_csv(out / "restart_vs_reference.csv", index=False, float_format="%.5g")
 
     # ---- discharge timing ---------------------------------------------------------------------
@@ -326,13 +394,18 @@ def main():
                 continue
             if not is_daily(r):
                 mq = m["q"].reindex(o.index)
-                lags, rr = lag_corr(mq, o, MAX_LAG_H)
-                _, rr_rain = lag_corr(m["precip_in"].reindex(o.index), o, MAX_LAG_H)
-                i, j = best(rr), best(rr_rain)
-                lag_rows.append({"site_no": g, "run": k, "resolution": "hourly",
-                                 "best_lag_h": lags[i] if i is not None else np.nan,
-                                 "r_best": rr[i] if i is not None else np.nan, "r_lag0": rr[0],
-                                 "rain_to_obs_best_lag_h": j if j is not None else np.nan})
+                rain = m["precip_in"].reindex(o.index)
+                row = {"site_no": g, "run": k, "resolution": "hourly"}
+                # the model, and two baselines from the run's own precipitation: the rain itself
+                # and the rain through a 2-day linear reservoir
+                for name, x in (("", mq), ("rain_", rain), ("reservoir2d_", reservoir(rain, 48))):
+                    lags, rr = lag_corr(x, o, MAX_LAG_H, MIN_LAG_H)
+                    i = best(rr)
+                    row[f"{name}best_lag_h"] = lags[i] if i is not None else np.nan
+                    row[f"{name}r_best"] = rr[i] if i is not None else np.nan
+                    row[f"{name}r_lag0"] = rr[list(lags).index(0)]
+                    row[f"{name}best_lag_on_edge"] = i in (0, len(lags) - 1)
+                lag_rows.append(row)
             # daily resolution, every run: model daily total vs observed PRISM-day total
             md = m["q"].groupby(pd.to_datetime(m.index) if is_daily(r)
                                 else (m.index - pd.Timedelta(hours=12)).ceil("D")).sum()
@@ -371,11 +444,17 @@ def main():
             print(ok.groupby("run")["obs_minus_model_h"].describe().round(1))
 
 
-def held_out_r(runs, ref, out, base="daily-stage4", n_boot=2000, block_days=5, seed=0):
-    """Correlation of each run's open loop at the observation step with the held-out stations'
-    observations, and a paired block bootstrap (``block_days`` blocks, resampled with
-    replacement) of the difference from ``base``. Correlation does not change under the linear
-    rescaling the observations carry, so it can compare runs the rescaled RMSE cannot."""
+def held_out_r(runs, ref, out, base="daily-stage4", n_boot=2000, blocks=(3, 5, 7, 10), seed=0):
+    """Correlation of each run's free run at the observation step with the held-out stations'
+    observations, and its paired difference from ``base``: a block bootstrap 95% interval for
+    each block length in ``blocks`` (days), and the smallest and largest difference when one
+    5-day block is left out. All cases use the same days (those every case has). Correlation does
+    not change under the linear rescaling the observations carry, so it can compare runs the
+    rescaled RMSE cannot. With 6-10 blocks the intervals are rough; read them as descriptive.
+
+    Cases: every run at its observation step (daily: 12 UTC on D; hourly: obs_hour_utc on D),
+    every hourly run at 12 UTC on D, and ``base`` interpolated in time to 20 UTC on D
+    (2/3 of D and 1/3 of D + 1), which separates the sampling hour from the step."""
     f = ref / "site_series.parquet"
     if base not in runs or not f.exists():
         return
@@ -383,43 +462,60 @@ def held_out_r(runs, ref, out, base="daily-stage4", n_boot=2000, block_days=5, s
     obs["date"] = pd.to_datetime(obs["date"])
     obs = obs[obs["heldout"] & obs["site"].str.startswith("sm:")][["site", "date", "value"]]
 
-    def at_obs(k, hour=None):
+    def at(k, hour=None):
         r = runs[k]
-        st = r["steps"]
+        st = r["steps"][["site", "time", "ol"]]
         if is_daily(r):
-            st = st.assign(date=st["time"])
-        else:
-            hh = r["summary"].get("obs_hour_utc", 20) if hour is None else hour
-            st = st[st["time"].dt.hour == hh].assign(date=lambda d: d["time"].dt.normalize())
-        return st[["site", "date", "ol"]]
+            if hour is None or hour == 12:
+                return st.rename(columns={"time": "date"})
+            # linear in time between the 12 UTC snapshots of D and D + 1
+            w = (hour - 12) / 24.0
+            nxt = st.assign(time=st["time"] - pd.Timedelta(days=1))
+            m = st.merge(nxt, on=["site", "time"], suffixes=("", "_next"))
+            return m.assign(ol=(1 - w) * m["ol"] + w * m["ol_next"]) \
+                .rename(columns={"time": "date"})[["site", "date", "ol"]]
+        hh = r["summary"].get("obs_hour_utc", 20) if hour is None else hour
+        st = st[st["time"].dt.hour == hh]
+        return st.assign(date=st["time"].dt.normalize())[["site", "date", "ol"]]
 
-    rng = np.random.default_rng(seed)
-    rows = []
-    b = at_obs(base)
-    cases = [(k, None) for k in runs] + [(k, 12) for k in runs if not is_daily(runs[k])]
+    cases = [(k, None) for k in runs] + [(k, 12) for k in runs if not is_daily(runs[k])] + \
+        [(base, 20)]
+    series = {}
     for k, hour in cases:
-        m = at_obs(k, hour).merge(b, on=["site", "date"], suffixes=("", "_base")) \
-            .merge(obs, on=["site", "date"])
+        hh = (12 if hour is None else hour) if is_daily(runs[k]) else \
+            (runs[k]["summary"].get("obs_hour_utc", 20) if hour is None else hour)
+        series[(k, hh, "interpolated" if is_daily(runs[k]) and hh != 12 else "")] = at(k, hour)
+    b = series[(base, 12, "")]
+    common = obs
+    for v in series.values():
+        common = common.merge(v[["site", "date"]], on=["site", "date"])
+    rng = np.random.default_rng(seed)
+    r = lambda x, y: np.corrcoef(x, y)[0, 1]
+    rows = []
+    for (k, hh, note), v in series.items():
+        m = common.merge(v, on=["site", "date"]).merge(b, on=["site", "date"],
+                                                         suffixes=("", "_base"))
         for site, g in m.groupby("site"):
             g = g.sort_values("date").reset_index(drop=True)
-            if len(g) < 10:
-                continue
-            blk = ((g["date"] - g["date"].min()) // pd.Timedelta(days=block_days)).to_numpy()
-            ids = np.unique(blk)
-            idx = [np.flatnonzero(blk == i) for i in ids]
-            r = lambda x, y: np.corrcoef(x, y)[0, 1]
-            r_run, r_base = r(g["ol"], g["value"]), r(g["ol_base"], g["value"])
-            diffs = []
-            for _ in range(n_boot):
-                j = np.concatenate([idx[i] for i in rng.integers(0, len(ids), len(ids))])
-                diffs.append(r(g["ol"].to_numpy()[j], g["value"].to_numpy()[j]) -
-                             r(g["ol_base"].to_numpy()[j], g["value"].to_numpy()[j]))
-            lo, hi = np.nanpercentile(diffs, [2.5, 97.5])
-            rows.append({"run": k, "model_hour_utc": 12 if is_daily(runs[k]) else
-                         (hour or runs[k]["summary"].get("obs_hour_utc", 20)),
-                         "site": site, "n": len(g), "r_ol": r_run, "r_ol_base": r_base,
-                         "diff": r_run - r_base, "diff_ci95_lo": lo, "diff_ci95_hi": hi,
-                         "base": base, "block_days": block_days})
+            x, xb, y = (g[c].to_numpy() for c in ("ol", "ol_base", "value"))
+            row = {"run": k, "model_hour_utc": hh, "note": note, "site": site, "n": len(g),
+                   "first_day": g["date"].min().date(), "last_day": g["date"].max().date(),
+                   "r": r(x, y), "r_base": r(xb, y), "diff": r(x, y) - r(xb, y), "base": base}
+            for L in blocks:
+                blk = ((g["date"] - g["date"].min()) // pd.Timedelta(days=L)).to_numpy()
+                ids = [np.flatnonzero(blk == i) for i in np.unique(blk)]
+                diffs = []
+                for _ in range(n_boot):
+                    j = np.concatenate([ids[i] for i in rng.integers(0, len(ids), len(ids))])
+                    diffs.append(r(x[j], y[j]) - r(xb[j], y[j]))
+                lo, hi = np.nanpercentile(diffs, [2.5, 97.5])
+                row[f"ci95_lo_{L}d"], row[f"ci95_hi_{L}d"], row[f"n_blocks_{L}d"] = lo, hi, len(ids)
+            blk = ((g["date"] - g["date"].min()) // pd.Timedelta(days=5)).to_numpy()
+            lobo = [r(x[blk != i], y[blk != i]) - r(xb[blk != i], y[blk != i])
+                    for i in np.unique(blk)]
+            row["leave_one_5d_block_out_min"], row["leave_one_5d_block_out_max"] = \
+                min(lobo), max(lobo)
+            rows.append(row)
     pd.DataFrame(rows).to_csv(out / "heldout_r_bootstrap.csv", index=False, float_format="%.4g")
 
 
@@ -442,7 +538,7 @@ def station_theta_hourly(path, daily_path):
     return out
 
 
-def station_timing(runs, path, daily_path, out, step_h=6, lags=range(-12, 49)):
+def station_timing(runs, path, daily_path, out, step_h=6, lags=range(-24, 49)):
     obs = station_theta_hourly(path, daily_path)
     rows = []
     for k, r in runs.items():
@@ -465,6 +561,7 @@ def station_timing(runs, path, daily_path, out, step_h=6, lags=range(-12, 49)):
                          "n_hours": int(o.notna().sum()),
                          "best_lag_h": list(lags)[i] if i is not None else np.nan,
                          "r_best": rs[i] if i is not None else np.nan,
+                         "best_lag_on_edge": i in (0, len(rs) - 1),
                          "r_lag0": rs[list(lags).index(0)],
                          "r_lag24": rs[list(lags).index(24)]})
     df = pd.DataFrame(rows)
@@ -508,7 +605,7 @@ def figures(runs, bq, qo, fig_dir, convergence):
                 ax1.plot(m["time"], m["q"], color=COLORS[k], lw=1.2, label=k)
         ax1.set_ylabel("mm/h over the basin")
         ax1.set_title("model streamflow generation (runoff + interflow + baseflow, no routing), "
-                      "ensemble mean, open loop", loc="left", fontsize=11)
+                      "ensemble mean, free run", loc="left", fontsize=11)
         ax1.legend(frameon=False, fontsize=9, loc="upper right")
         fig.autofmt_xdate()
         fig.tight_layout()
@@ -530,7 +627,7 @@ def figures(runs, bq, qo, fig_dir, convergence):
                 kw = dict(marker="o", ms=3, lw=1.2) if is_daily(runs[k]) else dict(lw=1.0)
                 ax.plot(step_end(runs[k], d["time"]), d["ol"], color=COLORS[k], label=k, **kw)
             ax.set_ylabel(site_kind(site))
-            ax.set_title(f"{site}: open loop, ensemble mean (daily run at 12:00 UTC)", loc="left",
+            ax.set_title(f"{site}: free run, ensemble mean (daily run at 12:00 UTC)", loc="left",
                          fontsize=11)
             if site_kind(site).startswith("water"):
                 ax.invert_yaxis()
@@ -553,7 +650,7 @@ def figures(runs, bq, qo, fig_dir, convergence):
             ax.plot(m["time"], m["liquid"].cumsum(), color=COLORS[k], lw=1.6,
                     label=f"{k}: rain + melt")
         ax.set_ylabel("cumulative mm over the basin")
-        ax.set_title(f"{g} Puyallup R nr Electron basin, December 2025, ensemble mean, open loop",
+        ax.set_title(f"{g} Puyallup R nr Electron basin, December 2025, ensemble mean, free run",
                      loc="left", fontsize=11)
         ax.legend(frameon=False, fontsize=9, loc="upper left")
         fig.autofmt_xdate()
@@ -565,13 +662,17 @@ def figures(runs, bq, qo, fig_dir, convergence):
         c = pd.read_csv(convergence)
         fig, ax = plt.subplots(figsize=(6.5, 4.5))
         for (sc, col) in zip(("storm", "mixed", "dry"), ("#257de0", "#f47230", "#00b894")):
-            d = c[(c["scenario"] == sc) & (c["n_steps_per_day"] < 24)]
+            d = c[(c["scenario"] == sc) & (c["n_steps_per_day"] < c["n_steps_per_day"].max())]
+            if "group" in d:
+                d = d[d["group"] == "stations+wells"]
             ax.loglog(24.0 / d["n_steps_per_day"], d["S_mm"], "o-", color=col, lw=1.6, ms=6, label=sc)
-        ax.set_xticks([3, 6, 12, 24])
-        ax.set_xticklabels(["3", "6", "12", "24"])
+        ticks = sorted(set(24.0 / d["n_steps_per_day"]))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f"{t:g}" for t in ticks])
         ax.minorticks_off()
         ax.set_xlabel("step length (h)")
-        ax.set_ylabel("largest |S(step) - S(1 h)| after one day (mm)")
+        ax.set_ylabel(f"largest |S(step) - S({24 / c['n_steps_per_day'].max() * 60:g} min)| "
+                      "after one day (mm)")
         ax.set_title("root-zone storage, 8 corridor cells, constant forcing", loc="left", fontsize=11)
         ax.legend(frameon=False)
         fig.tight_layout()

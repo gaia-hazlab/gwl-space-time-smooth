@@ -16,6 +16,9 @@ at the corridor's three SNOTEL stations, December 2025:
   hourly_error.csv   per station and wet/dry: RMSE of hourly temperature for the flat day and the
                      cosine day, both from PRISM at the station's 90 m cell, and for the cosine
                      built from the station's own daily mean, max and min (shape error only)
+  hour_labels.csv    per station: correlation of Stage IV hourly precipitation at the station
+                     cell with the station's hourly precipitation increments (element PREC),
+                     lags -6..6 h; a peak at 0 says the two sets of hour labels agree
   rain_fraction.csv  per station: December precipitation (Stage IV, station cell) and the share
                      that falls as rain under the model's rain/snow ramp (0 to 4 degC) with the
                      flat day, the cosine day and the observed hourly temperature
@@ -77,7 +80,7 @@ def main():
     lst0 = (hours[0] + pd.Timedelta(hours=LOCAL_UTC_OFFSET_H) - pd.Timedelta(days=1))
     lst1 = (hours[-1] + pd.Timedelta(hours=LOCAL_UTC_OFFSET_H) + pd.Timedelta(days=1))
 
-    win_rows, shape_rows, err_rows, rain_rows = [], [], [], []
+    win_rows, shape_rows, err_rows, rain_rows, label_rows = [], [], [], [], []
     for st in STATIONS:
         site = f"sm:{st}"
         if site not in sites.index:
@@ -94,6 +97,16 @@ def main():
         s4 = Stage4Hourly(a.stage4_dir, hours, np.array([x]), np.array([y]), inp.res,
                           np.ones((1, 1), bool))
         p_h = pd.Series([s4.hour(t)[0, 0] for t in hours], index=hours)
+
+        # hour labels: Stage IV (hour ending t, UTC) against SNOTEL's accumulated precipitation
+        acc = fetch_hourly_element(st, "PREC", f"{lst0:%Y-%m-%d %H:%M}", f"{lst1:%Y-%m-%d %H:%M}")
+        inc = (acc.diff() * 25.4).where(lambda v: v.between(0, 50)).reindex(hours)
+        for lag in range(-6, 7):
+            x = p_h.shift(lag)            # positive lag: the station records after Stage IV
+            ok = x.notna() & inc.notna()
+            label_rows.append({"station": st, "lag_h": lag, "n_hours": int(ok.sum()),
+                               "r": np.corrcoef(x[ok], inc[ok])[0, 1] if ok.sum() > 50
+                               else np.nan})
 
         # which window PRISM's daily max and min belong to
         def stat(window_hours):
@@ -164,6 +177,7 @@ def main():
         e[col] = np.sqrt(e[col])
     e.reset_index().to_csv(out / "hourly_error.csv", index=False, float_format="%.4g")
     pd.DataFrame(rain_rows).to_csv(out / "rain_fraction.csv", index=False, float_format="%.4g")
+    pd.DataFrame(label_rows).to_csv(out / "hour_labels.csv", index=False, float_format="%.4g")
 
     import matplotlib
     matplotlib.use("Agg")
