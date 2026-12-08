@@ -282,14 +282,17 @@ def build_corridor(m, ws: Path, heads_ref: np.ndarray, cbb_path: Path | None, th
                    kh_mult: np.ndarray | None = None, rch_mult: float = 1.0, strt: np.ndarray | None = None,
                    outer_maximum: int = 500, outer_dvclose: float = 1e-2, name: str = "cor",
                    arrays: dict | None = None, keep_col: np.ndarray | None = None, wet_start_ft: float = 0.0,
-                   ims: str = "pr370", continue_run: bool = False):
-    """Write the corridor simulation in ``ws``. ``kh_mult`` multiplies horizontal K per archive
-    layer before thin cells are merged; ``rch_mult`` multiplies recharge. ``strt`` (full regional
+                   ims: str = "pr370", continue_run: bool = False, kv_mult: np.ndarray | None = None):
+    """Write the corridor simulation in ``ws``. ``kh_mult`` and ``kv_mult`` multiply horizontal and
+    vertical K per archive layer before thin cells are merged; the cut conductances use the
+    multiplied horizontal K, since a multiplier applies to the whole unit, outside the cut too.
+    ``rch_mult`` multiplies recharge. ``strt`` (full regional
     shape) overrides the starting heads (default: ``heads_ref``). ``wet_start_ft`` > 0 starts each
     convertible recharge cell (the uppermost active cell of a column) whose starting head is below
-    its bottom at ``min(wet_start_ft, half its thickness)`` above its bottom; a steady-state solution
-    does not depend on its starting heads, only the solver's path to it does. Returns
-    ``(sim, info)``."""
+    its bottom at ``min(wet_start_ft, half its thickness)`` above its bottom. A unique steady-state
+    solution would not depend on the starting heads, only the solver's path to it would; with
+    cells that dry and rewet under Newton, uniqueness is not guaranteed (docs/mf6_corridor.md
+    reports a restart test). Returns ``(sim, info)``."""
     import flopy
 
     a = arrays or regional_arrays(m)
@@ -299,13 +302,14 @@ def build_corridor(m, ws: Path, heads_ref: np.ndarray, cbb_path: Path | None, th
     noflow = (ib != 0) & ~(np.abs(heads_ref) < mc.DRY_ABS)
     active = (ib != 0) & ~noflow
     kh = a["kh"] * (1.0 if kh_mult is None else np.asarray(kh_mult, float).reshape(-1, 1, 1))
+    kv = a["kv"] * (1.0 if kv_mult is None else np.asarray(kv_mult, float).reshape(-1, 1, 1))
     # Horizontal K of a merged cell is weighted by saturated thickness at the regional heads, so
     # placeholder cells that are dry in the regional solution add no transmissivity.
     tops0 = mc.cell_tops(top, botm)
     ok_h = active & (np.abs(heads_ref) < mc.DRY_ABS)
     conv3 = np.broadcast_to(a["laytyp"].reshape(-1, 1, 1) > 0, botm.shape)
     b_sat = np.where(ok_h, mc.saturated_thickness(np.where(ok_h, heads_ref, botm), tops0, botm, conv3), 0.0)
-    mg = mc.merge_thin_cells(top, botm, active, kh, a["kv"], a["laytyp"], threshold_ft, kh_weight_thickness=b_sat)
+    mg = mc.merge_thin_cells(top, botm, active, kh, kv, a["laytyp"], threshold_ft, kh_weight_thickness=b_sat)
     if keep_col is None:
         keep_col = conv.corridor_mask(nrow, ncol, CELL_FT, CELL_FT) & active.any(axis=0)
     # Columns made only of placeholder cells stay thinner than the threshold after merging. Those
@@ -419,7 +423,7 @@ def build_corridor(m, ws: Path, heads_ref: np.ndarray, cbb_path: Path | None, th
 
     keep_cells = active_kept & keep3
     # Removed placeholder-only cells are not neighbours: no cut face is drawn to them.
-    lb = mc.lateral_boundary(keep_cells, active_kept, heads_ref, top, botm, a["kh"], a["laytyp"], CELL_FT, CELL_FT)
+    lb = mc.lateral_boundary(keep_cells, active_kept, heads_ref, top, botm, kh, a["laytyp"], CELL_FT, CELL_FT)
     # MF6 refuses a GHB head below the bottom of its cell. Where the regional head outside is below
     # the bottom of the kept (host) cell, the face gets the regional face flow as a fixed flux.
     cut, flux_faces = [], []

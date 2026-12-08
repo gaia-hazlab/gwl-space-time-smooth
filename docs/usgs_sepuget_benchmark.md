@@ -336,8 +336,8 @@ describes as the December 2008 heads of an earlier run.
 | Period 1 | converged, 33 outer iterations | did not converge in 500 outer iterations |
 | Period 2 | converged, 47 outer iterations | not reached |
 | Period 3 | converged, 76 outer iterations | not reached |
-| Budget discrepancy (rate) | -0.26%, -0.01%, -0.00% | none written |
-| Wall time, one core | 12.7 min | 38 min, then stopped |
+| Budget discrepancy (rate) | -0.26%, -0.01%, -0.00% | -0.00% for the non-converged step of period 1 |
+| Wall time, one core | 12.7 min | 38 min, after which MODFLOW 6 ended the run |
 
 NWT converges to its own head tolerance of 5 ft. MODFLOW 6, with the delta-bar-delta setting that
 solves the steady state, never got its largest head change per outer iteration below 58.6 ft in
@@ -345,8 +345,12 @@ the first time step; it was 104.8 ft at iteration 500. The cells that carried th
 in the last 200 iterations are of two kinds. Some are 0.2 ft placeholder cells with K = 200 ft/d,
 for example in layer 5 at rows 239-243, columns 259-278, where NWT's own head falls by 76-97 ft
 in that first month. Others are thick, high-K cells in layer 5 at rows 218 and 222, columns 36
-and 28 (K 1,971 and 1,643 ft/d), whose starting heads are 0.1 and 11.2 ft above the cell bottom. No MODFLOW 6
-heads were written, so the end-of-run comparison with NWT was not made.
+and 28 (K 1,971 and 1,643 ft/d), whose starting heads are 0.1 and 11.2 ft above the cell bottom.
+After the 500th iteration MODFLOW 6 wrote the heads and budget of that non-converged time step
+and ended the run ("Simulation convergence failure", `mf6/tr_p3/mfsim.lst`). The budget closes
+(-0.00%) although the largest head change in the last iteration was 104.8 ft, so here a closed
+budget says nothing about convergence. Those heads are not a solution, and they were not
+compared with NWT.
 
 So the transient model now converts and MODFLOW 6 accepts it, but it does not yet run. The thin
 cells that limit the steady state (Check 5) are again where the solve stalls, which is one more

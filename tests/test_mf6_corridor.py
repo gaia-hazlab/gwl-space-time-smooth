@@ -103,6 +103,18 @@ def test_convertible_placeholders_join_the_real_cell_and_keep_its_cell_type():
     assert 102.2 / m.kv[11, 0, 0] == pytest.approx(11 * 0.2 / 2000.0 + 100.0 / 0.00154)
 
 
+def test_a_convertible_host_divides_by_its_saturated_thickness():
+    """A 10 ft convertible cell with the water table 4 ft above its bottom, over a 0.2 ft
+    convertible placeholder that is fully saturated. The merged cell keeps the transmissivity at
+    those heads, 5 x 4 + 200 x 0.2 = 60 ft2/d, over the 4.2 ft saturated, not over its 10.2 ft."""
+    top, botm, act, kh, kv = _column([10.0, 0.2], kh=[5.0, 200.0], kv=[0.5, 20.0])
+    w = np.array([4.0, 0.2]).reshape(-1, 1, 1)
+    m = mc.merge_thin_cells(top, botm, act, kh, kv, np.array([1, 1]), 1.0, kh_weight_thickness=w)
+    assert m.host[:, 0, 0].tolist() == [0, 0] and m.icelltype[0, 0, 0] == 1
+    assert m.kh[0, 0, 0] * 4.2 == pytest.approx(5.0 * 4.0 + 200.0 * 0.2)
+    assert 10.2 / m.kv[0, 0, 0] == pytest.approx(10.0 / 0.5 + 0.2 / 20.0)
+
+
 def test_a_column_of_placeholders_only_is_left_thin_and_flagged():
     top, botm, act, kh, kv = _column([0.2, 0.2, 0.2, 0.2])
     m = mc.merge_thin_cells(top, botm, act, kh, kv, np.ones(4, int), threshold_ft=1.0)
@@ -151,13 +163,86 @@ def test_ghb_cut_reproduces_the_parent_heads_inside(tmp_path):
     assert np.abs(h_child[keep] - h_parent[keep]).max() < 1e-6
 
 
-def test_lateral_boundary_skips_dry_and_flagged_neighbours():
+def test_lateral_boundary_leaves_out_dry_and_flagged_neighbours():
     keep = np.zeros((1, 1, 3), bool)
     keep[0, 0, 1] = True
     heads = np.array([[[1e30, 30.0, 5.0]]])
     recs = mc.lateral_boundary(keep, np.ones_like(keep), heads, np.full((1, 3), 50.0),
                                np.full((1, 1, 3), 10.0), np.ones((1, 1, 3)), np.array([1]), 100.0, 100.0)
     assert recs == []                               # flagged on the west, dry (5 < 10) on the east
+
+
+def test_lateral_boundary_uses_face_width_over_centre_distance_on_rectangular_cells():
+    """Cells 100 ft along a row (delr) and 50 ft along a column (delc), confined, T = 10 ft2/d.
+    A face to the next row is 100 ft wide with centres 50 ft apart (C = 20 ft2/d); a face to the
+    next column is 50 ft wide with centres 100 ft apart (C = 5 ft2/d)."""
+    keep = np.zeros((1, 3, 3), bool)
+    keep[0, 1, 1] = True
+    heads = np.full((1, 3, 3), 30.0)
+    recs = mc.lateral_boundary(keep, np.ones_like(keep), heads, np.full((3, 3), 50.0),
+                               np.full((1, 3, 3), 40.0), np.ones((1, 3, 3)), np.array([0]), 100.0, 50.0)
+    cond = {r["outside"]: r["cond"] for r in recs}
+    assert cond == pytest.approx({(0, 0, 1): 20.0, (0, 2, 1): 20.0, (0, 1, 0): 5.0, (0, 1, 2): 5.0})
+
+
+def test_lateral_boundary_leaves_out_a_flagged_confined_neighbour():
+    """In a confined layer a flagged neighbour still has its full thickness, so only the flag
+    check keeps a GHB head of 1e30 out. The other neighbour, with a head below the cell bottom,
+    gets a record (the build turns it into a fixed flux)."""
+    keep = np.zeros((1, 1, 3), bool)
+    keep[0, 0, 1] = True
+    heads = np.array([[[1e30, 30.0, 5.0]]])
+    recs = mc.lateral_boundary(keep, np.ones_like(keep), heads, np.full((1, 3), 50.0),
+                               np.full((1, 1, 3), 10.0), np.ones((1, 1, 3)), np.array([0]), 100.0, 100.0)
+    assert [r["outside"] for r in recs] == [(0, 0, 2)] and recs[0]["bhead"] == 5.0
+
+
+def test_lm_step_holds_a_parameter_on_its_bound_and_matches_bounded_least_squares():
+    """A linear problem whose unbounded optimum puts the first parameter at about 3, above its
+    bound of 1. With negligible damping the active-set step lands on the bounded least-squares
+    solution (scipy's lsq_linear); clipping the unbounded step would not. A parameter that is
+    not free does not move."""
+    from scipy.optimize import lsq_linear
+
+    from scripts import calibrate_mf6_corridor as cal
+
+    rng = np.random.default_rng(3)
+    J = rng.normal(size=(50, 3)) + np.array([1.0, 0.5, 0.0])     # correlated columns
+    d = J @ np.array([3.0, 0.5, -0.2]) + 0.01 * rng.normal(size=50)
+    lo, hi = np.full(3, -1.0), np.full(3, 1.0)
+    x0 = np.zeros(3)
+    xn = cal.lm_step(x0, J, J @ x0 - d, 1e-12, np.ones(3, bool), lo, hi)
+    ref = lsq_linear(J, d, bounds=(lo, hi), tol=1e-12).x
+    assert xn == pytest.approx(ref, abs=1e-8)
+    clipped = np.clip(np.linalg.lstsq(J, d, rcond=None)[0], lo, hi)
+    assert np.abs(clipped - ref).max() > 0.05
+    xf = cal.lm_step(x0, J, J @ x0 - d, 1e-12, np.array([False, True, True]), lo, hi)
+    assert xf[0] == 0.0
+
+
+def test_identifiability_of_a_jacobian_with_orthogonal_columns():
+    """Orthogonal columns of norm 3, 2 and 1 (each over 2 rows of 4): singular values 3, 2, 1, one
+    parameter per singular vector, so identifiability with k vectors is 1 for the k most
+    sensitive parameters and 0 for the rest. A parameter on a bound gets no standard deviation."""
+    from scripts import calibrate_mf6_corridor as cal
+
+    a = np.sqrt(0.5)
+    J = np.zeros((6, 3))
+    J[0:2, 0], J[2:4, 1], J[4:6, 2] = 3 * a, 2 * a, 1 * a
+    r = np.array([1.0, -1.0, 0.5, -0.5, 0.0, 0.0])
+    out = cal.identifiability(J, r, ["p", "q", "s"])
+    assert out["singular_values"] == pytest.approx([3.0, 2.0, 1.0])
+    assert out["condition_number"] == pytest.approx(3.0)
+    assert out["composite_scaled_sensitivity_ft"]["p"] == pytest.approx(np.sqrt(9.0 / 6.0))
+    ident = out["identifiability_by_number_of_singular_vectors"]
+    assert ident["1"] == pytest.approx({"p": 1.0, "q": 0.0, "s": 0.0})
+    assert ident["2"] == pytest.approx({"p": 1.0, "q": 1.0, "s": 0.0})
+    s2 = (r ** 2).sum() / 3
+    assert out["ln_multiplier_sd_independent_residuals"]["s"] == pytest.approx(np.sqrt(s2))
+    out = cal.identifiability(J, r, ["p", "q", "s"], at_bound=np.array([False, True, False]))
+    assert out["ln_multiplier_sd_independent_residuals"]["q"] is None
+    assert out["parameters_at_a_bound"] == ["q"]
+    assert out["ln_multiplier_sd_independent_residuals"]["p"] == pytest.approx(np.sqrt(s2) / 3.0)
 
 
 def test_error_stats_and_groups():
