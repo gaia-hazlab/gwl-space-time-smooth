@@ -211,10 +211,10 @@ def jackknife_ci(stat, groups, level=0.95):
 GAUGE_METRICS = {
     "k_rec_abs_err": lambda s: (s.k_rec_model - s.k_rec_obs).abs(),
     # Lyne-Hollick on model flow against Lyne-Hollick on observed flow: the same separation on both
-    # sides. The model's own baseflow component (BFI_model) is not comparable across the laws,
-    # because the linear law moves return flow from baseflow to runoff.
+    # sides. The two BFI metrics disagreed on the linear law in the 2026-12-07 ablation, so both are
+    # reported.
     "BFI_abs_err": lambda s: (s.BFI_model_filter - s.BFI_obs).abs(),
-    # the model's own baseflow component against the separated observed baseflow, for comparison
+    # the model's own baseflow component against the separated observed baseflow
     "BFI_component_abs_err": lambda s: (s.BFI_model - s.BFI_obs).abs(),
     "augsep_abs_log_ratio": lambda s: np.log(s.Aug_Sep_Q_model / s.Aug_Sep_Q_obs).abs(),
     "dec_abs_log_ratio": lambda s: np.log(s.Dec_Q_model / s.Dec_Q_obs).abs(),

@@ -7,6 +7,7 @@ the shallow corridor wells, it refits the map's random forest on the other block
 TOPMODEL prior) and predicts the left-out wells. It does the same for three simpler starts:
 
   * ``constant``: the median depth of the other blocks' wells;
+  * ``constant_mean``: their mean depth, which, unlike the median, carries no bias by construction;
   * ``terrain``: the filter's default start (TOPMODEL spread around 5 m, ``soil_state_inputs``);
   * ``terrain_offset``: the terrain start shifted by its mean error on the other blocks' wells.
 
@@ -38,7 +39,7 @@ from src.config.domain import DOMAIN  # noqa: E402
 from src.models import baseline_wt_domain as bw  # noqa: E402
 from scripts.score_wt_ablation import boot_ci, jackknife_ci  # noqa: E402
 
-METHODS = ("map", "rf_only", "constant", "terrain", "terrain_offset")
+METHODS = ("map", "rf_only", "constant", "constant_mean", "terrain", "terrain_offset")
 
 
 def main():
@@ -98,6 +99,7 @@ def main():
         pred["rf_only"][te] = p_rf
         pred["map"][te] = conf * p_rf + (1 - conf) * prior
         pred["constant"][te] = np.median(y[tr])
+        pred["constant_mean"][te] = np.mean(y[tr])
         pred["terrain"][te] = terr[te]
         ok = tr & np.isfinite(terr)
         pred["terrain_offset"][te] = terr[te] + np.mean(y[ok] - terr[ok])
@@ -142,6 +144,18 @@ def main():
         res["vs_constant"][m] = dict(d_rmse=float(d_rmse_c(np.arange(len(o)))),
                                      d_rmse_ci_block=boot_ci(d_rmse_c, g, rng),
                                      d_rmse_jackknife=jackknife_ci(d_rmse_c, g))
+    # the same against the mean constant
+    em_ = df["constant_mean"].to_numpy() - o
+    res["vs_constant_mean"] = {}
+    for m in ("map", "rf_only", "terrain_offset"):
+        e = df[m].to_numpy() - o
+
+        def d_rmse_cm(i, e=e):
+            return np.sqrt(np.mean(e[i] ** 2)) - np.sqrt(np.mean(em_[i] ** 2))
+
+        res["vs_constant_mean"][m] = dict(d_rmse=float(d_rmse_cm(np.arange(len(o)))),
+                                          d_rmse_ci_block=boot_ci(d_rmse_cm, g, rng),
+                                          d_rmse_jackknife=jackknife_ci(d_rmse_cm, g))
     res["note"] = ("leave-one-10-km-block-out; map = the confidence blend of baseline_wt_domain; negative "
                    "d_* = the map is better. Produced with AI assistance (Claude Code).")
     (out / "block_cv.json").write_text(json.dumps(res, indent=2))
@@ -151,9 +165,10 @@ def main():
         print(f"map - {m:14s} dRMSE {v['d_rmse_map_minus']:+.2f} {np.round(v['d_rmse_ci_block'], 2)} "
               f"jk {np.round(v['d_rmse_jackknife'][:2], 2)}  dCRMSE {v['d_crmse_map_minus']:+.2f} "
               f"{np.round(v['d_crmse_ci_block'], 2)}  map better in {v['blocks_map_better']}/{res['n_blocks']} blocks")
-    for m, v in res["vs_constant"].items():
-        print(f"{m:15s} - constant dRMSE {v['d_rmse']:+.2f} {np.round(v['d_rmse_ci_block'], 2)} "
-              f"jk {np.round(v['d_rmse_jackknife'][:2], 2)}")
+    for ref in ("vs_constant", "vs_constant_mean"):
+        for m, v in res[ref].items():
+            print(f"{m:15s} {ref[3:]:14s} dRMSE {v['d_rmse']:+.2f} {np.round(v['d_rmse_ci_block'], 2)} "
+                  f"jk {np.round(v['d_rmse_jackknife'][:2], 2)}")
 
 
 if __name__ == "__main__":

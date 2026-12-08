@@ -99,6 +99,10 @@ RECHARGE_REF_MM_DAY = 3.0      # calibrated (D7, #98)
 # gauges, South Prairie Cr 24.8 d and Newaukum Cr 33.2 d. LOG_SIGMA = SD of ln(tau) over those two
 # and the five unregulated glacier-fed gauges (14.2-26.4 d), the per-member spread. Clarks Cr
 # (spring-fed, 170 d, b = 10.5) is excluded. See the script's docstring for the earlier version.
+# Four choices here belong to the user and are [provisional, chosen by the agent], all reversible:
+# the base is anchored to each member's long-term level, not derived from HAND as first planned
+# (docs/soil_state_reanalysis.md, "Why the base is not HAND"); tau comes from the two rain-fed gauges
+# with a rain screen; R_ref sets Delta; S_y = 0.30 is kept from the HAND-anchored calibration.
 GW_TAU_DAYS = 28.7
 GW_TAU_LOG_SIGMA = 0.29
 DRAINAGE_LAWS = ("hand_anchored", "linear")
