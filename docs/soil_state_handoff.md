@@ -10,8 +10,8 @@ Four unattended Claude Code sessions (Opus 5.5; some subagents on Fable 5.2) wor
 14:14 PST on 2026-12-07, each on its own branch and worktree under
 `/var/tmp/gwl-overnight-2026-12-07/wt/<T>`. All four finished on their own: C at 17:09, D at 17:01,
 A at 18:07 and B at 22:07. A fifth session (task Z, which wrote this section) then checked their
-claims, reran their tests and tried the merges. Five PRs are open and nothing is merged. Each task's
-report is `/var/tmp/gwl-overnight-2026-12-07/logs/<T>/REPORT.md`; its outputs are under
+claims, reran their tests and tried the merges. The tasks' five PRs (#373–#377) are open and
+nothing is merged; this section came in #378. Each task's report is `/var/tmp/gwl-overnight-2026-12-07/logs/<T>/REPORT.md`; its outputs are under
 `/data/wsd01/gwl_overnight_2026-12-07/<T>/` (`$OUT_<T>` below). The one-screen summary is
 `/var/tmp/gwl-overnight-2026-12-07/MORNING.md`.
 
