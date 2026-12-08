@@ -33,7 +33,8 @@ ORANGE = ["#fde4d6", "#f9b994", "#f68f5c", "#f47230", "#cf5519", "#9c3e10", "#6b
 GREY = ["#f2f2f2", "#d4d4d4", "#b0b0b0", "#8c8c8c", "#666666", "#444444", "#222222"]
 EXP_STYLE = {"E1": (GREY[4], "--", "E1 open loop"), "E2": (BLUE[5], "-", "E2 wells only"),
              "E3": (ORANGE[4], "-", "E3 wells + dv/v"), "E4": (ORANGE[2], ":", "E4 dv/v only"),
-             "E5": (GREY[6], "-.", "E5 wells + dv/v, mis-specified")}
+             "E5": (GREY[6], "-.", "E5 wells + dv/v, mis-specified"),
+             "E3r": (BLUE[2], "--", "E3r wells + dv/v, member-referenced (exploratory)")}
 TAG = "synthetic OSSE"
 SIZE = (13.333, 7.5)
 DPI = 144
@@ -121,7 +122,7 @@ def fig_dvv_series(out, st, nat, dvv):
         od = nat["obs_day"]
         ax.plot(days[od], 100 * nat["obs_dvv"][od, i, b], "o", ms=4, color=GREY[4],
                 label="synthetic observation")
-        for e in ("E2", "E3"):
+        for e in ("E2", "E3", "E3r"):
             if e not in dvv:
                 continue
             d = dvv[e]
@@ -146,14 +147,14 @@ def fig_wt_series(out, pts, nat, runs):
     for ax, j in zip(np.atleast_1d(axes), idx):
         ax.axvspan(pd.Timestamp(osse.SCORE_START), days[-1], color=GREY[0], lw=0)
         ax.plot(days, nat["wt_pts"][:, j], color="k", lw=2.2, label="nature")
-        for e in ("E1", "E2", "E3"):
+        for e in ("E1", "E2", "E3", "E3r"):
             if e not in runs:
                 continue
             ens = runs[e]["ens_wt"][:, :, j].astype(float)
             c, ls, lab = EXP_STYLE[e]
             m, s = ens.mean(1), ens.std(1, ddof=1)
             ax.plot(days, m, ls, color=c, lw=1.8, label=lab)
-            if e != "E1":
+            if e in ("E2", "E3"):
                 ax.fill_between(days, m - s, m + s, color=c, alpha=0.18, lw=0)
         ax.invert_yaxis()
         ax.set_title(f"withheld point {j}: {pts.d_sta_km[j]:.1f} km to a station,\n"
@@ -196,7 +197,8 @@ def fig_gain_offset(out, st, nat, runs):
     sig = nat["clean"][sm][:, :, osse.ASSIM_BAND].std(0)
     strong = sig > 2e-4
     fig, (a1, a2) = _fig(nrows=1, ncols=2)
-    marks = {"E3": ("o", ORANGE[4]), "E5": ("s", GREY[6]), "E5a": ("^", BLUE[4]), "E5b": ("v", BLUE[6])}
+    marks = {"E3": ("o", ORANGE[4]), "E5": ("s", GREY[6]), "E5a": ("^", BLUE[4]), "E5b": ("v", BLUE[6]),
+             "E3r": ("D", BLUE[2])}
     lim = [0.03, 6]
     for e, (mk, c) in marks.items():
         if e not in runs:
@@ -205,7 +207,8 @@ def fig_gain_offset(out, st, nat, runs):
         ge = nat[f"g_eff_{opn}"]
         g = runs[e]["g_mean"][-1]
         a1.scatter(ge[strong], g[strong], marker=mk, s=70, color=c, edgecolor="k", lw=0.4,
-                   label=f"{e} ({osse.FILTER_OP[opn]['n_s']:.3g} n_s, {osse.FILTER_OP[opn]['vs30_factor']:g} Vs30)")
+                   label=f"{e} ({osse.FILTER_OP[opn]['n_s']:.3g} n_s, {osse.FILTER_OP[opn]['vs30_factor']:g} Vs30)"
+                   + (", exploratory" if osse.EXPERIMENTS[e].get("exploratory") else ""))
         a1.scatter(ge[~strong], g[~strong], marker=mk, s=30, facecolor="none", edgecolor=c, lw=0.8)
     t = np.geomspace(*lim, 50)
     a1.plot(t, t, color="k", lw=1)
@@ -216,16 +219,23 @@ def fig_gain_offset(out, st, nat, runs):
     a1.set_ylabel("estimated gain, last day (ensemble mean)")
     a1.set_title("Gain (filled: nature signal sd > 0.02 %)", fontsize=15)
     a1.legend(fontsize=12, loc="upper left")
-    if "E3" in runs:
-        oe = nat["o_eff_base"] + nat["thermal"][-1]
-        o = runs["E3"]["o_mean"][-1][:, osse.ASSIM_BAND]
-        a2.scatter(100 * oe, 100 * o, s=60, color=ORANGE[4], edgecolor="k", lw=0.4)
-        v = 100 * np.nanmax(np.abs(np.r_[oe, o])) * 1.1
-        a2.plot([-v, v], [-v, v], color="k", lw=1)
-        a2.set_xlim(-v, v); a2.set_ylim(-v, v)
-        a2.set_xlabel("o_eff + thermal term on the last day (%)")
-        a2.set_ylabel("estimated offset, E3, last day (%)")
-        a2.set_title("Offset, 4-8 Hz, E3", fontsize=15)
+    vmax = 0.0
+    for e in ("E3", "E3r"):                  # each against its own effective offset (osse._o_eff)
+        if e not in runs:
+            continue
+        oe = osse._o_eff(nat, e, sm_days) + nat["thermal"][-1]
+        o = runs[e]["o_mean"][-1][:, osse.ASSIM_BAND]
+        mk, c = marks[e]
+        a2.scatter(100 * oe, 100 * o, marker=mk, s=60, color=c, edgecolor="k", lw=0.4,
+                   label=e + (" (exploratory)" if osse.EXPERIMENTS[e].get("exploratory") else ""))
+        vmax = max(vmax, 100 * np.nanmax(np.abs(np.r_[oe, o])) * 1.1)
+    if vmax > 0:
+        a2.plot([-vmax, vmax], [-vmax, vmax], color="k", lw=1)
+        a2.set_xlim(-vmax, vmax); a2.set_ylim(-vmax, vmax)
+        a2.set_xlabel("effective offset + thermal term on the last day (%)")
+        a2.set_ylabel("estimated offset, last day (%)")
+        a2.set_title("Offset, 4-8 Hz", fontsize=15)
+        a2.legend(fontsize=12, loc="upper left")
     fig.suptitle("Synthetic OSSE: estimated gain and offset against their effective true values", fontsize=17)
     _save(fig, out, "osse_gain_offset.png")
 

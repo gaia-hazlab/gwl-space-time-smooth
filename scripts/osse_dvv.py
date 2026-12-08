@@ -533,7 +533,7 @@ def _q(a, ps=(50, 25, 75)):
     return [float(v) for v in np.percentile(a, ps)] if a.size else [np.nan] * len(ps)
 
 
-def _diagnostics(st, pts, nat, runs, S, q, near, days, sm):
+def _diagnostics(out_dir, st, pts, nat, runs, S, q, near, days, sm):
     """Numbers quoted in docs/dvv_operator.md, Section 6 (added after the pre-PR review, so that each
     is traceable to scores.json). All exploratory; none is part of the pre-registered claim."""
     lith = st.lithology.to_numpy()
@@ -599,6 +599,52 @@ def _diagnostics(st, pts, nat, runs, S, q, near, days, sm):
                                                      float(nat["fp_wt"][jan, s_].mean())],
                         runs={e: dict(crps=float(S[e].crps[mk].mean()), **_lv(m, mk)) for e, m in mean.items()})
     out["qualifying_by_nearest_station"] = cl
+    # Added after the pre-PR review, each a check a reviewer named.
+    # (1) ensemble spread and level bias at the qualifying points, by month: does dv/v shrink the
+    #     spread before the scoring window, i.e. read the September data as a level?
+    months = [(2025, 9), (2025, 10), (2025, 11), (2025, 12), (2026, 1)]
+    out["by_month_qualifying"] = {
+        e: {f"{yy}-{mm:02d}": dict(
+            spread=float(np.sqrt(r["ens_wt"][np.asarray((days.year == yy) & (days.month == mm))][:, :, q]
+                                 .astype(float).var(axis=1, ddof=1).mean())),
+            bias=float((mean[e][np.asarray((days.year == yy) & (days.month == mm))][:, q]
+                        - y[np.asarray((days.year == yy) & (days.month == mm))][:, q]).mean()))
+            for yy, mm in months} for e, r in runs.items()}
+    # (2) whiteness of the assimilated band's prior innovations, per station (consecutive observation
+    #     days, 3 days apart), and the per-station NIV; (3) does the offset follow the thermal term?
+    wh = {}
+    for e, r in runs.items():
+        pth = out_dir / f"dvv_{e}.parquet"
+        if not EXPERIMENTS[e]["dvv"] or not pth.exists():
+            continue
+        d = pd.read_parquet(pth)
+        pri = d[(d.get("analysis_diag", pd.Series(False, index=d.index)).fillna(False) == False)  # noqa: E712
+                & (d.band == ASSIM_BAND)].sort_values("day")
+        lag1, niv, rth = [], [], []
+        for s_, x in pri.groupby("station"):
+            inn = (x.obs - x.prior_mean).to_numpy()
+            if len(inn) > 5:
+                lag1.append(np.corrcoef(inn[:-1], inn[1:])[0, 1])
+                niv.append(float(np.mean(inn ** 2 / (x.prior_var.to_numpy() + DVV_SD ** 2))))
+        for s_ in np.flatnonzero(strong):
+            rth.append(np.corrcoef(r["o_mean"][sm][:, s_, ASSIM_BAND], nat["thermal"][sm][:, s_])[0, 1])
+        wh[e] = dict(innov_lag1_autocorr_median_iqr=_q(lag1), niv_per_station_median_iqr=_q(niv),
+                     corr_offset_thermal_scoring_days_median_iqr=_q(rth), n_stations=len(lag1))
+    out["innovations_and_offsets"] = wh
+    # (4) the signal under the material stress exponents (nature's Vs30 factor) instead of n_s = 1/2
+    opm = _operator(st, out_dir, None, NATURE["vs30_factor"])        # nature's kernels, from the cache
+    hm = _trailing_mean(np.stack([opm.band_dvv(i, nat["fp_theta"][:, i], nat["fp_wt"][:, i],
+                                               nat["fp_swe"][:, i]) for i in range(len(st))], axis=1),
+                        STACK_DAYS)[:, :, ASSIM_BAND]
+    ref = np.asarray((days >= REF_START) & (days <= REF_END))
+    sdm = (hm - hm[ref].mean(axis=0))[sm].std(0)
+    out["signal_4_8hz_sd_material_ns"] = dict(
+        n_above_2e_4=int((sdm > 2e-4).sum()), median_all=float(np.median(sdm)),
+        by_lithology={LITH_NAME.get(int(c), str(c)): float(np.median(sdm[lith == c])) for c in np.unique(lith)})
+    # (5) the operator clips depth to water at 0; how close does nature's footprint come?
+    out["nature_footprint_wt"] = dict(min=float(nat["fp_wt"].min()),
+                                      station_days_below_0p5m=int((nat["fp_wt"] < 0.5).sum()),
+                                      station_days_below_1m=int((nat["fp_wt"] < 1.0).sum()))
     return out
 
 
@@ -724,7 +770,7 @@ def score(out: Path):
         "summary": {e: dict(crps_fair_qualifying=float(s.crps_fair[qd if dense[e] else q].mean()),
                             crps_fair_all=float(s.crps_fair.mean())) for e, s in S.items()},
         "comparisons": {f"{a}_vs_{b}": _compare(Sf[a], Sf[b], q) for a, b in pairs if a in Sf and b in Sf}}
-    res["diagnostics"] = _diagnostics(st, pts, nat, runs, S, q, near, days, sm)
+    res["diagnostics"] = _diagnostics(out, st, pts, nat, runs, S, q, near, days, sm)
     (out / "scores.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: res[k] for k in ("qualifying_points", "claim") if k in res}, indent=1))
     print(json.dumps(res["summary"], indent=1))
