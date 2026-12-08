@@ -446,3 +446,34 @@ def test_run_with_an_hourly_clock(caplog):
     assert list(diags["site"]) == ["a"]
     assert written == [(0, days[0]), (1, days[1])]
     assert "1 of 3 observations fall on no step" in caplog.text
+
+
+def test_perturber_skip_continues_the_noise_of_a_longer_run():
+    shape, spec = (9, 8), PerturbationSpec(coarse_m=3000.0)
+    one = np.ones(shape)
+    full = ForcingPerturber(4, shape, 1000.0, spec, np.random.default_rng(7))
+    for _ in range(5):
+        full(one, one, one)
+    want = full(one, one, one)
+    restart = ForcingPerturber(4, shape, 1000.0, spec, np.random.default_rng(7))
+    restart.skip(5)
+    got = restart(one, one, one)
+    for a, b in zip(got, want):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_daily_clock_precip_hook_replaces_only_precipitation():
+    from scripts.soil_state_clock import DailyClock
+
+    days = pd.date_range("2025-12-01", periods=2)
+
+    class Inp:
+        def forcing(self, d):
+            return np.full(2, 1.0), np.full(2, 5.0), np.full(2, 0.3)
+    Inp.days = days
+    clk = DailyClock(Inp(), precip=lambda d: np.full(2, float(d.day)))
+    p, t, e = clk.forcing(1)
+    np.testing.assert_array_equal(p, 2.0)
+    np.testing.assert_array_equal(t, 5.0)
+    np.testing.assert_array_equal(e, 0.3)
+    assert clk.day_end(1) == (1, days[1])

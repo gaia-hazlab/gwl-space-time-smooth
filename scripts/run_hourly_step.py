@@ -33,14 +33,16 @@ covers) and after PRISM day D (12:00 UTC on D) in daily runs.
 
 Outputs in --out:
   summary.json             config, provenance, run times, checks, held-out scores
-  site_steps.parquet       every step, every site: ensemble mean and spread, open loop and analysis
+  site_steps.parquet       every step, every site: ensemble mean and spread, free run ("ol": no
+                           assimilation; it starts from the reference's analysis checkpoint, so it
+                           is not the reference's open loop) and analysis ("da")
   site_members.parquet     every member at every site and step (analysis run)
   basin_fluxes.parquet     every step, per gauge basin and member: basin-mean liquid input, runoff,
                            interflow, baseflow, recharge (mm per step) and the unperturbed precip
   forcing_daily.csv        corridor-mean daily precipitation, PRISM and Stage IV, per PRISM day
   state_daily.zarr         analysis ensemble mean and spread at the end of each PRISM day (no
                            hourly fields)
-  scores_heldout.csv       held-out sites, open loop and analysis
+  scores_heldout.csv       held-out sites, free run and analysis
 
 Produced with AI assistance (Claude Code).
 """
@@ -126,6 +128,13 @@ def main():
     ap.add_argument("--n-wells", type=int, default=10)
     ap.add_argument("--basins", default="data/processed/gauge_basins_corridor.gpkg")
     ap.add_argument("--no-da", action="store_true")
+    ap.add_argument("--seed", type=int, default=None,
+                    help="seed of the members' parameter and forcing perturbations (default: the "
+                         "reference's); the site holdout always uses the reference's seed")
+    ap.add_argument("--continue-noise", action="store_true",
+                    help="advance the forcing noise by the daily draws the reference made before "
+                         "the checkpoint, so it continues the reference's noise (needs the "
+                         "reference's seed and daily noise)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -234,14 +243,22 @@ def main():
             flux_rows.append(pd.DataFrame(rec).assign(run=run_label))
         return hook
 
-    cfg, spec = FilterConfig(n_members=s["members"]), PerturbationSpec(seed=s["seed"])
+    seed = s["seed"] if a.seed is None else a.seed
+    cfg, spec = FilterConfig(n_members=s["members"]), PerturbationSpec(seed=seed)
+    noise_skip = 0
+    if a.continue_noise:
+        if seed != s["seed"] or clock.noise_dt_days != 1.0:
+            raise SystemExit("--continue-noise needs the reference's seed and daily noise")
+        # one draw per PRISM day of the reference's pass, from its first day to the checkpoint
+        noise_skip = int((init - pd.Timestamp(s["window"][0])).days) + 1
     timings = {}
 
     def go(assimilate, label, writer=None):
         t1 = time.time()
         res = run(inp, cfg, spec, assimilate=assimilate, train=train,
                   rescaled=resc if assimilate else None, out_zarr=writer, clock=clock,
-                  init_state=init_state, keep_fluxes=FLUXES, on_step=on_step(label))
+                  init_state=init_state, keep_fluxes=FLUXES, on_step=on_step(label),
+                  noise_skip=noise_skip)
         timings[label] = time.time() - t1
         log.info("%s done in %.0f s", label, timings[label])
         return res
@@ -293,10 +310,12 @@ def main():
         "noise_dt_days": clock.noise_dt_days, "precip": a.precip,
         "subdaily": a.subdaily if a.step == "hourly" else None,
         "obs_hour_utc": a.obs_hour_utc if a.step == "hourly" else 12,
+        "last_obs_day": a.last_obs_day,
         "start_instant_utc": str(start_instant), "end_instant_utc": str(end_instant),
         "n_steps": len(clock), "init_checkpoint": str(ref / "checkpoints" / f"{init.date()}.npz"),
         "ref_run": str(ref), "bbox_5070": s["bbox_5070"], "members": s["members"],
-        "seed": s["seed"], "holdout_fraction": s["holdout_fraction"],
+        "seed": s["seed"], "perturbation_seed": seed, "noise_skip_draws": noise_skip,
+        "holdout_fraction": s["holdout_fraction"],
         "train_sites": sorted(train), "heldout_sites": sorted(hold),
         "probe_wells": probes.reset_index()[["site", "x", "y", "hand_m"]].to_dict("records"),
         "obs_assignment": (f"daily-mean observation of Pacific day D -> step ending "

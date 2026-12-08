@@ -73,7 +73,7 @@ def site_cells(inp, df):
 
 
 def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None,
-        clock=None, init_state=None, keep_fluxes=(), on_step=None):
+        clock=None, init_state=None, keep_fluxes=(), on_step=None, noise_skip=0):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
     assimilation diagnostics, and a long DataFrame of every member's value at every point site
     (for rank histograms and spread-skill).
@@ -86,7 +86,9 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     the state has already assimilated, since ``run`` cannot tell. An observation whose
     ``clock.obs_times`` is not a step of the clock is never assimilated; ``run`` logs how many.
     ``on_step(k, t, f)`` is called after each step's analysis, with ``keep_fluxes`` passed to
-    ``SoilStateEnKF.forecast``."""
+    ``SoilStateEnKF.forecast``. ``noise_skip`` advances the forcing noise by that many draws
+    before the first step: with a checkpoint as ``init_state`` and the number of daily draws the
+    writing run made before it, the noise continues that run's."""
     clock = clock if clock is not None else DailyClock(inp)
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=clock.dt_days, hand_m=inp.hand,
@@ -96,6 +98,8 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     if init_state is not None:
         f.S, f.h, f.swe = (np.array(init_state[k], dtype="float64") for k in ("S", "h", "swe"))
         f._fill_invalid()
+    if noise_skip:
+        f.perturb.skip(noise_skip)
     rec, diags, mem = [], [], []
     sites = inp.sites                      # one row per point site: site, kind, var, cell, x, y
     smap_blocks = inp.smap_blocks          # one row per SMAP pixel: pixel, cells, x, y

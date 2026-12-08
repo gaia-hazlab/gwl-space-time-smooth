@@ -85,9 +85,13 @@ class CorrelatedNoise:
         """The current nodes interpolated to the grid, without advancing in time."""
         return self.Ay @ (self.state @ self.Ax.T)
 
-    def step(self):
+    def advance(self):
+        """One AR(1) step of the coarse nodes, without interpolating to the grid."""
         self.state = self.phi * self.state + np.sqrt(1 - self.phi ** 2) * \
             self.rng.standard_normal(self.state.shape)
+
+    def step(self):
+        self.advance()
         # separable linear interpolation, (m, cy, cx) -> (m, ny, nx), as two matrix products
         return self.Ay @ (self.state @ self.Ax.T)
 
@@ -121,6 +125,16 @@ class ForcingPerturber:
         self.p, self.t, self.e = mk(), mk(), mk()
         self.spec = spec
         self.hold = hold               # keep the draw for advance=False (three member-size fields)
+        self._draw = None
+
+    def skip(self, n_draws):
+        """Advance the noise by ``n_draws`` draws without making fields: after it, the next call
+        gives what call number ``n_draws + 1`` would have given. A restart from a checkpoint uses
+        it to continue the noise of the run that wrote the checkpoint."""
+        for _ in range(int(n_draws)):
+            self.p.advance()
+            self.t.advance()
+            self.e.advance()
         self._draw = None
 
     def __call__(self, precip, tmean, pet, advance=True):
