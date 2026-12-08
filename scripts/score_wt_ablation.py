@@ -308,7 +308,7 @@ def main():
     for n in names:
         w = res["wells"][f"{n}_da"]
         g = gt.get(n)
-        gs = (" | ".join(f"{g[k].mean():.3f}" for k in ("k_rec_abs_err", "BFI_abs_err",
+        gs = (" | ".join(f"{g[k].mean():.{4 if k == 'k_rec_abs_err' else 3}f}" for k in ("k_rec_abs_err", "BFI_abs_err",
                                                         "augsep_abs_log_ratio", "dec_abs_log_ratio",
                                                         "annual_abs_log_ratio"))
               if g is not None else " | ".join(["n/a"] * 5))
@@ -330,7 +330,8 @@ def main():
                 if q["ci"] is None:
                     lines.append(f"  - {k}: n/a ({q['n']} gauges with a value)")
                     continue
-                lines.append(f"  - {k}: {q['mean_diff']:+.3f} {fmt(q['ci'], 3)}, better at "
+                dg = 4 if k == "k_rec_abs_err" else 3      # k_rec is a daily ratio near 1
+                lines.append(f"  - {k}: {q['mean_diff']:+.{dg}f} {fmt(q['ci'], dg)}, better at "
                              f"{q['improved']}/{q['n']} gauges")
     if "static_maps" in res:
         lines += ["", "Starting depth alone, no model, at the same wells:", ""]

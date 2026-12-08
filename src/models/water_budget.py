@@ -86,6 +86,9 @@ K_ANISO = 2.0
 # Long-term mean recharge used to anchor the stream-discharge coefficient so the OBSERVED baseline
 # water table is a steady state. PNW: ~1500 mm/yr precip, ~40% recharge -> ~600 mm/yr ~ 1.6 mm/day.
 RECHARGE_REF_MM_DAY = 3.0      # calibrated (D7, #98)
+# The value is not the ~1.6 mm/day estimate above: it was calibrated to the baseflow index under the
+# HAND-anchored law. Under drainage="linear" it sets only the depth of the drainage base,
+# Delta = R_ref * tau / S_y, and the steady state at which the starting table is the long-term level.
 
 # --- drainage="linear": the water table as a linear reservoir above a drainage base -------------
 # Recession time constant of the table, from the corridor gauges, NOT from wells:
