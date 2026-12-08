@@ -57,7 +57,9 @@ elevation. Wells and SMAP carry most of the information in the lowlands.
 The model is the project's daily water budget (`src/models/water_budget.py`,
 `coupled_water_budget`), stepped one day at a time (`water_budget_step`). Per cell it carries
 root-zone storage S (mm water in a 1 m column) and a water-table head anomaly h (m); soil moisture
-is theta = S / 1000 mm and the water-table depth is wt0 − h. Each day:
+is theta = S / 1000 mm and the water-table depth is wt0 − h. The step is now a parameter: the
+filter can also run hourly, with Stage IV precipitation (`docs/hourly_step.md`, which lists every
+daily assumption and what each became). This section describes the daily step. Each day:
 
 - a degree-day snow model (`src/models/forecast.py`, `snow_step`) splits precipitation into rain and
   snow and releases melt;
