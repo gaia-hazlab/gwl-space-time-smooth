@@ -31,6 +31,17 @@ def sediment():
     return st, model, bk
 
 
+@pytest.fixture(scope="module")
+def bedrock():
+    """A fractured-bedrock column (lithology 1), the Stage 1 table's class Vs30 747 m/s, reference
+    water table 5 m. Added after the pre-PR review: the finite-difference check had run on sediment
+    only."""
+    st = nsm.ColumnStatic.from_solus([1], [1.5], [0.45], [0.10], [40.0], [20.0])
+    model = hso.reference_model(st, 747.0, 0.25, 5.0, layers=LAYERS)
+    bk = hso.build_band_kernels(model, n_freq=2)
+    return st, model, bk
+
+
 def _direct_band_dvv(model, bk, dlnvs):
     """dv/v_b from direct disba runs on Vs(z) exp(+-dlnvs): central difference of ln c at each band
     frequency, divided by that frequency's kernel sum (the normalisation), averaged over the band."""
@@ -55,10 +66,11 @@ def test_uniform_eps_gives_eps_in_every_band(sediment):
     np.testing.assert_allclose(direct, eps, rtol=2e-3)
 
 
+@pytest.mark.parametrize("column", ["sediment", "bedrock"])
 @pytest.mark.parametrize("case", ["top_5m", "5_to_30m", "water_table_rise"])
-def test_kernel_matches_direct_disba_run(sediment, case):
+def test_kernel_matches_direct_disba_run(request, column, case):
     """Finite-difference check (#247): K_b @ dlnVs against disba on the perturbed profile."""
-    st, model, bk = sediment
+    st, model, bk = request.getfixturevalue(column)
     z = bk.z_mid_m
     if case == "top_5m":
         d = np.where(z < 5.0, 5e-3, 0.0)
@@ -121,3 +133,36 @@ def test_water_table_response_in_sediment_against_the_audit_probe(sediment):
     pct = -100.0 * dwt
     assert 0.04 <= pct[0] <= 0.20 and 0.04 <= pct[1] <= 0.20
     np.testing.assert_allclose(pct, [0.068, 0.141, 0.409], rtol=0.05)
+
+
+@pytest.mark.parametrize("lith,vs30", [(0, 487.0), (1, 747.0), (2, 744.0), (3, 900.0), (1, 1500.0)])
+def test_reference_profile_has_no_velocity_or_density_drop_below_30m(lith, vs30):
+    """The deep profile joins the 30 m column without a drop in Vs, Vp or density and never decreases
+    below it (a Vp/density drop at the join and a Vs cap below 2 Vs30 were both bugs, 2026-12-07)."""
+    st = nsm.ColumnStatic.from_solus([lith], [1.5], [0.45], [0.10], [40.0], [20.0])
+    m = hso.reference_model(st, vs30, 0.25, 5.0, layers=LAYERS)
+    _, z = hso.layer_grid(LAYERS)
+    deep = np.r_[z >= hso.TOP_M, True]                   # layers below 30 m and the half-space
+    first = int(np.argmax(deep))
+    for name in ("vs", "vp", "rho"):
+        v = getattr(m, name)
+        assert v[first] >= v[first - 1], (name, v[first - 1], v[first])
+        assert np.all(np.diff(v[deep]) >= 0), name
+
+
+def test_unknown_lithology_is_refused():
+    st = nsm.ColumnStatic.from_solus([0], [1.5], [0.45], [0.10], [40.0], [20.0])
+    st.lithology[:] = 99
+    with pytest.raises(ValueError, match="no material"):
+        hso.reference_model(st, 400.0, 0.25, 5.0, layers=LAYERS)
+
+
+def test_root_zone_response_is_continuous_down_to_residual_theta(sediment):
+    """From theta_r to 0.30 the 4-8 Hz dv/v has no step: the suction cap once made S_e psi fall to
+    1.5 kPa between the cap and theta_r, a 0.3 % jump."""
+    st, _, bk = sediment
+    op = hso.HydroSeismicObservationOperator(st, [bk], [0.25], [5.0])
+    th = np.linspace(float(st.theta_r_soil[0]), 0.30, 151)
+    d = op.band_dvv(0, th, np.full(th.size, 5.0))[:, 2]
+    assert np.all(np.isfinite(d))
+    assert np.max(np.abs(np.diff(d))) < 2e-4, np.max(np.abs(np.diff(d)))

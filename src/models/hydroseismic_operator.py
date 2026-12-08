@@ -153,8 +153,10 @@ def reference_model(static: nsm.ColumnStatic, vs30, theta_ref, wt_ref, layers=LA
     rho[top] = np.interp(z[top], col["z"], col["rho"][0])
     vs[~top], vp[~top], rho[~top] = deep_profile(z[~top], float(col["vs"][0, -1]), float(vs30),
                                                  float(col["vp"][0, -1]), float(col["rho"][0, -1]))
-    return VelocityModel(np.append(h, 0.0), np.append(vs, HALFSPACE["vs"]),
-                         np.append(vp, HALFSPACE["vp"]), np.append(rho, HALFSPACE["rho"]))
+    # the half-space never sits below a faster or denser layer (CRBG density 2748 > 2700 kg/m3)
+    return VelocityModel(np.append(h, 0.0), np.append(vs, max(HALFSPACE["vs"], vs[-1])),
+                         np.append(vp, max(HALFSPACE["vp"], vp[-1])),
+                         np.append(rho, max(HALFSPACE["rho"], rho[-1])))
 
 
 def band_frequencies(bands=BANDS_HZ, n=N_FREQ_PER_BAND):

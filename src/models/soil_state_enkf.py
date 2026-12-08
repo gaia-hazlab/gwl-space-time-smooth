@@ -21,7 +21,9 @@ operators are linear in the state:
     g_s (one per station) and offset o_{s,b} (one per station and band) are augmented state: each
     member carries its own value and the analysis updates them (Moradkhani et al. 2005; Dee & da
     Silva 1998). H_b is the N-day mean of the operator's daily output, from a per-member history
-    buffer (``push_dvv_history``). With no operator attached the filter is unchanged, bit for bit.
+    buffer (``push_dvv_history``). With ``DvvConfig(reference="member_window")`` the prediction is
+    g_s (H_b - H_b,ref) + o_{s,b}, with H_b,ref each member's own mean stack over a reference window,
+    which is how dv/v data are referenced. With no operator attached the filter is unchanged, bit for bit.
 
 Both variables sit in one state vector, so a well can move theta and a soil-moisture sensor could
 move the water table, through the ensemble cross-covariance. ``update_vars`` restricts that. By
@@ -143,7 +145,6 @@ class Obs:
     site: str = ""
     station: int = -1          # dv/v only: index into the attached operator's stations
     band: int = -1             # dv/v only: index into the operator's bands
-    weights: np.ndarray | None = None   # dv/v only: footprint weights over ``cells`` (None: equal)
 
 
 def gaspari_cohn(r_over_c):
@@ -211,6 +212,13 @@ class DvvConfig:
     offset_walk_sigma: float = 2e-5   # daily random-walk step of o (absorbs slow drifts)
     gain_min: float = 0.05
     seed_stream: int = 7              # own random stream, so the forcing noise is unchanged
+    # What the prediction is relative to. "reference_state": the operator's fixed reference column
+    # (theta_ref, wt_ref), so the offset o must also absorb the difference between that column and
+    # the state during the data's reference stack. "member_window": each member's own mean stack over
+    # a reference window that the driver opens and closes (``dvv_reference_start`` / ``_end``), the
+    # same definition the dv/v data use; dv/v cannot be assimilated until the window has closed.
+    # Added 2026-12-07 after the pre-PR review; the default keeps the earlier behaviour bit for bit.
+    reference: str = "reference_state"
 
 
 class SoilStateEnKF:
@@ -285,6 +293,9 @@ class SoilStateEnKF:
         flat cells of station i's footprint (weights optional). Draws the gain and offset ensembles
         from their own random stream."""
         self.dvv_cfg = dcfg or DvvConfig()
+        if self.dvv_cfg.reference not in ("reference_state", "member_window"):
+            raise ValueError(f"DvvConfig.reference must be 'reference_state' or 'member_window', "
+                             f"not {self.dvv_cfg.reference!r}")
         self.dvv_op = operator
         self.dvv_cells = [np.asarray(c, int) for c in stations_cells]
         self.dvv_weights = stations_weights
@@ -293,6 +304,33 @@ class SoilStateEnKF:
         self.dvv_g = np.exp(self.dvv_cfg.gain_log_sigma * self.dvv_rng.standard_normal((n, ns)))
         self.dvv_o = self.dvv_cfg.offset_sigma * self.dvv_rng.standard_normal((n, ns, nb))
         self.dvv_hist = [[] for _ in range(ns)]
+        self.dvv_ref = None                   # member_window: (n, ns, nb) mean stack over the window
+        self._dvv_ref_sum, self._dvv_ref_count, self._dvv_ref_open = None, 0, False
+
+    def dvv_reference_start(self):
+        """Open the reference window (``reference="member_window"`` only). Every later
+        ``push_dvv_history`` adds each member's stack of that day to the window mean, until
+        ``dvv_reference_end``. Opening it again discards the earlier reference."""
+        self._require_dvv()
+        if self.dvv_cfg.reference != "member_window":
+            raise ValueError("dvv_reference_start needs DvvConfig(reference='member_window')")
+        self.dvv_ref = None
+        self._dvv_ref_sum = np.zeros_like(self.dvv_o)
+        self._dvv_ref_count, self._dvv_ref_open = 0, True
+
+    def dvv_reference_end(self):
+        """Close the reference window and freeze each member's mean stack. The reference is not
+        updated by later analyses: an increment applied after the window shows up in the predicted
+        change, as a level shift of the member would in real data."""
+        self._require_dvv()
+        if not self._dvv_ref_open or self._dvv_ref_count == 0:
+            raise ValueError("dvv_reference_end: the reference window is not open or holds no day")
+        self.dvv_ref = self._dvv_ref_sum / self._dvv_ref_count
+        self._dvv_ref_sum, self._dvv_ref_open = None, False
+
+    def _require_dvv(self):
+        if getattr(self, "dvv_op", None) is None:
+            raise ValueError("no dv/v operator attached (call attach_dvv first)")
 
     def dvv_step(self):
         """Daily random walk of the offsets. Call once per day, with the forecast."""
@@ -300,13 +338,12 @@ class SoilStateEnKF:
             return
         self.dvv_o += self.dvv_cfg.offset_walk_sigma * self.dvv_rng.standard_normal(self.dvv_o.shape)
 
-    def _dvv_raw(self, s, weights=None):
+    def _dvv_raw(self, s):
         """(n_members, n_bands) operator output at station ``s`` for the current state, from the
         footprint-weighted mean theta, water-table depth and SWE."""
         cells = self.dvv_cells[s]
         n = self.cfg.n_members
-        w = weights if weights is not None else (
-            None if self.dvv_weights is None else self.dvv_weights[s])
+        w = None if self.dvv_weights is None else self.dvv_weights[s]
         w = np.full(len(cells), 1.0 / len(cells)) if w is None else np.asarray(w, float) / np.sum(w)
         at = lambda a: a.reshape(n, -1)[:, cells]           # only the footprint, not the grid
         wt0 = np.broadcast_to(self.c.wt0, self.shape).ravel()[cells][None]
@@ -321,12 +358,26 @@ class SoilStateEnKF:
         keep = max(self.dvv_cfg.stack_days - 1, 0)
         for s in range(self.dvv_op.n):
             self.dvv_hist[s].append(self._dvv_raw(s))
+            if self._dvv_ref_open:                 # today's stack: the last stack_days days
+                self._dvv_ref_sum[:, s] += np.mean(np.stack(self.dvv_hist[s][-self.dvv_cfg.stack_days:]),
+                                                   axis=0)
             del self.dvv_hist[s][:max(len(self.dvv_hist[s]) - keep, 0)]
+        if self._dvv_ref_open:
+            self._dvv_ref_count += 1
 
     def _predict_dvv(self, ob):
+        self._require_dvv()
         s, b = ob.station, ob.band
-        today = self._dvv_raw(s, ob.weights)
+        if not (0 <= s < self.dvv_op.n and 0 <= b < self.dvv_op.n_bands):
+            raise ValueError(f"dv/v observation {ob.site!r}: station {s} or band {b} out of range "
+                             f"({self.dvv_op.n} stations, {self.dvv_op.n_bands} bands)")
+        today = self._dvv_raw(s)
         stack = np.mean(np.stack(self.dvv_hist[s] + [today]), axis=0) if self.dvv_hist[s] else today
+        if self.dvv_cfg.reference == "member_window":
+            if self.dvv_ref is None:
+                raise ValueError("member_window: the dv/v reference window has not been closed "
+                                 "(dvv_reference_start / dvv_reference_end)")
+            return self.dvv_g[:, s] * (stack[:, b] - self.dvv_ref[:, s, b]) + self.dvv_o[:, s, b]
         return self.dvv_g[:, s] * stack[:, b] + self.dvv_o[:, s, b]
 
     def _param_views(self, ob):

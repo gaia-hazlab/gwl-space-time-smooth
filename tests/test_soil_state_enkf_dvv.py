@@ -9,12 +9,17 @@
   3. A known gain and offset are recovered when the state is well known.
   4. A thinned series with errors correlated over 3 days gives a normalised innovation variance
      near 1.
+  5. (added after the pre-PR review) The 3-day stack the filter predicts is the trailing mean of the
+     operator on each member's footprint-mean water table, across days with well and dv/v analyses
+     and RTPS; ``reference="member_window"`` ignores a constant level error that the fixed
+     reference state turns into increments; bad dv/v input raises.
 
 Written with AI assistance (Claude Code), task C of the overnight run of 2026-12-07.
 """
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.models.soil_state_enkf import (DvvConfig, FilterConfig, Obs, PerturbationSpec,
                                         SoilStateEnKF)
@@ -232,3 +237,110 @@ def test_thinned_correlated_errors_give_innovation_variance_near_one():
                 z.append(d["innov"] ** 2 / (d["var_y"] + d["R"]))
     niv = float(np.mean(z))
     assert 0.75 < niv < 1.35, (niv, len(z))
+
+
+def test_stack_prediction_is_the_trailing_mean_over_analysed_days():
+    """stack_days = 3, two stations (one with a two-cell footprint), wells and dv/v assimilated every
+    day with RTPS on: the prediction is g (mean over the last two analysed days and today's forecast
+    of -a (wt_ref - footprint-mean wt_depth)) + o, member by member."""
+    c, valid, (P, T, E), _ = _small_domain()
+    res = 1000.0
+    f = SoilStateEnKF(c, valid, res, 0.0, 0.0, FilterConfig(n_members=8), PerturbationSpec(coarse_m=4000.0))
+    foot = [np.array([25, 26]), np.array([88])]
+    f.attach_dvv(LinearOp(n=2), foot, DvvConfig(stack_days=3))
+    a, wt_ref, n = f.dvv_op.a, f.dvv_op.wt_ref, 8
+    hist = {0: [], 1: []}
+    orng = np.random.default_rng(1)
+    for d in range(10):
+        f.forecast(P[d], T[d], E[d])
+        f.dvv_step()
+        wt = f.wt_depth.reshape(n, -1)
+        obs = []
+        for s, cells in enumerate(foot):
+            today = wt[:, cells].mean(axis=1)
+            mean_wt = np.mean(np.stack(hist[s][-2:] + [today]), axis=0)
+            for b in range(3):
+                ob = Obs("dvv", "dvv", -2e-3 + 5e-4 * orng.standard_normal(), 2e-4, cells,
+                         (cells[0] % 10) * res, -(cells[0] // 10) * res, f"s{s}", station=s, band=b)
+                expected = f.dvv_g[:, s] * (-a[b] * (wt_ref - mean_wt)) + f.dvv_o[:, s, b]
+                np.testing.assert_allclose(f.predict(ob), expected, rtol=1e-12, atol=1e-15)
+                if b == 2:
+                    obs.append(ob)
+        obs += [Obs("well", "wt_depth", 3.0 + 0.3 * orng.standard_normal(), 0.25, np.array([cell]),
+                    (cell % 10) * res, -(cell // 10) * res, f"w{cell}") for cell in (34, 71)]
+        diags = f.assimilate(obs)
+        assert any(dg["used"] and dg["kind"] == "dvv" for dg in diags)
+        f.push_dvv_history()
+        wt = f.wt_depth.reshape(n, -1)
+        for s, cells in enumerate(foot):
+            hist[s].append(wt[:, cells].mean(axis=1))
+
+
+def _level_twin(reference, n=64, bias=0.5, g_true=1.3, days=120, window=30, seed=0):
+    """One cell, LinearOp. The truth water table is L + sin; every member carries the same level error
+    ``bias`` plus a fixed perturbation. The data are the truth's 3-day stack minus its mean over the
+    first ``window`` days, times g_true; dv/v is assimilated (4-8 Hz) after the window. The members are
+    reset to their trajectory each day, so the increment is what that day's analysis wanted."""
+    dcfg = DvvConfig(stack_days=3, offset_walk_sigma=0.0, loc_c_m=1e12, reference=reference)
+    f = _one_cell(n, dcfg)
+    rng = np.random.default_rng(seed)
+    a = f.dvv_op.a[2]
+    e = 0.3 * rng.standard_normal(n)
+    t = np.arange(days)
+    h_true = 2.0 + np.sin(2 * np.pi * t / 30.0)
+    stack = np.array([h_true[max(0, k - 2):k + 1].mean() for k in t])
+    ref_true = stack[:window].mean()
+    if reference == "member_window":
+        f.dvv_reference_start()
+    inc = []
+    for k in t:
+        f.h[:] = (h_true[k] + bias + e + 0.05 * rng.standard_normal(n))[:, None, None]
+        if k >= window:
+            y = g_true * (-a) * (stack[k] - ref_true) + 2e-4 * rng.standard_normal()
+            before = f.h.mean()
+            f.assimilate([Obs("dvv", "dvv", y, 2e-4, np.array([0]), 0.0, 0.0, "s0", station=0, band=2)])
+            inc.append(f.h.mean() - before)
+        f.push_dvv_history()
+        if reference == "member_window" and k == window - 1:
+            f.dvv_reference_end()
+    return float(np.mean(np.abs(inc))), float(f.dvv_g[:, 0].mean())
+
+
+def test_member_window_reference_ignores_a_constant_level_error():
+    """Relative data against a member-referenced prediction: the 0.5 m level error cancels, the
+    analysis leaves the level nearly alone and the gain is learned. Against the operator's fixed
+    reference state the same data move the level every day and pull the gain away from the truth."""
+    inc_mw, g_mw = _level_twin("member_window")
+    inc_rs, g_rs = _level_twin("reference_state")
+    assert inc_mw < 0.05, inc_mw                      # under 10 % of the level error, per analysis
+    assert abs(g_mw - 1.3) < 0.05 * 1.3, g_mw
+    assert inc_rs > 0.2, inc_rs                       # the contrast the mode exists for
+    assert abs(g_rs - 1.3) > 0.2, g_rs
+
+
+def test_dvv_input_is_validated():
+    c = budget_constants(np.full((1, 1), 0.1), np.full((1, 1), 0.25), np.full((1, 1), 0.45), 10.0,
+                         (1, 1), root_depth_m=1.0, dt_days=1.0)
+    bare = SoilStateEnKF(c, np.ones((1, 1), bool), 1000.0, 0.0, 0.0, FilterConfig(n_members=4),
+                         PerturbationSpec())
+    ob = Obs("dvv", "dvv", 0.0, 2e-4, np.array([0]), 0.0, 0.0, "s0", station=0, band=0)
+    with pytest.raises(ValueError, match="no dv/v operator"):
+        bare.predict(ob)
+    with pytest.raises(ValueError, match="unknown observation variable"):
+        bare.predict(Obs("x", "vs30", 0.0, 1.0, np.array([0]), 0.0, 0.0))
+    f = _one_cell(4, DvvConfig())
+    for st_, b in ((1, 0), (-1, 0), (0, 3), (0, -1)):
+        with pytest.raises(ValueError, match="out of range"):
+            f.predict(Obs("dvv", "dvv", 0.0, 2e-4, np.array([0]), 0.0, 0.0, "s0", station=st_, band=b))
+    with pytest.raises(ValueError, match="member_window"):
+        f.dvv_reference_start()
+    with pytest.raises(ValueError, match="DvvConfig.reference"):
+        _one_cell(4, DvvConfig(reference="window"))
+    g = _one_cell(4, DvvConfig(reference="member_window"))
+    with pytest.raises(ValueError, match="has not been closed"):
+        g.predict(ob)
+    with pytest.raises(ValueError, match="not open or holds no day"):
+        g.dvv_reference_end()
+    g.dvv_reference_start()
+    with pytest.raises(ValueError, match="not open or holds no day"):
+        g.dvv_reference_end()
