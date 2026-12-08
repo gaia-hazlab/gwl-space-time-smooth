@@ -477,3 +477,31 @@ def test_daily_clock_precip_hook_replaces_only_precipitation():
     np.testing.assert_array_equal(t, 5.0)
     np.testing.assert_array_equal(e, 0.3)
     assert clk.day_end(1) == (1, days[1])
+
+
+def test_noise_seed_changes_the_forcing_noise_and_keeps_the_parameters():
+    from scripts.run_soil_state_enkf import reseed_forcing_noise
+
+    rng, shape, wp, fc, sat, hand = _small_case()
+    c = budget_constants(wp, fc, sat, 3.0, shape, dt_days=1 / 24, root_depth_m=1.0, hand_m=hand,
+                         slope_tan=0.15)
+    spec = PerturbationSpec(coarse_m=4000.0, seed=2)
+
+    def build(noise_seed=None):
+        f = SoilStateEnKF(c, np.ones(shape, bool), 1000.0, 0, 0, FilterConfig(n_members=4), spec,
+                          dt_days=1 / 24, noise_dt_days=1.0)
+        if noise_seed is not None:
+            reseed_forcing_noise(f, noise_seed)
+        return f
+
+    one = np.ones(shape)
+    ref, same, other = build(), build(2), build(5)
+    for k in ref.params:
+        np.testing.assert_array_equal(other.params[k], ref.params[k])
+    assert other.perturb.hold and other.steps_per_draw == 24
+    for _ in range(2):
+        want = ref.perturb(one, one, one)
+        for a, b in zip(same.perturb(one, one, one), want):
+            np.testing.assert_array_equal(a, b)        # the filter's own seed: its own stream
+        p_other = other.perturb(one, one, one)[0]
+        assert not np.allclose(p_other, want[0])

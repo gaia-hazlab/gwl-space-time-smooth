@@ -134,8 +134,9 @@ def main():
     ap.add_argument("--basins", default="data/processed/gauge_basins_corridor.gpkg")
     ap.add_argument("--no-da", action="store_true")
     ap.add_argument("--seed", type=int, default=None,
-                    help="seed of the members' parameter and forcing perturbations (default: the "
-                         "reference's); the site holdout always uses the reference's seed")
+                    help="seed of the forcing noise only (default: the reference's). The members' "
+                         "parameters and the site holdout keep the reference's seed, so the "
+                         "parameters still match the checkpoint states")
     ap.add_argument("--continue-noise", action="store_true",
                     help="advance the forcing noise by the daily draws the reference made before "
                          "the checkpoint, so it continues the reference's noise (needs the "
@@ -248,11 +249,14 @@ def main():
             flux_rows.append(pd.DataFrame(rec).assign(run=run_label))
         return hook
 
+    # --seed changes the forcing noise only: the members' parameters were drawn from the
+    # reference's seed, and the checkpoint states have spent the reference's year settling to them
     seed = s["seed"] if a.seed is None else a.seed
-    cfg, spec = FilterConfig(n_members=s["members"]), PerturbationSpec(seed=seed)
+    cfg, spec = FilterConfig(n_members=s["members"]), PerturbationSpec(seed=s["seed"])
+    noise_seed = None if seed == s["seed"] else seed
     noise_skip = 0
     if a.continue_noise:
-        if seed != s["seed"] or clock.noise_dt_days != 1.0:
+        if noise_seed is not None or clock.noise_dt_days != 1.0:
             raise SystemExit("--continue-noise needs the reference's seed and daily noise")
         # one draw per PRISM day of the reference's pass, from its first day to the checkpoint
         noise_skip = int((init - pd.Timestamp(s["window"][0])).days) + 1
@@ -263,7 +267,7 @@ def main():
         res = run(inp, cfg, spec, assimilate=assimilate, train=train,
                   rescaled=resc if assimilate else None, out_zarr=writer, clock=clock,
                   init_state=init_state, keep_fluxes=FLUXES, on_step=on_step(label),
-                  noise_skip=noise_skip)
+                  noise_skip=noise_skip, noise_seed=noise_seed)
         timings[label] = time.time() - t1
         log.info("%s done in %.0f s", label, timings[label])
         return res
@@ -319,7 +323,7 @@ def main():
         "start_instant_utc": str(start_instant), "end_instant_utc": str(end_instant),
         "n_steps": len(clock), "init_checkpoint": str(ref / "checkpoints" / f"{init.date()}.npz"),
         "ref_run": str(ref), "bbox_5070": s["bbox_5070"], "members": s["members"],
-        "seed": s["seed"], "perturbation_seed": seed, "noise_skip_draws": noise_skip,
+        "seed": s["seed"], "noise_seed": seed, "noise_skip_draws": noise_skip,
         "holdout_fraction": s["holdout_fraction"],
         "train_sites": sorted(train), "heldout_sites": sorted(hold),
         "probe_wells": probes.reset_index()[["site", "x", "y", "hand_m"]].to_dict("records"),

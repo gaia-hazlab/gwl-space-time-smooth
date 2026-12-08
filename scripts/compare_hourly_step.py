@@ -193,8 +193,10 @@ def model_peak(t_end, q, lo, hi, min_steps=6):
     w = (t_end > lo) & (t_end <= hi)
     if not w.any():
         return pd.NaT, np.nan, None
-    v = np.asarray(q)[w]
-    i = int(np.argmax(v))
+    v = np.asarray(q, dtype="float64")[w]
+    if not np.isfinite(v).any():
+        return pd.NaT, np.nan, None
+    i = int(np.nanargmax(v))
     return t_end[w][i], float(v[i]), (i in (0, len(v) - 1)) if len(v) >= min_steps else None
 
 
@@ -344,6 +346,8 @@ def main():
     for k in [k for k in runs if k.startswith("daily-prism")]:
         if not ref_series.exists():
             break
+        if "da" not in runs[k]["steps"]:          # made with --no-da: no analysis to compare
+            continue
         ref = pd.read_parquet(ref_series)
         ref["date"] = pd.to_datetime(ref["date"])
         x = runs[k]["steps"].rename(columns={"time": "date"})
@@ -385,7 +389,8 @@ def main():
     od = obs_daily(qo)
     lag_rows, peak_rows = [], []
     for g in sorted(qo["site_no"].unique()):
-        o = qo[qo["site_no"] == g].set_index("time")["q_mm_h"]
+        # a regular hourly index, so that a shift of one row in lag_corr is one hour
+        o = qo[qo["site_no"] == g].set_index("time")["q_mm_h"].asfreq("h")
         pk = obs_peaks(o)
         wins = peak_windows(pk)
         for k, r in runs.items():
@@ -419,7 +424,10 @@ def main():
             t_end = step_end(r, m.index)
             for p, (lo, hi) in zip(pk, wins):
                 tm, qm, edge = model_peak(t_end, m["q"], lo, hi)
-                peak_rows.append({"site_no": g, "run": k, "obs_peak_utc": p,
+                # a daily run's peak is labelled at the end of its 24 h step, so its time is
+                # known to a day only; model_step_h says which
+                peak_rows.append({"site_no": g, "run": k, "model_step_h": 24 if is_daily(r) else 1,
+                                  "obs_peak_utc": p,
                                   "obs_peak_mm_h": float(o[p]), "model_peak_utc": tm,
                                   "model_peak_mm_per_step": qm,
                                   "obs_minus_model_h": (p - tm) / pd.Timedelta(hours=1),
@@ -440,8 +448,10 @@ def main():
         if len(lag):
             print(lag[lag["resolution"] == "hourly"].round(3).to_string(index=False))
         if len(pk):
-            ok = pk[pk["model_peak_on_window_edge"] != True]  # noqa: E712 (None: daily)
-            print(ok.groupby("run")["obs_minus_model_h"].describe().round(1))
+            ok = pk[(pk["model_peak_on_window_edge"] != True)  # noqa: E712 (None: daily)
+                    & (pk["model_step_h"] == 1)]
+            if len(ok):
+                print(ok.groupby("run")["obs_minus_model_h"].describe().round(1))
 
 
 def held_out_r(runs, ref, out, base="daily-stage4", n_boot=2000, blocks=(3, 5, 7, 10), seed=0):

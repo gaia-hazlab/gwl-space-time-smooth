@@ -40,8 +40,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.models.soil_state_enkf import (FilterConfig, Obs, PerturbationSpec,  # noqa: E402
-                                        SoilStateEnKF, rescale_to_model)
+from src.models.soil_state_enkf import (FilterConfig, ForcingPerturber, Obs,  # noqa: E402
+                                        PerturbationSpec, SoilStateEnKF, rescale_to_model)
 from src.models.water_budget import budget_constants  # noqa: E402
 from scripts.soil_state_clock import DailyClock  # noqa: E402
 from scripts.soil_state_inputs import load_inputs  # noqa: E402
@@ -61,6 +61,21 @@ def split_sites(sites, frac_holdout, seed):
     return set(sites[~hold]), set(sites[hold])
 
 
+def reseed_forcing_noise(f, seed):
+    """Give filter ``f`` a new forcing-noise stream from ``seed`` and leave everything else alone.
+
+    The members' parameters come from ``spec.seed`` through their own stream and stay as they are,
+    so a checkpoint's states still match them; only the forcing noise changes. The new generator
+    first draws what the filter's own draws before its noise fields (the initial water-table
+    offsets), so ``seed == f.spec.seed`` gives back the filter's own noise stream."""
+    n = f.cfg.n_members
+    f.rng = np.random.default_rng(seed)
+    f.rng.standard_normal((n, 1, 1))
+    f.perturb = ForcingPerturber(n, f.shape, f.res, f.spec, f.rng,
+                                 noise_dt_days=f.steps_per_draw * f.dt_days,
+                                 hold=f.steps_per_draw > 1)
+
+
 def site_cells(inp, df):
     """Flat cell index for each point site; drops sites off the grid or on invalid cells."""
     col = np.round((df["x"].to_numpy() - inp.x0) / inp.res).astype(int)
@@ -73,7 +88,8 @@ def site_cells(inp, df):
 
 
 def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=None, ckpt_dir=None,
-        clock=None, init_state=None, keep_fluxes=(), on_step=None, noise_skip=0):
+        clock=None, init_state=None, keep_fluxes=(), on_step=None, noise_skip=0,
+        noise_seed=None):
     """One pass over the window. Returns a long DataFrame of the ensemble mean at every site, the
     assimilation diagnostics, and a long DataFrame of every member's value at every point site
     (for rank histograms and spread-skill).
@@ -88,7 +104,9 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     ``on_step(k, t, f)`` is called after each step's analysis, with ``keep_fluxes`` passed to
     ``SoilStateEnKF.forecast``. ``noise_skip`` advances the forcing noise by that many draws
     before the first step: with a checkpoint as ``init_state`` and the number of daily draws the
-    writing run made before it, the noise continues that run's."""
+    writing run made before it, the noise continues that run's. ``noise_seed`` (default: none)
+    draws the forcing noise from that seed instead of ``spec.seed`` and keeps the members'
+    parameters (``reseed_forcing_noise``)."""
     clock = clock if clock is not None else DailyClock(inp)
     c = budget_constants(inp.theta_wp, inp.theta_fc, inp.theta_sat, inp.wt0, inp.valid.shape,
                          root_depth_m=inp.root_depth_m, dt_days=clock.dt_days, hand_m=inp.hand,
@@ -98,6 +116,8 @@ def run(inp, cfg, spec, assimilate, train, rescaled, out_zarr=None, checkpoints=
     if init_state is not None:
         f.S, f.h, f.swe = (np.array(init_state[k], dtype="float64") for k in ("S", "h", "swe"))
         f._fill_invalid()
+    if noise_seed is not None:
+        reseed_forcing_noise(f, noise_seed)
     if noise_skip:
         f.perturb.skip(noise_skip)
     rec, diags, mem = [], [], []
