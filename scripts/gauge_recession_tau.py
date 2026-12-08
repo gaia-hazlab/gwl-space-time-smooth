@@ -23,7 +23,8 @@ Method:
   * Corridor tau: the geometric mean of the per-gauge medians of the two rain-fed gauges, South
     Prairie Cr and Newaukum Cr. Clarks Cr is excluded: it is spring-fed from beyond its surface
     basin (baseflow index 0.93, more flow than precipitation) and its recessions do not follow a
-    storage-discharge relation (b = 11.7 on 2026-01..06). The member spread is the standard
+    storage-discharge relation (b = 11.7 on 2026-01..06 without the rain screen, 10.5 with it).
+    The member spread is the standard
     deviation of ln(tau) over every gauge that is neither spring-fed nor regulated (the two
     rain-fed gauges and the five glacier-fed ones), so it stands for how tau varies between basins
     of the corridor.

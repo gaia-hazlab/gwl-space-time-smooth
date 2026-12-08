@@ -176,7 +176,10 @@ def paired_wells(ref, alt, rng):
 
 GAUGE_METRICS = {
     "k_rec_abs_err": lambda s: (s.k_rec_model - s.k_rec_obs).abs(),
-    "BFI_abs_err": lambda s: (s.BFI_model - s.BFI_obs).abs(),
+    # Lyne-Hollick on model flow against Lyne-Hollick on observed flow: the same separation on both
+    # sides. The model's own baseflow component (BFI_model) is not comparable across the laws,
+    # because the linear law moves return flow from baseflow to runoff.
+    "BFI_abs_err": lambda s: (s.BFI_model_filter - s.BFI_obs).abs(),
     "augsep_abs_log_ratio": lambda s: np.log(s.Aug_Sep_Q_model / s.Aug_Sep_Q_obs).abs(),
     "dec_abs_log_ratio": lambda s: np.log(s.Dec_Q_model / s.Dec_Q_obs).abs(),
     "annual_abs_log_ratio": lambda s: np.log(s.Q_model_mm_yr / s.Q_obs_mm_yr).abs(),
@@ -186,7 +189,8 @@ GAUGE_METRICS = {
 
 def gauge_table(run_dir):
     s = pd.read_csv(Path(run_dir) / "gauge_budget" / "scores.csv", dtype={"site_no": str})
-    t = s[["site_no", "name", "k_rec_obs", "k_rec_model", "BFI_obs", "BFI_model", "Aug_Sep_Q_obs",
+    t = s[["site_no", "name", "k_rec_obs", "k_rec_model", "BFI_obs", "BFI_model", "BFI_model_filter",
+           "Aug_Sep_Q_obs",
            "Aug_Sep_Q_model", "Dec_Q_obs", "Dec_Q_model", "Q_obs_mm_yr", "Q_model_mm_yr",
            "KGE_daily"]].copy()
     for k, f in GAUGE_METRICS.items():
@@ -286,8 +290,8 @@ def main():
 
     # the one table
     lines = ["| run | wells RMSE (m) | bias (m) | CRPS (m) | spread-skill | "
-             "k_rec mean abs err | BFI mean abs err | Aug-Sep |log ratio| | Dec |log ratio| | "
-             "annual |log ratio| | in-situ ubRMSE (per station) |", "|" + "---|" * 11]
+             "k_rec mean abs err | BFI (Lyne-Hollick) mean abs err | Aug-Sep mean abs log ratio | "
+             "Dec mean abs log ratio | annual mean abs log ratio | in-situ ubRMSE (per station) |", "|" + "---|" * 11]
     for n in names:
         w = res["wells"][f"{n}_da"]
         g = gt.get(n)
