@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 N_BOOT = 10_000
 
@@ -168,13 +169,31 @@ def paired_wells(ref, alt, rng):
         out[name] = float(f(sites))
         out[name + "_ci_block"] = boot_ci(f, blocks, rng)
         out[name + "_ci_well"] = boot_ci(f, sites, rng, n=2000)
+        out[name + "_ci_jackknife"] = jackknife_ci(f, blocks)
     out["n_wells"] = int(len(j))
     out["wells_abs_err_smaller"] = int((j.err_alt.abs() < j.err_ref.abs()).sum())
     # per block, so a reader can see whether one block carries the change
     pb = j.assign(d_abs=j.err_alt.abs() - j.err_ref.abs()).groupby("block").agg(
         n=("d_abs", "size"), mean_d_abs_err=("d_abs", "mean"))
     out["per_block"] = {str(k): v for k, v in pb.round(3).to_dict("index").items()}
+    nb, k = int((pb.mean_d_abs_err < 0).sum()), len(pb)
+    out["blocks_abs_err_smaller"] = nb
+    out["sign_test_p_blocks"] = float(stats.binomtest(nb, k, 0.5).pvalue) if k else None
     return out, j
+
+
+def jackknife_ci(stat, groups, level=0.95):
+    """Delete-one-group jackknife interval with k-1 degrees of freedom. A percentile bootstrap over
+    a handful of clusters runs narrow; this is the cruder, wider check."""
+    g = np.unique(groups)
+    k = len(g)
+    if k < 3:
+        return None
+    th = np.array([stat(np.flatnonzero(groups != b)) for b in g])
+    se = np.sqrt((k - 1) / k * np.sum((th - th.mean()) ** 2))
+    full = stat(np.arange(len(groups)))
+    t = stats.t.ppf(0.5 + level / 2, k - 1)
+    return [float(full - t * se), float(full + t * se)]
 
 
 GAUGE_METRICS = {
@@ -323,6 +342,11 @@ def main():
                      f"dCRPS {p['d_crps']:+.2f} {fmt(p['d_crps_ci_block'])}, "
                      f"dbias {p['d_bias']:+.2f} {fmt(p['d_bias_ci_block'])}; "
                      f"|err| smaller at {p['wells_abs_err_smaller']}/{p['n_wells']} wells")
+        if p.get("d_rmse_ci_jackknife"):
+            lines.append(f"  - block jackknife (k-1 df): dRMSE {fmt(p['d_rmse_ci_jackknife'])}, dCRPS "
+                         f"{fmt(p['d_crps_ci_jackknife'])}; mean |err| smaller in "
+                         f"{p['blocks_abs_err_smaller']}/{len(p['per_block'])} blocks "
+                         f"(sign test p = {p['sign_test_p_blocks']:.3f})")
         if n in res["paired_gauges"]:
             pg = res["paired_gauges"][n]
             for k in GAUGE_METRICS:

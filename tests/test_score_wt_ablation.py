@@ -178,3 +178,16 @@ def test_main_without_gauges_and_with_an_assimilated_well(monkeypatch, tmp_path)
     assert res["dry_season_drop_m"]["a"]["median"] == pytest.approx(0.25, abs=0.2)
     header, sep = table.splitlines()[:2]
     assert header.count("|") == sep.count("|")                             # the markdown table is well formed
+
+
+def test_jackknife_ci_of_a_mean_is_the_t_interval():
+    from scipy import stats
+    x = np.array([1.0, 2.0, 4.0, 7.0, 11.0])
+    groups = np.arange(5)
+    ci = sw.jackknife_ci(lambda i: x[i].mean(), groups)
+    half = stats.t.ppf(0.975, 4) * x.std(ddof=1) / np.sqrt(5)
+    np.testing.assert_allclose(ci, [x.mean() - half, x.mean() + half], rtol=1e-12)
+    # rows of one group leave together
+    xx = np.repeat(x, 3)
+    np.testing.assert_allclose(sw.jackknife_ci(lambda i: xx[i].mean(), np.repeat(groups, 3)), ci, rtol=1e-12)
+    assert sw.jackknife_ci(lambda i: x[i].mean(), np.array([0, 0, 1, 1, 1])) is None
