@@ -313,3 +313,16 @@ def test_capillary_debit_is_the_water_actually_added():
     np.testing.assert_allclose(f["cap_rise"], 2.0, rtol=1e-12)       # cut at Ssat
     np.testing.assert_allclose((S + 200.0 * h) - store0,
                                -f["baseflow"] - f["runoff"] - f["interflow"] - f["aet"], atol=1e-9)
+
+
+def test_head_updates_finds_the_observations_that_would_move_h():
+    """--drainage linear refuses head observations (h_eq is a parameter, not state); the runner
+    finds them with head_updates."""
+    import pandas as pd
+    from scripts.run_soil_state_enkf import head_updates
+    from src.models.soil_state_enkf import FilterConfig
+    r = pd.DataFrame({"site": ["sm:1", "well:a", "well:b", "well:a"],
+                      "kind": ["insitu", "well", "well", "well"], "value": [0.2, 1.0, 2.0, 1.1]})
+    hu = head_updates(r, {"sm:1", "well:a"}, FilterConfig().update_vars)
+    assert list(hu["site"]) == ["well:a", "well:a"]                 # held-out well:b and soil moisture excluded
+    assert head_updates(r, {"sm:1"}, FilterConfig().update_vars).empty

@@ -131,6 +131,8 @@ def well_metrics(t):
                 median_err=float(t.err.median()), mae_median=float(t.err.abs().median()),
                 crps=float(t.crps.mean()), spread_rms=float(np.sqrt(np.mean(t.spread ** 2))),
                 spread_skill=float(np.sqrt(np.mean(t.err ** 2)) / np.sqrt(np.mean(t.spread ** 2))),
+                # the error left after removing the mean bias, and how well the run ranks the wells
+                crmse=float(t.err.std(ddof=0)), corr=float(np.corrcoef(t["mean"], t.obs)[0, 1]),
                 model_median_depth=float(t["mean"].median()), obs_median_depth=float(t.obs.median()))
 
 
@@ -144,7 +146,7 @@ def boot_ci(stat, groups, rng, n=N_BOOT):
         pick = rng.choice(labels, len(labels), replace=True)
         idx = np.concatenate([rows_of[g] for g in pick])
         out[b] = stat(idx)
-    return [float(np.percentile(out, 2.5)), float(np.percentile(out, 97.5))]
+    return [float(np.nanpercentile(out, 2.5)), float(np.nanpercentile(out, 97.5))]
 
 
 def paired_wells(ref, alt, rng):
@@ -164,8 +166,17 @@ def paired_wells(ref, alt, rng):
     def d_abs(idx):
         return np.mean(np.abs(j.err_alt.to_numpy()[idx]) - np.abs(j.err_ref.to_numpy()[idx]))
 
+    def d_crmse(idx):
+        return j.err_alt.to_numpy()[idx].std() - j.err_ref.to_numpy()[idx].std()
+
+    def d_corr(idx):
+        o = j.obs.to_numpy()[idx]                    # model depth = observed depth + error
+        return (np.corrcoef(o + j.err_alt.to_numpy()[idx], o)[0, 1]
+                - np.corrcoef(o + j.err_ref.to_numpy()[idx], o)[0, 1])
+
     out = {}
-    for name, f in (("d_rmse", d_rmse), ("d_bias", d_bias), ("d_crps", d_crps), ("d_abs_err", d_abs)):
+    for name, f in (("d_rmse", d_rmse), ("d_bias", d_bias), ("d_crps", d_crps), ("d_abs_err", d_abs),
+                    ("d_crmse", d_crmse), ("d_corr", d_corr)):
         out[name] = float(f(sites))
         out[name + "_ci_block"] = boot_ci(f, blocks, rng)
         out[name + "_ci_well"] = boot_ci(f, sites, rng, n=2000)
@@ -183,8 +194,9 @@ def paired_wells(ref, alt, rng):
 
 
 def jackknife_ci(stat, groups, level=0.95):
-    """Delete-one-group jackknife interval with k-1 degrees of freedom. A percentile bootstrap over
-    a handful of clusters runs narrow; this is the cruder, wider check."""
+    """Delete-one-group jackknife interval with k-1 degrees of freedom, followed by the smallest and
+    largest leave-one-group-out value: [lo, hi, loo_min, loo_max]. A percentile bootstrap over a
+    handful of clusters runs narrow; this is the cruder, wider check."""
     g = np.unique(groups)
     k = len(g)
     if k < 3:
@@ -193,7 +205,7 @@ def jackknife_ci(stat, groups, level=0.95):
     se = np.sqrt((k - 1) / k * np.sum((th - th.mean()) ** 2))
     full = stat(np.arange(len(groups)))
     t = stats.t.ppf(0.5 + level / 2, k - 1)
-    return [float(full - t * se), float(full + t * se)]
+    return [float(full - t * se), float(full + t * se), float(th.min()), float(th.max())]
 
 
 GAUGE_METRICS = {
@@ -202,10 +214,14 @@ GAUGE_METRICS = {
     # sides. The model's own baseflow component (BFI_model) is not comparable across the laws,
     # because the linear law moves return flow from baseflow to runoff.
     "BFI_abs_err": lambda s: (s.BFI_model_filter - s.BFI_obs).abs(),
+    # the model's own baseflow component against the separated observed baseflow, for comparison
+    "BFI_component_abs_err": lambda s: (s.BFI_model - s.BFI_obs).abs(),
     "augsep_abs_log_ratio": lambda s: np.log(s.Aug_Sep_Q_model / s.Aug_Sep_Q_obs).abs(),
     "dec_abs_log_ratio": lambda s: np.log(s.Dec_Q_model / s.Dec_Q_obs).abs(),
     "annual_abs_log_ratio": lambda s: np.log(s.Q_model_mm_yr / s.Q_obs_mm_yr).abs(),
     "neg_KGE_daily": lambda s: -s.KGE_daily,
+    "neg_r_daily": lambda s: -s.r_daily,
+    "neg_r_log_daily": lambda s: -s.r_log_daily,
 }
 
 
@@ -214,7 +230,7 @@ def gauge_table(run_dir):
     t = s[["site_no", "name", "k_rec_obs", "k_rec_model", "BFI_obs", "BFI_model", "BFI_model_filter",
            "Aug_Sep_Q_obs",
            "Aug_Sep_Q_model", "Dec_Q_obs", "Dec_Q_model", "Q_obs_mm_yr", "Q_model_mm_yr",
-           "KGE_daily"]].copy()
+           "KGE_daily", "r_daily", "r_log_daily"]].copy()
     for k, f in GAUGE_METRICS.items():
         t[k] = f(s)
     return t
@@ -257,6 +273,9 @@ def main():
                     help="grid box for --static-maps; default: bbox_5070 of the reference run")
     ap.add_argument("--train-wells", default=None,
                     help="map-building wells; their median depth is scored as a constant")
+    ap.add_argument("--exclude-near-train-m", type=float, default=0.0,
+                    help="drop held-out wells closer than this to any map-building well "
+                         "(needs --train-wells); a check on how much the score owes to neighbours")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     out = Path(a.out)
@@ -269,10 +288,19 @@ def main():
     train = set().union(*(assimilated_wells(d) for d in runs.values()))
     dropped = sorted(set(wells["site_no"]) & train)
     wells = wells[~wells["site_no"].isin(train)]
+    if a.exclude_near_train_m > 0:
+        if not a.train_wells:
+            raise SystemExit("--exclude-near-train-m needs --train-wells")
+        tw = pd.read_parquet(a.train_wells)
+        from scipy.spatial import cKDTree
+        dist, _ = cKDTree(tw[["x", "y"]].to_numpy()).query(wells[["x", "y"]].to_numpy())
+        wells = wells[dist >= a.exclude_near_train_m]
     rng = np.random.default_rng(a.seed)
 
     res = {"runs": runs, "window": a.window, "reference": names[0],
-           "wells_dropped_as_filter_training_wells": dropped, "wells": {}, "gauges": {},
+           "wells_dropped_as_filter_training_wells": dropped,
+           "exclude_near_train_m": a.exclude_near_train_m, "n_wells_scored": int(len(wells)),
+           "wells": {}, "gauges": {},
            "insitu": {}, "paired_wells": {}, "paired_gauges": {}}
     wt, gt = {}, {}
     for n, d in runs.items():
@@ -307,13 +335,43 @@ def main():
             e = t["err"].to_numpy()
             res["static_maps"][n] = dict(n_wells=int(len(t)), rmse=float(np.sqrt(np.mean(e ** 2))),
                                          bias=float(e.mean()), median_err=float(np.median(e)),
-                                         mae_median=float(np.median(np.abs(e))),
+                                         mae_median=float(np.median(np.abs(e))), crmse=float(e.std()),
+                                         corr=float(np.corrcoef(t["obs"] + t["err"], t["obs"])[0, 1]),
                                          frac_wells_hand_le_wt0=float(t["hand_le_wt0"].mean()))
+    if a.train_wells and a.static_maps and "terrain" in [m.split("=", 1)[1] for m in a.static_maps]:
+        # the terrain rule shifted by its mean error at the map-building wells: a level fitted on
+        # the training wells, with no other information from them
+        tw = pd.read_parquet(a.train_wells)
+        tw["site_no"] = tw["site_no"].astype(str)
+        et = static_map_errors({"terrain": "terrain"}, tw, bbox)["terrain"]["err"].to_numpy()
+        n_terr = [m.split("=", 1)[0] for m in a.static_maps if m.split("=", 1)[1] == "terrain"][0]
+        e = st[n_terr]["err"].to_numpy() - et.mean()
+        res["static_maps"]["terrain_plus_train_offset"] = dict(
+            offset_m=float(-et.mean()), n_wells=int(len(e)), rmse=float(np.sqrt(np.mean(e ** 2))),
+            bias=float(e.mean()), median_err=float(np.median(e)), mae_median=float(np.median(np.abs(e))),
+            crmse=float(e.std()), corr=res["static_maps"][n_terr]["corr"],
+            frac_wells_hand_le_wt0=float("nan"))
     if a.train_wells:
+        # error by distance from each held-out well to the nearest map-building well
+        from scipy.spatial import cKDTree
+        tw = pd.read_parquet(a.train_wells)
+        dist, _ = cKDTree(tw[["x", "y"]].to_numpy()).query(wells[["x", "y"]].to_numpy())
+        dcls = pd.Series(pd.cut(dist, [0, 1000, 3000, np.inf], right=False,
+                                labels=["<1 km", "1-3 km", ">=3 km"]), index=wells["site_no"].to_numpy())
+        tabs = {f"{n}_da": wt[n] for n in names}
+        if a.static_maps:
+            tabs.update({f"map_{n}": t for n, t in st.items()})
+        res["by_distance_to_train"] = {}
+        for n, t in tabs.items():
+            c = dcls.reindex(t["site_no"].to_numpy()).to_numpy()
+            res["by_distance_to_train"][n] = {
+                str(k): dict(n=int((c == k).sum()), rmse=float(np.sqrt(np.mean(t["err"].to_numpy()[c == k] ** 2))),
+                             bias=float(t["err"].to_numpy()[c == k].mean()))
+                for k in ["<1 km", "1-3 km", ">=3 km"] if (c == k).sum()}
         k = float(pd.read_parquet(a.train_wells)["median_dtw_m"].median())
         e = k - wells["median_dtw_m"].to_numpy()
         res["constant_train_median"] = dict(value_m=k, rmse=float(np.sqrt(np.mean(e ** 2))),
-                                            bias=float(e.mean()))
+                                            bias=float(e.mean()), crmse=float(e.std()))
     res["note"] = ("wells: analysis (da) pass, mean over the window per member; err = model - "
                    "observed depth (m). Block bootstrap over held-out 10 km blocks, 10,000 draws. "
                    "Gauges: open loop, 2025; bootstrap over gauges. Produced with AI assistance "
@@ -321,9 +379,9 @@ def main():
     (out / "ablation.json").write_text(json.dumps(res, indent=2, default=float))
 
     # the one table
-    lines = ["| run | wells RMSE (m) | bias (m) | CRPS (m) | spread-skill | "
+    lines = ["| run | wells RMSE (m) | bias (m) | CRMSE (m) | r | CRPS (m) | spread-skill | "
              "k_rec mean abs err | BFI (Lyne-Hollick) mean abs err | Aug-Sep mean abs log ratio | "
-             "Dec mean abs log ratio | annual mean abs log ratio | in-situ ubRMSE (per station) |", "|" + "---|" * 11]
+             "Dec mean abs log ratio | annual mean abs log ratio | in-situ ubRMSE (per station) |", "|" + "---|" * 13]
     for n in names:
         w = res["wells"][f"{n}_da"]
         g = gt.get(n)
@@ -332,8 +390,8 @@ def main():
                                                         "annual_abs_log_ratio"))
               if g is not None else " | ".join(["n/a"] * 5))
         ins = ", ".join(f"{v['ubrmse_da']:.4f}" for v in res["insitu"][n].values())
-        lines.append(f"| {n} | {w['rmse']:.2f} | {w['bias']:+.2f} | {w['crps']:.2f} | "
-                     f"{w['spread_skill']:.1f} | {gs} | {ins} |")
+        lines.append(f"| {n} | {w['rmse']:.2f} | {w['bias']:+.2f} | {w['crmse']:.2f} | {w['corr']:.3f} | "
+                     f"{w['crps']:.2f} | {w['spread_skill']:.1f} | {gs} | {ins} |")
     lines += ["", "Paired differences against " + ref + " (negative = better), 95 % block-bootstrap "
               "interval for wells, gauge bootstrap for gauges:", ""]
     for n in names[1:]:
@@ -342,6 +400,8 @@ def main():
                      f"dCRPS {p['d_crps']:+.2f} {fmt(p['d_crps_ci_block'])}, "
                      f"dbias {p['d_bias']:+.2f} {fmt(p['d_bias_ci_block'])}; "
                      f"|err| smaller at {p['wells_abs_err_smaller']}/{p['n_wells']} wells")
+        lines.append(f"  - bias removed: dCRMSE {p['d_crmse']:+.2f} {fmt(p['d_crmse_ci_block'])}; "
+                     f"correlation with observed depth {p['d_corr']:+.3f} {fmt(p['d_corr_ci_block'], 3)}")
         if p.get("d_rmse_ci_jackknife"):
             lines.append(f"  - block jackknife (k-1 df): dRMSE {fmt(p['d_rmse_ci_jackknife'])}, dCRPS "
                          f"{fmt(p['d_crps_ci_jackknife'])}; mean |err| smaller in "
@@ -360,12 +420,14 @@ def main():
     if "static_maps" in res:
         lines += ["", "Starting depth alone, no model, at the same wells:", ""]
         for n, v in res["static_maps"].items():
-            lines.append(f"- {n}: RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m, "
-                         f"{100 * v['frac_wells_hand_le_wt0']:.0f}% of wells in cells with HAND <= wt0")
+            extra = (f", offset {v['offset_m']:+.2f} m fitted on the map-building wells" if "offset_m" in v
+                     else f", {100 * v['frac_wells_hand_le_wt0']:.0f}% of wells in cells with HAND <= wt0")
+            lines.append(f"- {n}: RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m, CRMSE {v['crmse']:.2f} m, "
+                         f"r {v['corr']:.3f}{extra}")
     if "constant_train_median" in res:
         v = res["constant_train_median"]
         lines.append(f"- constant {v['value_m']:.2f} m (median of the map-building wells): "
-                     f"RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m")
+                     f"RMSE {v['rmse']:.2f} m, bias {v['bias']:+.2f} m, CRMSE {v['crmse']:.2f} m")
     (out / "ablation_table.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

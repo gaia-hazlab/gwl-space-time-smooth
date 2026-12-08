@@ -223,6 +223,14 @@ def rescale_all(obs, ol, fit_window=None):
     return pd.concat(out, ignore_index=True) if out else obs.iloc[:0]
 
 
+def head_updates(rescaled, train, update_vars):
+    """Observations the analysis would use to update the head ``h``: kinds whose ``update_vars``
+    include "h", at training sites, after rescaling (series that cannot be rescaled are dropped
+    there and never reach the filter)."""
+    kinds = [k for k, v in update_vars.items() if "h" in v]
+    return rescaled[rescaled["kind"].isin(kinds) & rescaled["site"].isin(train)]
+
+
 def max_taper(sites, train, hold, loc_c):
     """For each held-out point site, the largest Gaspari-Cohn weight from an assimilated site of
     the same kind, and the distance to the nearest one (km)."""
@@ -350,6 +358,14 @@ def main():
         hold |= ho
 
     cfg = FilterConfig(n_members=a.members)
+    if a.drainage == "linear":
+        # early, before the hour-long open loop: a series needs two readings to be rescaled
+        raw = head_updates(obs, train, cfg.update_vars)
+        raw = raw[raw.groupby("site")["site"].transform("size") >= 2]
+        if len(raw):
+            raise SystemExit(f"--drainage linear cannot assimilate head observations: "
+                             f"{raw['site'].nunique()} training well(s) with two or more readings "
+                             "in the window. Hold the wells out or use --drainage hand_anchored.")
     spec = PerturbationSpec(seed=a.seed,
                             gw_tau_log_sigma=a.gw_tau_log_sigma if a.drainage == "linear" else 0.0)
     ol, _, ol_mem, ol_wells = run(inp, cfg, spec, assimilate=False, train=train, rescaled=None,
@@ -358,6 +374,16 @@ def main():
     if a.rescale_start or a.rescale_end:
         fit_window = (pd.Timestamp(a.rescale_start or a.start), pd.Timestamp(a.rescale_end or a.end))
     rescaled = rescale_all(obs, ol, fit_window)
+    if a.drainage == "linear":
+        hu = head_updates(rescaled, train, cfg.update_vars)
+        if len(hu):
+            # Under the linear law the long-term level h_eq is a per-member parameter, not state:
+            # an analysis increment to h decays back to it in about tau, and an increment below the
+            # drainage base shuts off outflow. Head data would be assimilated into the wrong state.
+            raise SystemExit(f"--drainage linear cannot assimilate head observations: {len(hu)} "
+                             f"at {hu['site'].nunique()} training site(s) "
+                             f"({', '.join(sorted(hu['site'].unique())[:5])}). Hold the wells out "
+                             "or use --drainage hand_anchored.")
     writer = None if a.no_state_zarr else inp.state_writer(out / "state_daily.zarr")
     ckpts = set(pd.to_datetime(a.checkpoint_dates)) if a.checkpoint_dates else None
     da, diags, da_mem, da_wells = run(inp, cfg, spec, assimilate=True, train=train, rescaled=rescaled,

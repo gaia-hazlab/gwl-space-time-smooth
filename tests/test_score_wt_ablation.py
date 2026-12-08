@@ -116,7 +116,7 @@ def _scores(k_model, bfi_filter, bfi_model=0.6, n=4):
                              k_rec_obs=0.95, k_rec_model=k_model, BFI_obs=0.6, BFI_model=bfi_model,
                              BFI_model_filter=bfi_filter, Aug_Sep_Q_obs=1.0, Aug_Sep_Q_model=2.0,
                              Dec_Q_obs=10.0, Dec_Q_model=5.0, Q_obs_mm_yr=1000.0, Q_model_mm_yr=1000.0,
-                             KGE_daily=0.3))
+                             KGE_daily=0.3, r_daily=0.8, r_log_daily=0.7))
 
 
 def test_gauge_metrics_and_paired_difference(tmp_path):
@@ -186,7 +186,9 @@ def test_jackknife_ci_of_a_mean_is_the_t_interval():
     groups = np.arange(5)
     ci = sw.jackknife_ci(lambda i: x[i].mean(), groups)
     half = stats.t.ppf(0.975, 4) * x.std(ddof=1) / np.sqrt(5)
-    np.testing.assert_allclose(ci, [x.mean() - half, x.mean() + half], rtol=1e-12)
+    np.testing.assert_allclose(ci[:2], [x.mean() - half, x.mean() + half], rtol=1e-12)
+    # then the leave-one-group-out range
+    np.testing.assert_allclose(ci[2:], [(x.sum() - x.max()) / 4, (x.sum() - x.min()) / 4], rtol=1e-12)
     # rows of one group leave together
     xx = np.repeat(x, 3)
     np.testing.assert_allclose(sw.jackknife_ci(lambda i: xx[i].mean(), np.repeat(groups, 3)), ci, rtol=1e-12)
