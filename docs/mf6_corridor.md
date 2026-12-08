@@ -350,7 +350,11 @@ the 0.01 ft closure left the heads far closer than 0.01 ft to the tighter soluti
 expected where Newton steps converge fast at the end. The closure stays at 0.01 ft. The test
 covers one of the eleven columns, at base5. The recharge column has the largest sensitivity and
 the slowest runs (685 to 859 outer iterations in the four Jacobians, one failure before its
-reversed step converged), and it was not tested before the fit.
+reversed step converged), and it was not tested before the fit. It was tested after the fit,
+at the kept point: re-solved at 0.001 ft (749 outer iterations), the recharge column of the last
+Jacobian (run 55) changed by 3.5e-5 ft RMS (largest 4.2e-4 ft), against a column change of
+2.12 ft RMS and the 0.055 ft threshold (`prefit/tight_rch_analysis.json`). Two columns of eleven
+have now been tested; neither comes near the threshold.
 
 **Is base5 the only solution?** base5 restarted from its own heads converges in 2 iterations
 at the 0.01 ft closure (`scratch/warmtest.log`), and in 3 at 0.001 ft, where it moves by
