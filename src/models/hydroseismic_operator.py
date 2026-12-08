@@ -37,8 +37,15 @@ measured (row sums 0.951, -0.152, 0.445, 0.663). This module does not use that f
 
 The normalisation drops the P-wave and density sensitivity: with Vs alone perturbed, a uniform eps
 gives a stretching dv/v of ``vs_share`` x eps, where vs_share = (U/c) sum_i K_i is stored per band
-(0.91-0.98 over the class columns of docs/dvv_operator.md). The per-station gain g in the filter
-absorbs that factor along with the errors in n_s and Vs0.
+(0.91-0.98 over the class columns of docs/dvv_operator.md; down to 0.75 at 1-2 Hz on some OSSE
+station columns). The per-station gain g in the filter absorbs that factor along with the errors in
+n_s and Vs0.
+
+What the operator leaves out: only Vs is perturbed. ``near_surface_mechanics.column_properties``
+also moves a Vp jump (Gassmann-Brie) and a density step with the water table; a disba check on the
+full profile (``scripts/dvv_operator_vp_check.py``) finds that this changes the response to a 1 m
+water-table rise little at a 2 m water table, by about -30 % in sediment at 5 m, and reverses its
+sign in rock at 5-10 m and in sediment at 10 m. See docs/dvv_operator.md, Section 4.
 
 Reference profile Vs0(z)
 ------------------------
@@ -67,6 +74,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,7 +113,7 @@ def deep_profile(z_m, vs_top, vs30, vp_top=1600.0, rho_top=2000.0):
     put a spurious low-Vp layer under rock and a kink in the kernels)."""
     z = np.asarray(z_m, float)
     vs = np.interp(z, [TOP_M, 550.0, 2550.0], [vs_top, max(2.0 * vs30, 800.0), 2200.0])
-    vs = np.maximum(vs, vs_top)
+    vs = np.maximum.accumulate(np.maximum(vs, vs_top))    # never decreasing (2 Vs30 > 2200 m/s at stiff sites)
     vp = np.maximum(np.maximum(1.9 * vs, 1600.0), vp_top)
     rho = np.interp(z, [TOP_M, 2550.0], [rho_top, max(rho_top, 2500.0)])
     return vs, vp, rho
@@ -130,6 +138,9 @@ class VelocityModel:
 def reference_model(static: nsm.ColumnStatic, vs30, theta_ref, wt_ref, layers=LAYERS_M):
     """Vs0(z) for one column: ``column_properties`` at the reference state over the top 30 m,
     anchored so its Vs30 equals ``vs30``, then ``deep_profile``. ``static`` holds one column."""
+    if int(static.lithology[0]) not in nsm.LITHO_MATERIAL:
+        raise ValueError(f"lithology code {static.lithology[0]} has no material "
+                         f"(known: {sorted(nsm.LITHO_MATERIAL)})")
     st = nsm.ColumnStatic(static.lithology[:1], static.soil_thick_m[:1], static.phi_soil[:1],
                           static.theta_r_soil[:1], static.vga_soil[:1], static.vgn_soil[:1])
     nsm.anchor(st, np.array([vs30], float), np.array([theta_ref]), np.array([wt_ref]))
@@ -244,11 +255,14 @@ def cached_band_kernels(model: VelocityModel, cache_dir=None, bands=BANDS_HZ,
         return build_band_kernels(model, bands, n_freq, dp)
     path = Path(cache_dir) / f"kernels_{_kernel_key(model, bands, n_freq, dp)}.npz"
     if path.exists():
-        d = np.load(path)
-        return BandKernels(**{k: d[k] for k in d.files})
+        try:
+            with np.load(path) as d:
+                return BandKernels(**{k: d[k] for k in d.files})
+        except (OSError, ValueError, TypeError, KeyError):       # unreadable: rebuild it
+            pass
     bk = build_band_kernels(model, bands, n_freq, dp)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp.npz")         # atomic: parallel builders may race
+    tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp.npz")   # atomic: builders may race
     np.savez(tmp, **bk.__dict__)
     os.replace(tmp, path)
     return bk
@@ -278,12 +292,17 @@ def ln_vs_column(theta_root, wt_depth, swe_mm, P, z, h, n_s, root_depth=ROOT_DEP
     # (a) saturation and suction (kPa)
     psi_eq = np.clip(nsm.GAMMA_W * (wt - zz), 0.0, nsm.PSI_MAX)
     se_eq = (1.0 + (a * psi_eq) ** nv) ** (-m)
-    se_root = np.clip((np.minimum(th, phi) - th_r) / np.clip(phi - th_r, 1e-6, None), 1e-3, 1.0)
+    se_th = np.clip((np.minimum(th, phi) - th_r) / np.clip(phi - th_r, 1e-6, None), 0.0, 1.0)
+    # Drier than the suction cap, the suction stress is held at its value at the cap (S_e at
+    # PSI_MAX), not collapsed: clipping S_e and psi separately made S_e * psi fall to 1.5 kPa
+    # between the cap and theta_r, a jump of 0.3 % in 4-8 Hz dv/v (reviewer finding, 2026-12-07).
+    se_cap = (1.0 + (a * nsm.PSI_MAX) ** nv) ** (-m)
+    se_root = np.clip(se_th, se_cap, 1.0)
     psi_root = np.clip(np.nan_to_num((1.0 / a) * (se_root ** (-1.0 / m) - 1.0) ** (1.0 / nv)),
                        0.0, nsm.PSI_MAX)
     se = np.where(below, 1.0, np.where(in_root, se_root, se_eq))
     psi = np.where(below, 0.0, np.where(in_root, psi_root, psi_eq))
-    theta = th_r + (phi - th_r) * se
+    theta = th_r + (phi - th_r) * np.where(in_root, se_th, se)       # the density uses the actual theta
     # (b) effective stress (kPa)
     rho_b = P["rho_grain"] * (1.0 - phi) + RHO_W * theta
     w = rho_b * nsm.G_ACC * h[None, :] / 1e3
