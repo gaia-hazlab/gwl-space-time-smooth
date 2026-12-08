@@ -10,13 +10,21 @@
 # 2. Run this script from the repo root. It copies the archive's SES_ss and externalfiles folders
 #    into data/processed/usgs_sepuget_nwt/ (gitignored), converts the Windows path separators in
 #    the copies only, and runs mfnwt. The archive itself is not modified.
+# 3. Or pass a prepared simulation folder, and the script runs mfnwt in it and nothing else:
+#      scripts/run_sepuget_nwt.sh <work-dir>/nwt_tr_p3/model/SES_tr
+#    `convert_sepuget_to_mf6.py --sim tr --max-periods 3 --work-dir <work-dir>` writes that folder:
+#    the transient model cut to its first 3 stress periods, with HOB left out (write_nwt_copy).
+#    MFNWT=<path> overrides the executable.
 # Produced with AI assistance (Claude Code).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RAW=$ROOT/data/raw/usgs_sepuget_model/model
 W=$ROOT/data/processed/usgs_sepuget_nwt
-EXE=$ROOT/.local/bin/mfnwt
+EXE=${MFNWT:-$ROOT/.local/bin/mfnwt}
 [ -x "$EXE" ] || { echo "build mfnwt first (see header)"; exit 1; }
+if [ $# -ge 1 ]; then
+  cd "$1" && exec "$EXE" "$(basename "$1").nam"
+fi
 [ -d "$RAW/SES_ss" ] || { echo "extract the archive first: pixi run python scripts/convert_sepuget_to_mf6.py --sim ss --no-run"; exit 1; }
 mkdir -p "$W/model" "$W/output/output.SES_ss"
 rm -rf "$W/model/SES_ss" "$W/model/externalfiles"

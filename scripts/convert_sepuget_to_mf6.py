@@ -22,10 +22,14 @@ UPW        NPF, Newton with under-relaxation. LAYTYP > 0 becomes ICELLTYPE 1.
 RCH        RCH list on the uppermost active cell of each column (NRCHOP = 3)
 WEL        WEL with AUTO_FLOW_REDUCE = PHIRAMP
 DRN, GHB   DRN, GHB
-SFR2       SFR. Every segment has ICALC = 0 (specified depth), so every reach gets
-           STATUS SIMPLE with STAGE = STRTOP + depth. Width and depth are interpolated
-           along each segment from the two end values. IUPSEG diversions become
-           DIVERSIONS (IPRIOR 0 -> UPTO, -2 -> FRACTION, -1 -> THRESHOLD, -3 -> EXCESS).
+SFR2       SFR. ICALC = 0 (specified depth; every segment of the steady-state model) becomes
+           STATUS SIMPLE with STAGE = STRTOP + depth. ICALC = 1 (Manning depth, wide
+           rectangular channel; 646 segments of the transient model) becomes STATUS ACTIVE
+           with MANNING = ROUGHCH and LENGTH_CONVERSION = (CONST / 86400)**3. Width and
+           depth are interpolated along each segment from the two end values. IUPSEG
+           diversions become DIVERSIONS (IPRIOR 0 -> UPTO, -2 -> FRACTION, -1 -> THRESHOLD,
+           -3 -> EXCESS). A segment whose OUTSEG is itself (archive segment 471) is routed to
+           the segment it joins (repair_self_loops); a remaining loop is refused.
 GAGE       SFR OBS ``downstream-flow`` at the gauged reaches
 NWT        IMS (BICGSTAB, ILU(0)), OUTER_DVCLOSE 0.01 ft; the archive ran with HEADTOL 5 ft
 =========  ==========================================================================
@@ -61,8 +65,9 @@ listing files) was not downloaded. Three published products stand in for it:
 archived heads. That separates what the conversion reads (recharge, wells, drains, general
 heads, streams) from what the MF6 solver then does with it.
 
-Only the steady-state model converts. The transient model uses ICALC = 1 (Manning depth) and
-``sfr2_to_mf6`` refuses it.
+The transient model converts too. ``--max-periods N`` loads a copy of the archive cut to its
+first N stress periods (``write_nwt_copy``), which ``scripts/run_sepuget_nwt.sh`` can also run in
+MODFLOW-NWT; ``--nwt-heads`` then compares the two at the end of the run.
 
 Written with AI assistance (Claude, acting as the gaia Scientific Coder agent).
 """
@@ -103,9 +108,10 @@ XLL_FT, YLL_FT = 1089289.865537, 562802.71513
 # reading the NWT model
 # --------------------------------------------------------------------------------------
 
-def extract_model(raw_dir: Path, sim: str) -> Path:
-    """Unpack one simulation directory plus the shared ``externalfiles`` from model.zip."""
-    dest = raw_dir / "model"
+def extract_model(raw_dir: Path, sim: str, dest: Path | None = None) -> Path:
+    """Unpack one simulation directory plus the shared ``externalfiles`` from model.zip into
+    ``dest`` (default ``raw_dir/model``)."""
+    dest = raw_dir / "model" if dest is None else dest
     zpath = raw_dir / "model.zip"
     with zipfile.ZipFile(zpath) as z:
         names = [n for n in z.namelist() if n.startswith((f"SES_{sim}/", "externalfiles/"))]
@@ -113,6 +119,65 @@ def extract_model(raw_dir: Path, sim: str) -> Path:
     if todo:
         safe_extract(zpath, dest, todo)
     return dest / f"SES_{sim}"
+
+
+def write_nwt_copy(sim_dir: Path, dest_root: Path, nper: int | None = None,
+                   drop: tuple[str, ...] = ("HOB",)) -> Path:
+    """A runnable copy of an archive simulation folder for MODFLOW-NWT and FloPy on Linux.
+
+    ``dest_root/model/<sim>`` gets the name file with Windows path separators turned into ``/``,
+    and symbolic links to every other input file; ``dest_root/model/externalfiles`` links to the
+    archive's shared folder and ``dest_root/output/output.<sim>`` is created for the listing and
+    output files the name file sends there. With ``nper``, NPER in the DIS file is cut to that many
+    stress periods (MODFLOW then reads only those periods from every package) and the packages
+    in ``drop`` are left out of the name file; HOB is dropped by default because its observation
+    times can lie after the cut. The archive files are not modified."""
+    sim_dir = Path(sim_dir)
+    name = sim_dir.name
+    out_sim = Path(dest_root) / "model" / name
+    out_sim.mkdir(parents=True, exist_ok=True)
+    (Path(dest_root) / "output" / f"output.{name}").mkdir(parents=True, exist_ok=True)
+    ext = Path(dest_root) / "model" / "externalfiles"
+    if not ext.exists():
+        ext.symlink_to((sim_dir.parent / "externalfiles").resolve(), target_is_directory=True)
+    nam = sim_dir / f"{name}.nam"
+    dis_file = None
+    lines = []
+    for line in nam.read_text().splitlines():
+        line = line.replace("\\", "/")
+        tok = line.split()
+        if tok and nper is not None and tok[0].upper() in drop:
+            continue
+        if tok and tok[0].upper() == "DIS":
+            dis_file = tok[2]
+        lines.append(line)
+    def _write(path: Path, text: str) -> None:
+        if path.is_symlink():          # never write through a link into the archive
+            path.unlink()
+        path.write_text(text)
+
+    _write(out_sim / nam.name, "\n".join(lines) + "\n")
+    for f in sim_dir.iterdir():
+        target = out_sim / f.name
+        if f.name == nam.name or (nper is not None and f.name == dis_file):
+            continue
+        if target.is_symlink():
+            continue
+        if target.exists():            # a truncated DIS left by an earlier call with nper
+            target.unlink()
+        target.symlink_to(f.resolve())
+    if nper is not None:
+        if dis_file is None:
+            raise ValueError(f"{nam} has no DIS entry")
+        text = (sim_dir / dis_file).read_text().splitlines(keepends=True)
+        i = next(n for n, t in enumerate(text) if t.strip() and not t.lstrip().startswith("#"))
+        tok = text[i].split()
+        if int(tok[3]) < nper:
+            raise ValueError(f"the model has {tok[3]} stress periods, fewer than {nper}")
+        tok[3] = str(nper)
+        text[i] = " " + "  ".join(tok) + "\n"
+        _write(out_sim / dis_file, "".join(text))
+    return out_sim
 
 
 def load_nwt(ws: Path, namefile: str):
@@ -196,19 +261,96 @@ def thin_passthrough_mask(m, min_thick_ft: float, nper: int) -> np.ndarray:
     return mask & ~held
 
 
+def repair_self_loops(reach_data, segment_data, max_drop_ft: float = 0.01) -> tuple[np.ndarray, list]:
+    """Reroute SFR2 segments whose OUTSEG is the segment itself.
+
+    A segment that drains into itself is a closed loop: NWT circulates water around it and MF6
+    reports a circular dependency. The loop's outflow is sent to the segment it physically joins,
+    defined as the one headwater segment (no segment drains into it and it is not a diversion)
+    whose first reach lies in the same row and column as the loop's last reach, with a streambed
+    top no higher than that reach's (``max_drop_ft`` of tolerance). If there is no such segment, or
+    more than one, the loop segment is made terminal (OUTSEG = 0) and its outflow leaves the network.
+
+    In the SE Puget Sound archive, segment 471 is the only self-loop; its last reach and the first
+    reach of headwater segment 472 share row 268, column 289 (1-based) and a streambed top of
+    700.48 ft, so 471 is routed to 472.
+
+    Returns a repaired copy of ``segment_data`` and one record per repaired segment."""
+    sd = np.array(segment_data, copy=True)
+    loops = np.nonzero(sd["outseg"] == sd["nseg"])[0]
+    if loops.size == 0:
+        return sd, []
+    rd = reach_data[np.lexsort((reach_data["ireach"], reach_data["iseg"]))]
+    first, last = {}, {}
+    for x in rd:
+        s = int(x["iseg"])
+        cell = (int(x["i"]), int(x["j"]), float(x["strtop"]))
+        first.setdefault(s, cell)
+        last[s] = cell
+    fed = {int(s["outseg"]) for s in sd if int(s["outseg"]) > 0 and int(s["outseg"]) != int(s["nseg"])}
+    fed |= {int(s["nseg"]) for s in sd if int(s["iupseg"]) > 0}
+    headwaters = [int(s) for s in sd["nseg"] if int(s) not in fed]
+    fixes = []
+    for idx in loops:
+        s = int(sd["nseg"][idx])
+        i, j, z = last[s]
+        cand = [h for h in headwaters if h != s and first[h][:2] == (i, j) and first[h][2] <= z + max_drop_ft]
+        new = cand[0] if len(cand) == 1 else 0
+        sd["outseg"][idx] = new
+        fixes.append({"segment": s, "outseg_in_archive": s, "outseg": new,
+                      "rule": ("headwater segment whose first reach shares the cell of the loop's last reach"
+                               if new else f"made terminal ({len(cand)} candidate segments)"),
+                      "cell_row_col_1based": (i + 1, j + 1), "streambed_top_ft": z})
+    return sd, fixes
+
+
+def sfr_reach_cycle(connectiondata) -> list:
+    """A list of reach numbers forming a downstream cycle in MF6 SFR connection data, or [] if
+    the reach graph is acyclic. Downstream links are the negative entries of each row."""
+    down = {int(row[0]): [-int(c) for c in row[1:] if int(c) < 0] for row in connectiondata}
+    state = dict.fromkeys(down, 0)                      # 0 unvisited, 1 on the stack, 2 done
+    for root in down:
+        if state[root]:
+            continue
+        stack, path = [(root, iter(down[root]))], [root]
+        state[root] = 1
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                state[node] = 2
+                stack.pop()
+                path.pop()
+            elif state.get(nxt, 2) == 1:
+                return path[path.index(nxt):]
+            elif state.get(nxt, 2) == 0:
+                state[nxt] = 1
+                stack.append((nxt, iter(down[nxt])))
+                path.append(nxt)
+    return []
+
+
 def sfr2_to_mf6(reach_data, segment_data, manning: float = DEFAULT_MANNING) -> dict:
     """Translate SFR2 reach and segment data (one stress period) to MF6 SFR blocks.
 
-    Only ICALC = 0 (specified stream depth) is handled; MF6 represents it as STATUS SIMPLE with
-    a specified STAGE. Reach indices in the result are 0-based, in (segment, reach) order.
+    ICALC = 0 (specified stream depth) becomes STATUS SIMPLE with a specified STAGE.
+    ICALC = 1 (depth from Manning's equation for a wide rectangular channel) becomes an ACTIVE
+    reach with the segment's channel roughness (ROUGHCH), the reach slope and the width
+    interpolated to the reach midpoint. MF6 SFR without cross-section data computes depth the
+    same way (wetted perimeter = width), from the midpoint flow less half the reach leakage, as
+    GWF2SFR7FM does. Other ICALC values are refused. Reach indices in the result are 0-based, in
+    (segment, reach) order. The reach graph must be acyclic; run ``repair_self_loops`` first.
 
     Returns ``packagedata``, ``connectiondata``, ``diversions``, ``perioddata`` (lists in FloPy
     layout), ``first``/``last`` (segment number -> reach index),
-    ``outflow_lost_into_diversion_segment`` (pairs ``(segment, outseg)``) and ``sink_reaches``.
+    ``outflow_lost_into_diversion_segment`` (pairs ``(segment, outseg)``), ``sink_reaches`` and
+    ``icalc`` (per reach).
     """
     seg = {int(s["nseg"]): s for s in segment_data}
-    if any(int(s["icalc"]) != 0 for s in seg.values()):
-        raise NotImplementedError("only ICALC = 0 segments are converted")
+    if any(int(s["icalc"]) not in (0, 1) for s in seg.values()):
+        raise NotImplementedError("only ICALC = 0 and ICALC = 1 segments are converted")
+    if any(int(s["icalc"]) == 1 and not float(s["roughch"]) > 0.0 for s in seg.values()):
+        raise ValueError("an ICALC = 1 segment has ROUGHCH <= 0 (NWT stops on this too)")
     order = np.lexsort((reach_data["ireach"], reach_data["iseg"]))
     rd = reach_data[order]
     iseg = rd["iseg"].astype(int)
@@ -265,14 +407,19 @@ def sfr2_to_mf6(reach_data, segment_data, manning: float = DEFAULT_MANNING) -> d
         # represent "-0" for the first reach.
         raise NotImplementedError("reach 0 is downstream of another reach")
 
+    icalc = np.array([int(seg[int(s)]["icalc"]) for s in iseg], dtype=int)
     packagedata, connectiondata, perioddata = [], [], []
     for r in range(nreach):
         cell = (int(rd["k"][r]), int(rd["i"][r]), int(rd["j"][r]))
+        rough = float(seg[int(iseg[r])]["roughch"]) if icalc[r] == 1 else manning
         packagedata.append([r, cell, float(rd["rchlen"][r]), float(width[r]), float(rd["slope"][r]),
                             float(rd["strtop"][r]), float(rd["strthick"][r]), float(rd["strhc1"][r]),
-                            manning, 0, float(ustrf[r]), int(ndv[r])])
-        perioddata.append((r, "status", "simple"))
-        perioddata.append((r, "stage", float(rd["strtop"][r] + depth[r])))
+                            rough, 0, float(ustrf[r]), int(ndv[r])])
+        if icalc[r] == 1:
+            perioddata.append((r, "status", "active"))
+        else:
+            perioddata.append((r, "status", "simple"))
+            perioddata.append((r, "stage", float(rd["strtop"][r] + depth[r])))
 
     # MF6 wants the upstream fractions of a reach's downstream reaches to sum to one, and a
     # diversion target must carry zero. A reach whose only downstream links are diversions
@@ -295,11 +442,17 @@ def sfr2_to_mf6(reach_data, segment_data, manning: float = DEFAULT_MANNING) -> d
     for r, row in enumerate(packagedata):
         row[9] = len(upstream[r]) + len(downstream[r])
         connectiondata.append((r, *upstream[r], *[-d for d in downstream[r]]))
+    cycle = sfr_reach_cycle(connectiondata)
+    if cycle:
+        segs = sorted({int(iseg[r]) for r in cycle if r < nreach})
+        raise ValueError(f"SFR reaches form a closed loop (0-based reaches {cycle[:10]}, segments {segs}); "
+                         "repair the routing first (repair_self_loops)")
     packagedata = [tuple(row) for row in packagedata]
     perioddata += sfr_flow_records(segment_data, first, diversions, skip_zero_inflow=True)
     return {"packagedata": packagedata, "connectiondata": connectiondata, "diversions": diversions,
             "perioddata": perioddata, "first": first, "last": last, "order": order,
-            "outflow_lost_into_diversion_segment": lost, "sink_reaches": sinks}
+            "outflow_lost_into_diversion_segment": lost, "sink_reaches": sinks,
+            "icalc": np.concatenate([icalc, np.zeros(len(sinks), dtype=int)])}
 
 
 def sfr_flow_records(segment_data, first: dict, diversions: list, skip_zero_inflow: bool = False) -> list:
@@ -457,7 +610,16 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
 
     if m.sfr is not None:
         s = m.sfr
-        blocks = sfr2_to_mf6(s.reach_data, s.segment_data[0])
+        seg0, routing_fixes = repair_self_loops(s.reach_data, s.segment_data[0])
+        for k in range(1, nper):
+            sk = s.segment_data.get(k)
+            if sk is not None and not np.array_equal(np.where(sk["outseg"] == sk["nseg"], seg0["outseg"],
+                                                              sk["outseg"]), seg0["outseg"]):
+                raise NotImplementedError(f"stress period {k + 1}: OUTSEG differs from the first period")
+            for f in ("icalc", "iupseg", "iprior", "width1", "width2", "depth1", "depth2", "roughch"):
+                if sk is not None and not np.array_equal(sk[f], seg0[f]):
+                    raise NotImplementedError(f"stress period {k + 1}: segment {f} changes; only flows may")
+        blocks = sfr2_to_mf6(s.reach_data, seg0)
         in_inactive = int(sum(ib[c[1]] == 0 for c in blocks["packagedata"]))
         if in_inactive:
             raise NotImplementedError(f"{in_inactive} SFR reaches lie in inactive cells")
@@ -469,15 +631,26 @@ def build_mf6(m, ws: Path, name: str = "ses", exe_name: str = "mf6",
             rec = sfr_flow_records(s.segment_data[k], blocks["first"], blocks["diversions"])
             if rec != last_rec:
                 spd[k] = last_rec = rec
+        # MF6 multiplies Manning's equation by LENGTH_CONVERSION**(1/3) * TIME_CONVERSION. SFR2 uses
+        # CONST (1.486 * 86400 = 128390.4 for feet and days); this choice makes the two equal.
+        # Used only by ACTIVE (ICALC = 1) reaches.
+        length_conversion = (float(s.const) / 86400.0) ** 3
         sfr6 = flopy.mf6.ModflowGwfsfr(
-            gwf, save_flows=True, print_flows=False, length_conversion=3.28081, time_conversion=86400.0,
-            maximum_iterations=100, maximum_depth_change=1e-5,
+            gwf, save_flows=True, print_flows=False, length_conversion=length_conversion,
+            time_conversion=86400.0, maximum_iterations=100, maximum_depth_change=1e-5,
             budget_filerecord=f"{name}.sfr.bud", budgetcsv_filerecord=f"{name}.sfr.bud.csv",
             nreaches=len(blocks["packagedata"]), packagedata=blocks["packagedata"],
             connectiondata=blocks["connectiondata"],
             diversions=blocks["diversions"] or None, perioddata=spd)
+        n_active = int((blocks["icalc"] == 1).sum())
         notes["sfr"] = {"reaches": len(blocks["packagedata"]), "diversions": len(blocks["diversions"]),
-                        "status": "SIMPLE (ICALC = 0)"}
+                        "status": ("SIMPLE (ICALC = 0)" if n_active == 0 else
+                                   f"{len(blocks['packagedata']) - n_active} SIMPLE (ICALC = 0), "
+                                   f"{n_active} ACTIVE (ICALC = 1, Manning)")}
+        if n_active:
+            notes["sfr"]["length_conversion"] = length_conversion
+        if routing_fixes:
+            notes["sfr"]["routing_repairs"] = routing_fixes
         for key in ("outflow_lost_into_diversion_segment", "sink_reaches"):
             if blocks[key]:
                 notes["sfr"][key] = blocks[key]
@@ -607,6 +780,18 @@ def mf6_budget(lst_path: Path) -> dict:
     return out
 
 
+def mf6_budget_by_period(lst_path: Path) -> list:
+    """Percent discrepancy and total inflow for every budget the MF6 listing prints."""
+    import flopy
+
+    inc, _ = flopy.utils.Mf6ListBudget(str(lst_path)).get_dataframes()
+    return [{"row": i, "total_in": float(r["TOTAL_IN"]), "percent_discrepancy": float(r["PERCENT_DISCREPANCY"]),
+             **({"storage_in": float(r.get("STO-SS_IN", 0.0) + r.get("STO-SY_IN", 0.0)),
+                 "storage_out": float(r.get("STO-SS_OUT", 0.0) + r.get("STO-SY_OUT", 0.0))}
+                if "STO-SS_IN" in r else {})}
+            for i, (_, r) in enumerate(inc.iterrows())]
+
+
 def mf6_convergence(ws: Path, name: str = "ses") -> dict:
     """Whether mf6 ended normally, and the last rows of the IMS outer-iteration CSV."""
     import csv
@@ -623,6 +808,14 @@ def mf6_convergence(ws: Path, name: str = "ses") -> dict:
             out["outer_iterations"] = len(rows)
             out["last_outer_dvmax_ft"] = dv[-1]
             out["max_outer_dvmax_last_20_ft"] = max(dv[-20:])
+            if "kper" in rows[0]:
+                per: dict = {}
+                for r, d in zip(rows, dv):
+                    key = f"{int(r['kper'])}_{int(r['kstp'])}"
+                    per.setdefault(key, {"outer_iterations": 0})
+                    per[key]["outer_iterations"] += 1
+                    per[key]["last_outer_dvmax_ft"] = d
+                out["by_time_step"] = per
     return out
 
 
@@ -689,7 +882,14 @@ def main() -> None:
     p.add_argument("--sim", choices=("ss", "tr"), default="ss", help="steady state or transient")
     p.add_argument("--raw-dir", type=Path, default=RAW_DIR)
     p.add_argument("--work-dir", type=Path, default=Path("data/processed/usgs_sepuget_mf6"))
-    p.add_argument("--max-periods", type=int, default=None, help="truncate a transient run")
+    p.add_argument("--extract-dir", type=Path, default=None,
+                   help="where model.zip is unpacked (default <raw-dir>/model)")
+    p.add_argument("--max-periods", type=int, default=None,
+                   help="truncate a transient run; the NWT input is loaded from a copy cut to this "
+                        "many stress periods, written to <work-dir>/nwt_tr_p<N>")
+    p.add_argument("--nwt-heads", type=Path, default=None,
+                   help="transient only: an NWT head file (e.g. from scripts/run_sepuget_nwt.sh on the "
+                        "truncated copy) to compare with the MF6 heads at the last saved time")
     p.add_argument("--no-run", action="store_true", help="write the MF6 input and stop")
     p.add_argument("--at-archived-heads", action="store_true",
                    help="do not solve: evaluate the converted model's budget at the archived NWT heads")
@@ -713,7 +913,9 @@ def main() -> None:
 
     if shutil.which("mf6") is None:
         raise SystemExit("mf6 is not on PATH; run under pixi")
-    nwt_ws = extract_model(args.raw_dir, args.sim)
+    nwt_ws = extract_model(args.raw_dir, args.sim, args.extract_dir)
+    if args.sim == "tr" and args.max_periods is not None:
+        nwt_ws = write_nwt_copy(nwt_ws, args.work_dir / f"nwt_tr_p{args.max_periods}", nper=args.max_periods)
     logger.info("loading %s with FloPy", nwt_ws)
     m = load_nwt(nwt_ws, f"SES_{args.sim}.nam")
     ws = args.work_dir / (args.sim + ("_at_archived_heads" if args.at_archived_heads else "") + args.tag)
@@ -738,6 +940,26 @@ def main() -> None:
         ib = m.bas6.ibound.array
         h_mf6 = flopy.utils.HeadFile(str(ws / "ses.hds")).get_data()
         report["mf6_budget"] = mf6_budget(lst)
+        if args.sim == "tr":
+            hf = flopy.utils.HeadFile(str(ws / "ses.hds"))
+            totim = hf.get_times()[-1]
+            h_mf6 = hf.get_data(totim=totim)
+            report["mf6_budget_by_period"] = mf6_budget_by_period(lst)
+            if args.nwt_heads is not None:
+                hn = flopy.utils.HeadFile(str(args.nwt_heads))
+                if not any(abs(t - totim) < 1e-6 for t in hn.get_times()):
+                    raise SystemExit(f"{args.nwt_heads} has no heads at t = {totim} d")
+                h_ref = hn.get_data(totim=totim)
+                report["heads_vs_nwt_at_totim"] = {"totim_days": float(totim), **compare_heads(
+                    h_mf6, h_ref, ib, m.dis.top.array, m.dis.botm.array,
+                    float(m.dis.delr.array[0]), float(m.dis.delc.array[0]))}
+                h0 = m.bas6.strt.array
+                report["nwt_head_change_from_start"] = compare_heads(
+                    h_ref, h0, ib, m.dis.top.array, m.dis.botm.array,
+                    float(m.dis.delr.array[0]), float(m.dis.delc.array[0]))["saturated_cells_in_corridor"]
+                report["mf6_head_change_from_start"] = compare_heads(
+                    h_mf6, h0, ib, m.dis.top.array, m.dis.botm.array,
+                    float(m.dis.delr.array[0]), float(m.dis.delc.array[0]))["saturated_cells_in_corridor"]
         if args.sim == "ss":
             h_ref = flopy.utils.HeadFile(str(nwt_ws / "SES_ss_last.hds")).get_data()
             report["heads_vs_archived_SES_ss_last_hds"] = compare_heads(

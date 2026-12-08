@@ -228,9 +228,67 @@ def test_sfr2_outflow_into_a_diversion_segment_leaves_the_network(tmp_path):
 def test_sfr2_other_icalc_is_refused(tmp_path):
     m = toy_nwt(tmp_path)
     sd = m.sfr.segment_data[0].copy()
-    sd["icalc"][1] = 1
+    sd["icalc"][1] = 2
     with pytest.raises(NotImplementedError):
         conv.sfr2_to_mf6(m.sfr.reach_data, sd)
+
+
+def test_sfr_reach_cycle_finds_loops_and_passes_trees():
+    tree = [(0, -1), (1, 0, -2), (2, 1, 3), (3, -2)]
+    assert conv.sfr_reach_cycle(tree) == []
+    loop = [(0, -1), (1, 0, 3, -2), (2, 1, -3), (3, 2, -1)]
+    assert sorted(conv.sfr_reach_cycle(loop)) == [1, 2, 3]
+    assert conv.sfr_reach_cycle([(0, 0, -0)]) == [] and conv.sfr_reach_cycle([(0, -0)]) == []
+
+
+def test_converted_toy_network_is_acyclic(tmp_path):
+    m = toy_nwt(tmp_path)
+    b = conv.sfr2_to_mf6(m.sfr.reach_data, m.sfr.segment_data[0])
+    assert conv.sfr_reach_cycle(b["connectiondata"]) == []
+
+
+def _self_loop_toy(tmp_path, move_last_reach: bool):
+    """Toy network where segment 3 drains into itself (as archive segment 471 does). With
+    ``move_last_reach`` its last reach sits in the cell of the first reach of segment 2, which is
+    then a headwater segment, as archive segment 472 is."""
+    m = toy_nwt(tmp_path)
+    rd = m.sfr.reach_data.copy()
+    sd = m.sfr.segment_data[0].copy()
+    sd["outseg"] = [0, 0, 3, 0]
+    if move_last_reach:
+        last3 = np.nonzero((rd["iseg"] == 3) & (rd["ireach"] == 2))[0][0]
+        first2 = np.nonzero((rd["iseg"] == 2) & (rd["ireach"] == 1))[0][0]
+        rd["i"][last3], rd["j"][last3] = rd["i"][first2], rd["j"][first2]
+        assert rd["strtop"][first2] <= rd["strtop"][last3]
+    return rd, sd
+
+
+def test_self_loop_is_refused_then_routed_to_the_segment_it_joins(tmp_path):
+    rd, sd = _self_loop_toy(tmp_path, move_last_reach=True)
+    with pytest.raises(ValueError, match="closed loop"):
+        conv.sfr2_to_mf6(rd, sd)
+    fixed, fixes = conv.repair_self_loops(rd, sd)
+    assert fixed["outseg"].tolist() == [0, 0, 2, 0] and sd["outseg"].tolist() == [0, 0, 3, 0]
+    assert len(fixes) == 1 and fixes[0]["segment"] == 3 and fixes[0]["outseg"] == 2
+    b = conv.sfr2_to_mf6(rd, fixed)
+    con = {c[0]: list(c[1:]) for c in b["connectiondata"]}
+    assert -3 in con[7] and 7 in con[3]            # last reach of 3 feeds the first reach of 2
+    assert conv.sfr_reach_cycle(b["connectiondata"]) == []
+
+
+def test_self_loop_without_a_joining_headwater_becomes_terminal(tmp_path):
+    rd, sd = _self_loop_toy(tmp_path, move_last_reach=False)
+    fixed, fixes = conv.repair_self_loops(rd, sd)
+    assert fixed["outseg"].tolist() == [0, 0, 0, 0] and fixes[0]["outseg"] == 0
+    b = conv.sfr2_to_mf6(rd, fixed)
+    con = {c[0]: list(c[1:]) for c in b["connectiondata"]}
+    assert con[7] == [6]                            # the loop's last reach now ends the network
+
+
+def test_repair_leaves_a_network_without_self_loops_unchanged(tmp_path):
+    m = toy_nwt(tmp_path)
+    fixed, fixes = conv.repair_self_loops(m.sfr.reach_data, m.sfr.segment_data[0])
+    assert fixes == [] and np.array_equal(fixed, m.sfr.segment_data[0])
 
 
 def test_toy_model_converts_runs_and_balances(tmp_path):
@@ -293,3 +351,75 @@ def test_head_difference_stats():
     s = conv.head_difference_stats(new, ref, mask)
     assert s["n"] == 3 and s["max_abs_ft"] == 3.0 and s["median_abs_ft"] == 1.0
     assert s["median_ft"] == 0.5 and s["fraction_within_1ft"] == pytest.approx(2 / 3)
+
+
+def test_sfr2_icalc1_becomes_active_manning_reaches(tmp_path):
+    m = toy_nwt(tmp_path)
+    sd = m.sfr.segment_data[0].copy()
+    sd["icalc"][1], sd["roughch"][1] = 1, 0.03          # segment 2: reaches 3-5
+    b = conv.sfr2_to_mf6(m.sfr.reach_data, sd)
+    pk = {p[0]: p for p in b["packagedata"]}
+    status = {r[0]: r[2] for r in b["perioddata"] if r[1] == "status"}
+    stage = {r[0] for r in b["perioddata"] if r[1] == "stage"}
+    assert [status[r] for r in range(10)] == ["simple"] * 3 + ["active"] * 3 + ["simple"] * 4
+    assert not stage & {3, 4, 5} and {0, 1, 2, 6} <= stage
+    assert [pk[r][8] for r in (3, 4, 5)] == pytest.approx([0.03] * 3) and pk[0][8] == conv.DEFAULT_MANNING
+    assert b["icalc"].tolist() == [0, 0, 0, 1, 1, 1, 0, 0, 0, 0]
+    sd["roughch"][1] = 0.0
+    with pytest.raises(ValueError, match="ROUGHCH"):
+        conv.sfr2_to_mf6(m.sfr.reach_data, sd)
+
+
+def test_icalc1_reach_depth_follows_the_sfr2_manning_equation(tmp_path):
+    """End to end: with segment 2 in ICALC = 1, MF6 puts each of its reaches at the depth
+    d = (Q_mid * n / (CONST * w * S**0.5))**0.6 that GWF2SFR7FM uses, with CONST = 128390.4
+    (feet, days) and Q_mid the mean of the reach inflow and outflow."""
+    assert shutil.which("mf6"), "mf6 must be on PATH (pixi run test)"
+    m = toy_nwt(tmp_path / "nwt")
+    m.sfr.segment_data[0]["icalc"][1] = 1
+    m.sfr.segment_data[0]["roughch"][1] = 0.03
+    sim, notes = conv.build_mf6(m, tmp_path / "mf6", outer_dvclose=1e-6, inner_dvclose=1e-7,
+                                inner_rclose=1e-4)
+    assert notes["sfr"]["status"] == "7 SIMPLE (ICALC = 0), 3 ACTIVE (ICALC = 1, Manning)"
+    assert notes["sfr"]["length_conversion"] ** (1 / 3) * 86400.0 == pytest.approx(128390.4, rel=1e-12)
+    sfr = sim.get_model("ses").sfr
+    obs = [(f"{v}{r}", v, (r,)) for r in (3, 4, 5) for v in ("depth", "upstream-flow", "downstream-flow")]
+    sfr.obs.initialize(filename="ses.sfr.obs", print_input=False, continuous={"manning.csv": obs})
+    sim.write_simulation(silent=True)
+    ok, _ = sim.run_simulation(silent=True)
+    assert ok
+    out = np.genfromtxt(tmp_path / "mf6" / "manning.csv", delimiter=",", names=True)
+    pk = {p[0]: p for p in conv.sfr2_to_mf6(m.sfr.reach_data, m.sfr.segment_data[0])["packagedata"]}
+    for r in (3, 4, 5):
+        q_up, q_down = abs(float(out[f"UPSTREAMFLOW{r}"])), abs(float(out[f"DOWNSTREAMFLOW{r}"]))
+        assert q_up > 1e4 and q_down > 1e4
+        width, slope = pk[r][3], pk[r][4]
+        expected = (0.5 * (q_up + q_down) * 0.03 / (128390.4 * width * slope ** 0.5)) ** 0.6
+        assert float(out[f"DEPTH{r}"]) == pytest.approx(expected, rel=1e-4)
+
+
+def test_write_nwt_copy_cuts_periods_and_never_touches_the_archive(tmp_path):
+    src = tmp_path / "archive" / "SES_tr"
+    src.mkdir(parents=True)
+    (tmp_path / "archive" / "externalfiles").mkdir()
+    nam = "LIST 7 ..\\..\\output\\output.SES_tr\\SES_tr.lst\nDIS 29 SES_tr.dis\nHOB 16 SES_tr.hob\nWEL 12 SES_tr.wel\n"
+    dis = "# comment\n 13  416  433  132  4  1\n 0 0 0\n  31.0  1  1.0  TR\n"
+    (src / "SES_tr.nam").write_text(nam)
+    (src / "SES_tr.dis").write_text(dis)
+    (src / "SES_tr.wel").write_text("wel\n")
+    (src / "SES_tr.hob").write_text("hob\n")
+    out = conv.write_nwt_copy(src, tmp_path / "copy", nper=3)
+    assert out == tmp_path / "copy" / "model" / "SES_tr"
+    assert (out / "SES_tr.nam").read_text() == ("LIST 7 ../../output/output.SES_tr/SES_tr.lst\n"
+                                                 "DIS 29 SES_tr.dis\nWEL 12 SES_tr.wel\n")
+    assert (out / "SES_tr.dis").read_text().splitlines()[1].split() == ["13", "416", "433", "3", "4", "1"]
+    assert not (out / "SES_tr.dis").is_symlink() and (out / "SES_tr.wel").is_symlink()
+    assert (tmp_path / "copy" / "output" / "output.SES_tr").is_dir()
+    assert (tmp_path / "copy" / "model" / "externalfiles").is_symlink()
+    # a second call without truncation replaces the cut DIS with a link and writes nothing back
+    out = conv.write_nwt_copy(src, tmp_path / "copy")
+    assert (out / "SES_tr.dis").is_symlink() and "HOB" in (out / "SES_tr.nam").read_text()
+    conv.write_nwt_copy(src, tmp_path / "copy", nper=2)
+    assert (src / "SES_tr.dis").read_text() == dis and (src / "SES_tr.nam").read_text() == nam
+    with pytest.raises(ValueError, match="fewer than"):
+        conv.write_nwt_copy(src, tmp_path / "copy2", nper=200)
