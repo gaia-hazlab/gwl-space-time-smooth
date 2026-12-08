@@ -31,10 +31,11 @@ over a 3 × 3-cell footprint and then:
 
 The filter then forms the observation the station actually reports: a 3-day moving stack of the
 daily operator output, times a per-station gain g, plus a per-station, per-band offset o (Section 5).
+Only Vs changes in this chain; Section 4 shows what leaving out Vp and density costs.
 
 Signs, checked in `tests/test_hydroseismic_operator.py`: a water-table rise lowers σ′ and gives
 dv/v < 0; a snow load raises σ′ and gives dv/v > 0; a wetter root zone gives dv/v < 0 in the
-sediment test column (but see Section 4: that sign is not robust).
+sediment test column (but see Section 4: that sign depends on the model).
 
 ## 2. Kernels
 
@@ -46,7 +47,7 @@ stretching a surface-wave coda at fixed frequency measures (U/c) δc/c, a phase-
 The kernel here is K_i(f) = (Vs_i/c) ∂c/∂Vs_i for each layer, from disba's fundamental-mode
 Rayleigh dispersion by central differences (perturbation 3 %; disba's root tolerance is 1e-6
 relative, and a one-sided difference was off by 9 % on the thin top layers, the central one by
-0.15 %). Each frequency's kernel is divided by its own sum, and the band kernel is the mean over 3
+0.3 %). Each frequency's kernel is divided by its own sum, and the band kernel is the mean over 3
 log-spaced frequencies inside the band. A uniform δln Vs = ε therefore gives dv/v_b = ε in every
 band.
 
@@ -58,15 +59,27 @@ fix belongs in codameter; reporting it there is a decision for the PI.
 
 **What the normalisation drops.** Only Vs is perturbed. With Vp and ρ fixed, a uniform ε gives a
 stretching dv/v of `vs_share` × ε, where vs_share = (U/c) Σ K_i. Over the 12 class columns behind the
-table in Section 4 (4 classes × 3 water-table depths) it is 0.91 to 0.98. The per-station gain g
-absorbs it, along with errors in n_s and in the profile.
+table in Section 4 (4 classes × 3 water-table depths) it is 0.91 to 0.98; on some OSSE station
+columns it falls to 0.75 at 1-2 Hz. The per-station gain g absorbs it, along with errors in n_s and
+in the profile.
 
 **Check against direct disba runs.** For a 0.5 % δln Vs in the top 5 m, in 5-30 m, and for the
 δln Vs of a 1 m water-table rise, K_b · δln Vs agrees with a central difference of ln c from disba
-on the perturbed profile to within 0.5 % (relative) in all three bands (the test's tolerance).
+on the perturbed profile to within 0.5 % (relative) in all three bands (the test's tolerance), in a
+sediment column (Vs30 400 m/s) and in a fractured-bedrock column (747 m/s). The test uses a coarser
+layer grid than the default and 2 frequencies per band, to run in seconds; on the production grid
+it has not been run. Both sides use disba with Vp and ρ fixed, so the check confirms the
+linearisation, not the physics.
+
+**Which waves.** The kernels are for the fundamental Rayleigh mode. Overtones, Love waves and body
+waves are not in them. Obermann et al. (2013) found in numerical tests that coda sensitivity mixes
+surface- and body-wave kernels, with the body-wave share growing with lapse time. If the 4-8 Hz coda
+at these stations is mostly scattered body waves or higher modes, its depth sensitivity differs from
+the one used here. Nothing here tests that.
 
 **Grid.** 0.25 m layers to 5 m, 0.5 m to 10 m, 1 m to 30 m, then 2, 5, 10, 25, 50 and 100 m
-layers to 2 km over a half-space (Vs 3400, Vp 5800 m/s, ρ 2700 kg/m³). Bands 1-2, 2-4 and 4-8 Hz.
+layers to 2 km over a half-space (Vs 3400, Vp 5800 m/s, ρ 2700 kg/m³, or the value of the layer
+above where that is higher, as for CRBG density). Bands 1-2, 2-4 and 4-8 Hz.
 
 ## 3. Reference profile
 
@@ -74,7 +87,8 @@ The top 30 m come from `near_surface_mechanics.column_properties` at the station
 state (θ at field capacity, the wt0 water table), anchored so that its Vs30 equals the cell's
 static Vs30 (Wald and Allen 2007 slope proxy). Below 30 m Vs follows a linear gradient through
 (30 m, the column's Vs at 30 m), (550 m, max(2 Vs30, 800 m/s)) and (2550 m, 2200 m/s), the node
-values of `dvv.pnw_velocity_profile` [provisional, chosen by the agent]. Vp is max(1.9 Vs,
+values of `dvv.pnw_velocity_profile` [provisional, chosen by the agent], and never decreases with
+depth (at stiff sites 2 Vs30 exceeds the 2200 m/s node). Vp is max(1.9 Vs,
 1600 m/s) but never less than the column's Vp at 30 m; ρ ramps from the column's value at 30 m to
 max(that value, 2500 kg/m³) at 2550 m.
 
@@ -126,10 +140,18 @@ kernel weight above that depth; the shares sum to 1 over the whole profile.
   metre at 2, 5 and 10 m.
 - The cut-off matters about as much as the exponent. With z_hydro_max = 100 m instead of 30 m the
   sediment 4-8 Hz response goes from −0.30 to −0.52 % per metre and the 1-2 Hz one from −0.058 to
-  −0.092. A water-table rise lowers σ′ by about 9.8 kPa per metre at every depth of a connected
-  hydrostatic aquifer, and the relative change decays only as 1/z, so the deep part of the kernel
-  sees it. Whether the aquifer is connected and hydrostatic below 30 m is a hydrogeological
-  question this model does not answer.
+  −0.092. In a connected hydrostatic aquifer a 1 m rise lowers σ′ by the same amount at every
+  depth below the water table: 7.9 kPa in this sediment column and 9.4 kPa in fractured bedrock
+  (9.8 kPa of pore pressure, less the weight of the water the rise adds to the unsaturated zone).
+  The relative change decays only as 1/z, so the deep part of the kernel sees it. Whether the
+  aquifer is connected and hydrostatic below 30 m is a hydrogeological question this model does
+  not answer.
+- Most of the response comes from below the water table. In the sediment column at 4-8 Hz, 82 % of
+  the response to a rise from 5 to 4 m comes from 5-30 m, where only the pore pressure changes,
+  7 % from the metre that saturates and 11 % from 1-4 m (71 %, 12 % and 17 % in fractured
+  bedrock). So the operator reads pore pressure in the saturated column down to 30 m. That equals
+  the water-table change only if the column is hydraulically connected. Under a confining layer,
+  or below a perched table, the 5-30 m part would follow the head of the lower unit instead.
 
 **Soil moisture is not observable with these bands.** A +0.1 change in root-zone θ moves dv/v by at
 most 0.016 % in the table above, and by at most 0.075 % anywhere in the full table (sediment,
@@ -141,6 +163,32 @@ and +0.011 % with a 100 m cut-off; in fractured bedrock with n_s = 1/2 it is pos
 band. A response whose sign turns on an unconstrained modelling choice is not a usable constraint
 on θ, so the filter lets dv/v update the water table only (`DvvConfig.update_vars = ("h",)`),
 not S.
+
+**Vp and density, which the operator leaves out.** The kernels perturb Vs only. But
+`near_surface_mechanics.column_properties` also moves Vp (Gassmann with Brie fluid mixing, so Vp
+jumps where a layer saturates) and density with the water table. `scripts/dvv_operator_vp_check.py`
+computes, with disba on the full profiles of the four class columns, the stretching dv/v of a 1 m
+rise two ways: with only Vs changing (what the kernels represent) and with Vs, Vp and ρ all
+changing. Ratio of the second to the first, 4-8 Hz (`vp_check.csv` in the run directory has all
+bands):
+
+| column | water table 2 m | 5 m | 10 m |
+|---|---|---|---|
+| unconsolidated | 1.03 | 0.71 | −0.06 |
+| fractured bedrock | 1.00 | −1.78 | −5.03 |
+| young volcanic | 1.00 | −0.90 | −2.48 |
+| CRBG | 0.86 | −4.98 | −9.71 |
+
+At a 2 m water table the omission costs little in every class. In sediment at 5 m it removes 29 %
+of the 4-8 Hz response. In all three rock classes at 5 and 10 m, and in sediment at 10 m, it
+reverses the sign: in sediment at 10 m the response is −0.18 % per m from Vs alone and +0.012 %
+with Vp and ρ; in fractured bedrock at 5 m, −0.033 and +0.059 %. The Vp and density changes of the
+layer that saturates outweigh the effective-stress change there; I did not separate the Vp term
+from the density term. (The Vs-only numbers here come from `column_properties`' own Vs and differ
+from the table above by a few per cent, −0.289 against −0.298 % per m in sediment at 5 m.) I have
+not checked whether the size of the Vp jump in `column_properties` is right. Both nature and filter
+in the OSSE use the Vs-only operator, so the OSSE is self-consistent; real dv/v would carry the
+full effect. Extending the operator to Vp and ρ is for the PI to decide.
 
 **Against the audit probe.** The design audit (`code_audit.md`, Section 3.2) ran the repo's chain
 with codameter's kernels, built on the generic `pnw_velocity_profile(400)` (a 50 m layer of
@@ -169,23 +217,47 @@ The test pins the operator's numbers (to 5 %) so that a later change in the phys
 day, `dvv_step()` after the forecast (the random walk of the offsets) and `push_dvv_history()`
 after the analysis (the operator evaluated for every member and station, kept for the stack).
 `predict(ob)` returns, per member, g_s × the 3-day mean of the operator output (the two stored
-days and today's state) + o_s,b.
+days and today's state) + o_s,b. It raises an error if no operator is attached or the station or
+band index is out of range.
 
 - **Gain and offset are augmented state**: g_s = exp(N(0, 0.5)) per station, o_s,b ~ N(0, 1e-3)
   per station and band, with a daily random walk of 2e-5 on o [all provisional, chosen by the
   agent]. They are updated with the same serial EnSRF gain as the state, without localisation.
-  g has a floor of 0.05.
+  g has a floor of 0.05, applied to each member after every analysis, so the analysed g is not
+  exactly lognormal.
+- **Reference** (`DvvConfig.reference`, added after the review). With the default
+  `"reference_state"` the prediction is relative to the operator's fixed reference column (θ at
+  field capacity, the wt0 water table), so the offset o must also absorb the difference between
+  that column and the state during the data's reference period. With `"member_window"` the driver
+  opens and closes a reference window (`dvv_reference_start()` / `dvv_reference_end()`); each member
+  stores its own mean stack over the window, and the prediction becomes g_s (H − H_ref) + o_s,b,
+  which is how the data are referenced. dv/v cannot be assimilated until the window closes, and the
+  stored reference is not updated by later analyses.
 - **Localisation**: Gaspari-Cohn with half-width 3 km around the station for dv/v (5 km for wells).
-  RTPS 0.5 relaxes the state and the parameters.
+  RTPS 0.5 relaxes the state and the parameters, g and o included. For a static parameter that keeps
+  the spread wider than its posterior: in the gain-recovery test a reviewer found a final sd of g
+  of 0.0053 with RTPS against 0.0019 without, with the mean unaffected.
+- **Errors.** R is white. The filter does not know that the dv/v errors are correlated over 3 days
+  and across bands, or that the data carry a thermal term. The 5σ gross-error check is not a
+  defence against the storm artefact: in E3 it rejected 2 of the 88 samples in the artefact window
+  (both at PR02, a river-side station with the doubled artefact) and passed the other 86.
 - **What dv/v updates**: h only (Section 4).
 - **What did not change**: `forecast()` is untouched (task D changes its time step). With no dv/v
   observation the analysis is identical to main's: `tests/test_soil_state_enkf_dvv.py` runs a frozen
   copy of main's predict/assimilate/RTPS/clip side by side with the new code for 10 days on a
-  12 × 10 domain, with and without a dv/v operator attached, and asserts bit-for-bit equality.
+  12 × 10 domain, with and without a dv/v operator attached, and asserts bit-for-bit equality. A
+  reviewer also ran main's own code at 29ab772 on the same case and got identical arrays.
 - **Tests of the estimator**: in a linear-Gaussian case with n = 4000 members the EnSRF update
-  matches the Kalman update to rtol 1e-9 and the analytic posterior to 0.03 sd; with a known g = 1.6
+  matches the Kalman update to rtol 1e-9 (for a scalar observation that is an algebraic identity,
+  so it checks the code, not the estimator) and the analytic posterior to 0.03 sd; with a known g = 1.6
   and o = (2e-3, −1e-3, 5e-4) the filter recovers g = 1.592 and o within 4e-5; the normalised
-  innovation variance over 449 dv/v observations is 0.88 (test bounds 0.75-1.35).
+  innovation variance over 449 dv/v observations is 0.88 (test bounds 0.75-1.35). Added after
+  the review: with stack_days = 3, two stations, a two-cell footprint, wells and dv/v assimilated
+  daily and RTPS on, the prediction equals g × the trailing mean of the operator on each member's
+  footprint water table + o, to 1e-12. In a linear twin where every member carries the same 0.5 m
+  level error and the true gain is 1.3, `"member_window"` leaves the level nearly alone (mean
+  increment 0.013 m per analysis) and finds g = 1.296; `"reference_state"` moves it by 0.47 m per
+  analysis and ends at g = 0.71.
 
 ## 6. Synthetic OSSE (issue #249)
 
@@ -214,7 +286,10 @@ from the well, less than Y = 3 km from a station).
 **What the synthetic dv/v looks like.** The clean 4-8 Hz signal over the scoring days has a
 median standard deviation of 0.045 % across the 44 stations (0.071 % at the 12 sediment stations,
 0.030 % at the 24 fractured-bedrock stations, 0.059 % at the 8 young-volcanic ones); 36 stations
-exceed 0.02 %. The thermal term has a median sd of 0.026 %, comparable to the signal.
+exceed 0.02 %. The thermal term is smaller: a median sd of 0.0067 % over the scoring days and
+0.026 % over the whole run, against 0.060 % for the clean signal over the whole run. (An earlier
+draft set the whole-run thermal figure against the scoring-day signal and called them comparable.
+They are not.) All numbers in this section are in `scores.json`, most under `diagnostics`.
 
 **Effective true gain.** Because the nature operator differs from the filter's, there is no exact
 true g; the effective value is the least-squares fit of nature's clean 4-8 Hz stack on the
@@ -243,13 +318,21 @@ less than 3 km from a station, by more than 10 % in the mean CRPS of water-table
 E3 against E2 at the qualifying points: relative CRPS reduction −40.7 %, 95 % bootstrap interval
 over points [−58.1 %, −24.1 %]; 45 % of the points are better in E3. **Verdict: FAIL.** The
 CRPS went up, not down by 10 % or more, and the interval lies entirely on the side of a worse
-CRPS. dv/v made the water table worse where it was supposed to help.
+CRPS. Over the qualifying points as a whole, dv/v made the water-table estimate worse where it was
+supposed to help. By nearest station it was worse near PCFR and KAVK (sediment) and better near
+STOR and LON (fractured bedrock); the table under "Why it fails" has the breakdown.
+
+E4 (dv/v only) scores the same as E3 at the qualifying points (0.8722 against 0.8723 m): the one
+well plays no part there, so the claim reduces to dv/v against the open loop. The root-zone θ RMSE
+at the qualifying points is 0.107 in every real-network run, since dv/v updates h only (0.116 in
+E2d).
 
 Other comparisons, same rule:
 
-- E2 equals E1 at the qualifying points (−0.1 %), as it must: the one well is more than 10 km
-  away and its taper is zero there. Over all withheld points the well helps by 5.1 %
-  ([4.1 %, 6.2 %]), near itself.
+- E2 and E1 differ by −0.1 % at the qualifying points, where the well's taper is zero. The
+  difference comes from RTPS, which rewrites every cell after any analysis and so changes cells
+  the well cannot reach at round-off level (Section 7); I did not trace how that grows to 0.1 %.
+  Over all withheld points the well helps by 5.1 % ([4.1 %, 6.2 %]), near itself.
 - Over all 1,503 withheld points dv/v also hurts: E3 against E2 −4.0 % ([−5.1 %, −2.8 %]).
 - The damage is near stations. Far from the well (more than 10 km), E3's CRPS is 0.871, 0.908 and
   0.847 m at 0-1, 1-2 and 2-3 km from a station against 0.573, 0.536 and 0.690 m for E2; 0.686
@@ -258,9 +341,15 @@ Other comparisons, same rule:
   operator is half as sensitive as nature's, is less bad than E3: −14.8 % against E2
   ([−32.5 %, −0.2 %]).
 - E5b (0.6 × Vs30 only), whose operator is about twice as sensitive as nature's, is the worst:
-  −57.0 % against E2 ([−71.3 %, −43.2 %]); its station-cluster interval, [−96.6 %, −3.6 %], also
-  lies wholly on the worse side.
-- <<E2d/E3d pending>>
+  −57.0 % against E2 ([−71.3 %, −43.2 %]). Its station-cluster interval, [−96.6 %, −3.6 %], also
+  lies wholly on the worse side, but with six clusters, two of which hold 50 of the 60 points,
+  that interval is itself unreliable.
+- The secondary network (the real well plus 40 synthetic deep-well locations; E2d, E3d) leaves only
+  10 qualifying points, the minimum the pass rule allows, so by the pre-registration this pair does
+  not decide the claim. E3d against E2d there: −46.7 % ([−103.4 %, +7.0 %]). Over all 1,503 points
+  the 41 wells cut the CRPS by 51.4 % against the open loop (E2d against E1, [49.6 %, 53.2 %]), and
+  adding dv/v costs 4.8 % ([−6.6 %, −3.1 %]). At the 10 points E3d equals E3 exactly: they lie more
+  than 10 km from every well, where the wells' taper is zero.
 
 **dv/v innovations (scoring days, before each analysis).** In the open loop the 4-8 Hz innovation
 mean is −0.070 % and the normalised innovation variance (NIV) 0.31: the forecast spread, which
@@ -270,7 +359,8 @@ overconfident about it. The held-back bands keep a bias in E3 (−0.026 % at 1-2
 2-4 Hz; NIV 0.22 and 0.38). E3 assimilated 2,242 dv/v samples and rejected 2 at the 5 σ gross-error
 check.
 
-**Estimated gain and offset, last day, the 36 stations whose signal exceeds 0.02 %.**
+**Estimated gain and offset, last day, the 36 stations whose signal exceeds 0.02 %.** "Same,
+for the prior" uses each station's prior ensemble mean of g, as drawn on day 0.
 
 | run | median g_eff | median g_est / g_eff (IQR) | within 30 % of g_eff | same, for the prior |
 |---|---|---|---|---|
@@ -278,105 +368,205 @@ check.
 | E5 | 0.87 | 1.04 (0.93-1.23) | 67 % | 47 % |
 | E5a | 1.90 | 0.89 (0.64-0.98) | 67 % | 19 % |
 | E5b | 0.47 | 1.10 (0.88-1.43) | 53 % | 0 % |
+| E3o (exploratory) | 1.01 | 1.08 (0.91-1.27) | 72 % | 89 % |
+| E3r (exploratory) | 1.01 | 0.90 (0.80-1.12) | 64 % | 89 % |
+| E3c (exploratory) | 1.01 | 1.07 (0.90-1.27) | 61 % | 89 % |
 
 The secondary criterion (|g_est / g_eff − 1| < 0.3 at half or more of these stations) passes in
-all four. Where the prior gain is far off (E5a, E5b) the filter moves it most of the way; where the
-prior is already right (E3) the estimate spreads away from it. The offsets are not recovered: the
-effective true offset (fit together with g_eff) has a median of −0.17 % (−0.70 to −0.10 %), the
-estimates a median of −0.05 % (−0.34 to +0.16 %), and the two are uncorrelated across stations
-(r = −0.03 in E3).
+the four pre-registered runs, but it says little: in E3 the prior already passes it, by a wider
+margin (89 % against 64 %). Where the prior gain is far off (E5a, E5b) the filter moves it most of
+the way; where the prior is already right (E3) the estimate spreads away from it. The offsets are
+not recovered: the effective true offset (fit together with g_eff) has a median of −0.17 % (−0.70
+to −0.10 %), the estimates a median of −0.05 % (−0.34 to +0.16 %), and the two are uncorrelated
+across stations (r = −0.03 in E3). In E3r the effective offset is near zero by construction
+(median +0.002 %, −0.006 to +0.011 %), and the estimates scatter around it (median +0.006 %,
+−0.10 to +0.13 %).
 
 ### Why it fails (exploratory, added after the result)
 
-dv/v is relative: each station's series is referenced to nature's own September mean, so it says
-how much the water table moved, not where it is. Two facts of this nature run then matter. Nature
+Everything below was added after the claim failed. Three runs, each E3 with one change and each
+logged in the pre-registration before it ran, test the explanations the reviewers and I proposed.
+None of them changes the verdict.
+
+**The reference.** dv/v is relative: each station's synthetic series is referenced to nature's
+mean stack over September, so it says how much the water table has moved since then, not where it
+is. The filter's operator, as pre-registered, gives dv/v relative to a fixed reference state
+instead (θ at field capacity, the wt0 water table), and only the offset o can reconcile the two.
+The effective offset has a median of −0.17 % (−0.70 to −0.10 % across the 36 strong stations),
+against a prior sd of 0.1 % (about 0.5 m of water table in sediment and 1 m in fractured bedrock
+under the filter's n_s = 1/3, whose 4-8 Hz responses are −0.21 and −0.10 % per m). The September
+data are near zero by construction, and the filter reads them partly as a level: at the qualifying
+points E3's ensemble spread is already 0.711 m in September, against 0.883 m in E2, with the same
+bias (−1.288 against −1.256 m).
+
+**Three tests**, each E3 with one change:
+
+| run | the one change | CRPS, 60 qualifying points (m) | against E2 | September spread (m) | change CRPS against E2 |
+|---|---|---|---|---|---|
+| E2 | (wells only, for reference) | 0.620 | | 0.883 | |
+| E3 | | 0.872 | −40.7 % [−58.1, −24.1] | 0.711 | +10.5 % [−5.0, +23.8] |
+| E3o | offset prior sd 0.1 → 0.5 % | 0.637 | −2.8 % [−10.4, +4.2] | 0.701 | +16.0 % [7.6, 23.6] |
+| E3r | prediction referenced to each member's September mean | 0.619 | +0.1 % [−3.6, +3.5] | 0.883 | +13.2 % [2.1, 22.8] |
+| E3c | data without the thermal term and the storm artefact | 0.924 | −49.1 % [−65.5, −35.2] | 0.706 | +5.3 % [−5.2, +14.3] |
+
+Intervals are point-bootstrap 95 % intervals, in per cent. "Change CRPS" scores the water-table
+change since each run's own September mean against nature's change. What the three runs say, read
+as consistent with a mechanism rather than proof of one:
+
+- **The reference mismatch accounts for nearly all of the level damage.** Widening the offset
+  prior (E3o) or referencing the prediction the way the data are referenced (E3r) brings the level
+  CRPS back to E2's, and E3r does it without narrowing the September spread at all. Neither gains
+  the 10 % the claim asks for. A relative observation does not carry the level, so I would not
+  expect it to.
+- **The non-hydrological terms in the data are not the cause.** Without the thermal term and the
+  artefact (E3c) the level is slightly worse than in E3 (−5.9 %, [−11.5 %, −0.9 %]) and the
+  September bias grows from −1.288 to −1.391 m. The thermal term is positive in September and may
+  have partly offset the reference pull in E3; I did not test that.
+- **dv/v carries change information once the level is handled.** The change CRPS beats E2 by
+  16.0 % in E3o and 13.2 % in E3r, with point intervals above zero. Resampling the six
+  nearest-station clusters instead, E3o's interval stays above zero ([1.5 %, 36.3 %]) and E3r's
+  does not ([−6.5 %, +46.1 %]).
+- **E3r is not a finished filter.** Its 4-8 Hz innovations are much larger than its forecast
+  spread allows (NIV 2.72 over the scoring days, mean −0.041 %); they are correlated from one
+  observation day to the next (lag-1 autocorrelation, median over stations, 0.47); its offset
+  follows the thermal term more closely than E3's (median r 0.54 against 0.41); and 27 samples
+  failed the 5σ check (2 in E3). In `osse_dvv_series.png` its forecast falls behind the data at
+  GTWY and KAUT from late November. With the level spread gone from the prediction, the dv/v spread
+  holds only the spread of changes since September, which is narrower than this nature run's change
+  error, and R is white with no thermal term. Both need work before E3r's design is used.
+
+**Compensating errors.** Two facts of this nature run make the level score hard to read. Nature
 started 1.5 m deeper than the filter, so at the qualifying points the open loop is too shallow, by
 1.26 m in September. And nature, with half the specific yield, rises more over the winter than the
 filter does (at the qualifying points, −1.15 m from the September mean to the scoring days in
 nature, −0.68 m in E2). The two errors have opposite signs, so E2's level error shrinks over the
-winter (−0.51 m in January) without any information about the level: the errors compensate.
+winter (−0.51 m in January) without any information about the level. A run that corrects the
+change removes that compensation. By nearest station (bias is filter minus nature; negative is too
+shallow):
 
-dv/v corrects the change, and where it does, it removes the compensation. By nearest station:
-
-| station (lithology) | qualifying points | CRPS E2 → E3 (m) | water-table change, Sep → Jan: nature / E2 / E3 (m) | level bias in January, E2 / E3 (m) |
+| station (lithology) | qualifying points | CRPS E2 / E3 / E3r (m) | change Sep → Jan: nature / E2 / E3 / E3r (m) | January bias E2 / E3 / E3r (m) |
 |---|---|---|---|---|
-| PCFR (sediment) | 28 | 0.65 → 1.21 | −1.12 / −0.62 / −1.01 | −0.75 / −1.28 |
-| STOR (fractured bedrock) | 22 | 0.61 → 0.45 | −1.68 / −1.03 / −0.87 | −0.59 / −0.36 |
-| KAVK (sediment) | 3 | 0.69 → 1.76 | −2.10 / −1.24 / −2.39 | −0.53 / −2.03 |
-| LON (fractured bedrock) | 3 | 0.43 → 0.28 | −4.88 / −2.68 / −3.82 | +1.01 / +0.27 |
-| ELBE (fractured bedrock) | 3 | 0.47 → 0.48 | | +1.08 / +0.73 |
-| GTWY (sediment) | 1 | 0.99 → 0.88 | | −1.06 / −0.93 |
+| PCFR (sediment) | 28 | 0.65 / 1.21 / 0.58 | −1.12 / −0.62 / −1.01 / −0.38 | −0.75 / −1.28 / −0.50 |
+| STOR (fractured bedrock) | 22 | 0.61 / 0.45 / 0.67 | −1.68 / −1.03 / −0.87 / −1.15 | −0.59 / −0.36 / −0.71 |
+| KAVK (sediment) | 3 | 0.69 / 1.76 / 0.84 | −2.10 / −1.24 / −2.39 / −1.58 | −0.53 / −2.03 / −0.88 |
+| LON (fractured bedrock) | 3 | 0.43 / 0.28 / 0.42 | −4.88 / −2.68 / −3.82 / −3.75 | +1.01 / +0.27 / −0.05 |
+| ELBE (fractured bedrock) | 3 | 0.47 / 0.48 / 0.50 | −5.19 / −2.87 / −3.15 / −3.83 | +1.08 / +0.73 / +0.13 |
+| GTWY (sediment) | 1 | 0.99 / 0.88 / 0.73 | −0.98 / −0.66 / −0.82 / −0.12 | −1.06 / −0.93 / −0.53 |
 
-(Bias is filter minus nature; negative is too shallow.) At PCFR, E3 gets the change nearly right
-and keeps the September level error, with a smaller spread, so its CRPS is worse. At STOR the
-station's own footprint did not move (nature: 7.53 m in September, 7.60 m in January) while its
-qualifying points rose 1.68 m; dv/v there holds the points back, which happens to reduce their
-level error. So the level score rewards dv/v where the footprint does not represent the points
-and penalises it where it does. I would not read either cluster as dv/v working or failing.
+At PCFR, E3 gets the change nearly right and keeps the September level error with a smaller
+spread, so its CRPS is worse. E3r scores better than E2 there (0.58 against 0.65 m) while its
+change is further from nature's (−0.38 against −1.12 m): the same compensation, the other way. At
+STOR the station's own footprint did not move (nature: 7.53 m in September, 7.60 m in January)
+while its qualifying points rose 1.68 m, so dv/v there holds the points back. Per-station level
+scores reward or penalise dv/v depending on how this nature run's level and change errors line up
+and on whether the footprint represents the points. I would not read any single cluster as dv/v
+working or failing.
 
-A second, separate weakness: the filter's operator gives dv/v relative to a fixed reference state
-(θ at field capacity, the wt0 water table), and the offset alone has to reconcile that with the
-observations' reference. The effective offset has a median of −0.17 %, against a prior sd of
-0.1 % (about 0.3 m of water table in sediment). A prior that narrow lets the filter read the
-September observations partly as an absolute level. The overconfidence in E3 (spread / RMSE 0.49
-at the qualifying points, 4-8 Hz NIV 1.39) is consistent with that.
+**Two further checks**, neither part of the claim:
 
-Two exploratory checks, neither part of the claim:
-
-- **Score the change instead of the level.** CRPS of the water-table change since each run's own
-  September mean, against nature's change, at the same points and days. E3 against E2: +10.5 %
-  (0.385 against 0.430 m), point-bootstrap interval [−5.0 %, +23.8 %]. E5 +17.4 % and E5a +20.8 %,
-  with point intervals above zero ([2.0 %, 29.6 %], [5.4 %, 34.1 %]); E5b +1.9 %
+- **Score the change instead of the level** (table above, last column). E5 +17.4 % and E5a +20.8 %
+  against E2, with point intervals above zero ([2.0 %, 29.6 %], [5.4 %, 34.1 %]); E5b +1.9 %
   ([−15.9 %, +17.2 %]). The mean change at the qualifying points is −1.15 m in nature, −0.68 m in
   E2 and −0.90 m in E3.
 - **Resample stations, not points.** 50 of the 60 qualifying points lie near two stations (PCFR,
   28; STOR, 22), so the point bootstrap treats correlated points as independent. Resampling the
-  six nearest-station clusters instead, every interval above includes zero: level E3 against E2
-  [−90 %, +24 %]; change E3 against E2 [−9 %, +41 %], E5 [−4 %, +52 %], E5a [−10 %, +64 %],
-  E5b [−14 %, +25 %]. The one exception is E5b's level, above.
+  six nearest-station clusters instead: level E3 against E2 [−90 %, +24 %]; change E3 [−9 %,
+  +41 %], E5 [−4 %, +52 %], E5a [−10 %, +64 %], E5b [−14 %, +25 %]. The exceptions are E5b's level
+  (above), E3c's level ([−98 %, −1 %]) and E3o's change. With six clusters, two of which hold 50
+  points, these intervals are themselves unreliable.
 
 So with this geometry the OSSE cannot distinguish a 10 % effect either way once the clustering is
 accounted for. The account above is consistent with the numbers; it is not proof.
 
-**Test of the offset-prior part: run E3o**, E3 with the offset prior widened from 0.1 % to 0.5 %
-(the prior water-table spread of 1 m times the 4-8 Hz sediment response). If the narrow prior made
-the filter treat dv/v partly as an absolute level, E3o should be less overconfident and keep the
-change information. It cannot remove the compensating-error effect, which belongs to the nature
-run, not to the filter. <<E3o pending>>
+The plain CRPS estimator penalises a wide ensemble slightly more than the fair one, and E3's
+ensemble is narrower than E2's. With the fair CRPS, E3 against E2 is −44.3 % ([−62.7 %, −26.8 %])
+instead of −40.7 %; E5 −44.6 %, E5a −17.0 %, E5b −61.5 %, E3o −4.7 %, E3r −0.3 %, E3c −53.1 %
+(`exploratory_fair_crps`).
 
-**What I would change in the design**, for the PI to decide: score the change as well as the
-level, since relative dv/v can only inform the change; build the nature run so that level and
-change errors are not tied together by construction (or test each separately); reference the
-filter's prediction the way the measurement is referenced, by subtracting each member's own mean
-operator output over the reference window, so the offset only carries non-hydrological drift, or
-set the offset prior from the prior spread of the reference state; and use more qualifying
-stations, or a station-cluster bootstrap in the pass rule.
+**What I would change in the design**, for the PI to decide: pre-register the change rather than
+the level, since relative dv/v cannot inform the level, and keep the level as a check that dv/v
+does no harm; reference the prediction as the data are referenced (`reference="member_window"`,
+E3r), or set the offset prior from the prior spread of the reference state (E3o); give R the
+errors' serial correlation and a thermal term, and widen the forecast spread of changes (E3r's NIV
+of 2.72 says it is too narrow); build the nature run so that level and change errors are not tied
+together by construction; and use more qualifying stations, or a station-cluster bootstrap in the
+pass rule.
 
 ### Figures
 
 All in `figures/` of the OSSE run directory, each labelled "synthetic OSSE": `osse_map.png` (the
-geometry), `osse_dvv_series.png` (4-8 Hz dv/v, nature, observations and the E2 and E3 forecasts at
-the three stations with the largest signal), `osse_wt_series.png` (water table at the three
-qualifying points nearest a station), `osse_crps_distance.png` and `osse_gain_offset.png`.
+geometry), `osse_dvv_series.png` (4-8 Hz dv/v, nature, observations and the E2, E3 and E3r
+forecasts at the three stations with the largest signal), `osse_wt_series.png` (water table at the
+three qualifying points nearest a station, E1, E2, E3 and E3r), `osse_crps_distance.png` and
+`osse_gain_offset.png` (each run's gain and offset against its own effective values). E3r is
+exploratory and labelled so.
 
 ## 7. Limitations and open choices
 
+Physics of the operator:
+
 - **Synthetic only.** Nothing here uses real station dv/v (Stage 4).
+- **Vs only.** Leaving out the Vp and density changes reverses the sign of the response in rock at
+  water tables of 5-10 m and in sediment at 10 m (Section 4). This is the largest known error in
+  the operator.
 - **Nominal mechanics.** The material table, the suction-stress model and the stress exponents are
   nominal. n_s in rock is the least constrained number in the chain and changes the rock response
   by a factor 3 to 10.
-- **The OSSE's n_s applies to every layer**, rock included. That makes rock stations in both the
-  nature run and the filter far more stress-sensitive than the material defaults.
+- **Pore pressure, not the water table.** Most of the 4-8 Hz response comes from 5-30 m (Section
+  4), so the operator assumes a connected, hydrostatic column to 30 m.
 - **The 30 m hydrology cut-off** is a choice; 100 m nearly doubles the 4-8 Hz sediment response.
 - **The deep profile** below 30 m is a generic gradient, not a site model. It shapes the 1-2 Hz
   kernels most.
+- **Fundamental-mode Rayleigh kernels only**, and a measurement taken to be stretching of a
+  surface-wave coda at fixed frequency, band-averaged. Single-station and inter-station dv/v, the
+  lapse window and the method (stretching or MWCS) all change what is measured; the operator does
+  not model any of that.
+- **Footprint.** Each station sees a 3 × 3-cell (270 m) footprint. The real lateral sensitivity of
+  4-8 Hz coda is not known here; 270 m is a choice.
+- **Water table in the root zone.** When the water table rises into the top metre the saturation
+  profile switches from the θ-based root zone to S_e = 1, so the response has a step there.
+- **Snow.** A snow load raises dv/v. dv/v updates only h, so errors in the filter's SWE would be
+  read as water-table changes.
+
+The filter:
+
+- **White R**, one band assimilated, no cross-band error covariance, no thermal model; the
+  gross-error check does not catch the storm artefact (Section 5).
+- **Untested**: interval coverage of g and h in a joint (h, g, o) twin with RTPS on; how often the
+  gain floor binds (member g is not stored); one invalid cell in a footprint makes the whole
+  station "no state" for that day.
+- **RTPS rewrites every cell** after any analysis, so cells far from every observation change at
+  round-off level (6.7e-16 m after the first day in one check; identical with RTPS off). This is
+  main's behaviour, kept so that dv/v off reproduces main bit for bit. It is why E2 and E1 are not
+  identical at points the well cannot reach (Section 6).
 - **wt0** in the OSSE is the TOPMODEL fallback, because the inputs manifest does not stage the
   well-based baseline. Nature and filter share it, so the OSSE comparison is internally consistent,
   but absolute depths are not those of the real zone.
+
+The OSSE:
+
+- **One nature run, one forcing draw, one observation-noise draw.** Every interval in Section 6
+  is over points or stations of that one realisation.
+- **Nature is a structural twin.** It runs the filter's own water-budget model with shifted
+  parameters and the same Vs-only operator family. A real aquifer differs in structure, not only
+  in parameters, so the OSSE is an optimistic test of the filter's model.
+- **Y = 3 km equals the dv/v localisation radius.** The qualifying points are the ones the update
+  can reach by construction. Whether they benefit depends on the ensemble's own covariance between
+  a station footprint and a point up to 3 km away, which in a twin is the model's covariance, not
+  the aquifer's.
 - **The dv/v error model** (0.02 % sd, AR(1) with a 3-day e-folding time, half common across bands)
   is assumed, not measured.
-- **One band assimilated.** The OSSE assimilates 4-8 Hz only; the bands at one station share errors
-  and the filter has no cross-band error covariance.
+- **Station metadata.** All 44 synthetic stations report from 1 September with independent errors.
+  In the station list (`stations.json` in the run directory, from EarthScope fdsnws) UW.LON and
+  UW.LO2 sit at the same coordinates, so the OSSE gives one footprint two independent looks;
+  PB.B941 is a Plate Boundary Observatory borehole site; CC.LONR starts on 2025-10-02 and CC.CRYS,
+  GRWR, PALI and SUNT on 8-11 September, so real data at those five would have little or no
+  September reference window; 15 stations sit above 1500 m. None of this enters the OSSE.
+- **Scores use the analysis ensemble** of each day, after that day's assimilation, not the
+  forecast. The withheld points are never assimilated, so the comparison between runs is fair,
+  but it is an analysis score.
+- **CRPS** is the plain ensemble estimator, as pre-registered. Its finite-ensemble bias favours
+  narrower ensembles slightly; the fair version is reported alongside (Section 6).
 
 ## 8. How to run
 
@@ -384,15 +574,17 @@ qualifying points nearest a station), `osse_crps_distance.png` and `osse_gain_of
 pixi run pytest tests/test_hydroseismic_operator.py tests/test_soil_state_enkf_dvv.py \
     tests/test_codameter_contract.py -q -p no:cacheprovider
 pixi run python scripts/dvv_operator_table.py --out DIR/table
+pixi run python scripts/dvv_operator_vp_check.py --out DIR/vp_check
 pixi run python scripts/osse_dvv.py setup  --out DIR/osse
 pixi run python scripts/osse_dvv.py nature --out DIR/osse
-pixi run python scripts/osse_dvv.py run    --out DIR/osse --exp E3     # E1 ... E5b, E2d, E3d
+pixi run python scripts/osse_dvv.py run    --out DIR/osse --exp E3     # E1 ... E5b, E2d, E3d, E3o, E3r, E3c
 pixi run python scripts/osse_dvv.py score  --out DIR/osse
 pixi run python scripts/osse_dvv_figures.py --out DIR/osse
 ```
 
 Kernels are cached per reference model under `DIR/osse/kernels` (a hash of the model), so a second
-setup is fast. Each experiment takes 4-8 minutes on 4 threads for the 153-day window.
+setup is fast. On 4 threads, with two experiments sharing an 8-core machine, the 153-day window
+took 5 minutes (E1) to 41 minutes (E2d, 41 wells).
 
 ## References
 
@@ -402,6 +594,9 @@ setup is fast. Each experiment takes 4-8 minutes on 4 threads for the 153-day wi
   amplification. *Bulletin of the Seismological Society of America* 97, 1379-1395.
 - Whitaker, J. S. and Hamill, T. M. (2002). Ensemble data assimilation without perturbed
   observations. *Monthly Weather Review* 130, 1913-1924.
+- Obermann, A., Planès, T., Larose, E. and Campillo, M. (2013). Depth sensitivity of seismic
+  coda waves to velocity perturbations in an elastic heterogeneous medium. *Geophysical Journal
+  International* 194, 372-382.
 - Clements, T. and Denolle, M. A. (2018). Tracking groundwater levels using the ambient seismic
   field. *Geophysical Research Letters* 45, doi:10.1029/2018GL077706.
 - disba: Luu, K. (2021). disba: Numba-accelerated computation of surface wave dispersion.

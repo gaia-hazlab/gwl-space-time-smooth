@@ -130,10 +130,10 @@ def fig_dvv_series(out, st, nat, dvv):
             d = d[(d.station == i) & (d.band == b) & ~diag]          # forecasts, not analysis records
             c, ls, lab = EXP_STYLE[e]
             ax.plot(days[d.day.to_numpy()], 100 * d.prior_mean, ls, color=c, lw=1.8,
-                    label=f"{lab}: forecast g H(x) + o")
+                    label=f"{e} forecast" + (" (exploratory)" if osse.EXPERIMENTS[e].get("exploratory") else ""))
         ax.set_ylabel("dv/v (%)")
         ax.set_title(f"{st.network[i]}.{st.station[i]}, 4-8 Hz", loc="left", fontsize=15)
-    axes[0].legend(ncol=4, fontsize=13, loc="upper left", bbox_to_anchor=(0, 1.45))
+    axes[0].legend(loc="lower left", ncol=2, fontsize=14)
     fig.suptitle("Synthetic OSSE: 4-8 Hz dv/v at the three stations with the largest nature signal\n"
                  "(grey band = synthetic source artefact)", fontsize=17)
     _save(fig, out, "osse_dvv_series.png")
@@ -161,7 +161,8 @@ def fig_wt_series(out, pts, nat, runs):
                      f"{pts.d_well_km[j]:.0f} km to the well", fontsize=14)
         ax.tick_params(axis="x", labelrotation=30)
     np.atleast_1d(axes)[0].set_ylabel("water-table depth (m)")
-    np.atleast_1d(axes)[0].legend(fontsize=13, loc="best")
+    h, lab = np.atleast_1d(axes)[0].get_legend_handles_labels()
+    fig.legend(h, lab, loc="outside lower center", ncol=3, fontsize=14)
     fig.suptitle("Synthetic OSSE: water table at the three qualifying points nearest a station\n"
                  "(band = ensemble mean ±1 sd; grey background = scoring days)", fontsize=17)
     _save(fig, out, "osse_wt_series.png")
