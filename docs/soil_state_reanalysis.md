@@ -65,14 +65,19 @@ is theta = S / 1000 mm and the water-table depth is wt0 − h. Each day:
   or the root zone is full;
 - evapotranspiration draws on the root zone at a rate set by PET and how wet the soil is;
 - drainage below field capacity goes partly downslope as interflow and partly down as recharge;
-- the water table rises with recharge (through the specific yield) and recedes as baseflow;
+- the water table rises with recharge (through the specific yield) and recedes as baseflow, under
+  one of two drainage laws (`--drainage`, see "The water table: starting map and drainage law"
+  in Section 4);
 - where the table is shallow, capillary rise feeds water back into the root zone.
 
-Mass balance closes every step. The parameters (specific yield, recession time, anisotropy) were
-calibrated earlier against wells and stream gauges (issue #98). The starting water-table depth wt0
-comes from the baseline water-table map when it is staged; otherwise from a TOPMODEL estimate around
-a 5 m mean, with the topographic wetness index setting valleys shallow and ridges deep. Every run
-records which one it used.
+Mass balance closes every step for every flux except capillary rise under the default drainage law,
+which adds capillary rise to the root zone without taking it from the table. The linear law takes
+it from the table and closes the balance to round-off. The parameters (specific yield, recession
+time, anisotropy) were calibrated earlier against wells and stream gauges (issue #98). The starting
+water-table depth wt0 comes from `--wt0-zarr` when given; otherwise from the baseline water-table map
+in the manifest when it is staged; otherwise from a TOPMODEL estimate around a 5 m mean, with the
+topographic wetness index setting valleys shallow and ridges deep. Every run records which one it
+used in `summary.json` (`water_table`).
 
 One behaviour matters for everything below. The root zone drains back to field capacity within
 about two days after rain. Soil-moisture anomalies therefore have a short memory, while the water
@@ -101,7 +106,10 @@ Each member also gets its own model parameters, drawn once and fixed in time, co
 - drainage time multiplied by a lognormal factor with log-standard deviation 0.5;
 - specific yield multiplied by a lognormal factor with log-standard deviation 0.3, kept between 0.02
   and 0.45. The groundwater recession is rescaled with it, so that the starting water table stays an
-  equilibrium in every member.
+  equilibrium in every member;
+- under `--drainage linear` only, the water-table recession time τ multiplied by a lognormal factor
+  with log-standard deviation 0.29 (median-preserving), and each member's initial water-table offset
+  kept as its long-term level.
 
 Without the parameter spread, every member drains to the same field capacity within a few days of
 rain. The spread then falls to almost nothing: in trial 3 it was 0.0002 m³/m³ at station 1085 against
@@ -256,11 +264,14 @@ scatter from well to well. HAND is the most important covariate (0.22), then soi
 The map's median depth is 9.9 m. Its confidence is below 0.25 on 56% of the corridor cells, which
 are mostly the Rainier flanks, where there are no wells.
 
-The map is written to `data/processed/baseline_wt_corridor_90m.zarr`. The filter does not use it
-yet. Using it would deepen the starting table, and the drainage sink is anchored to HAND − wt0, so
-the share of cells with no outlet (HAND ≤ wt0) would rise from 9.1% to 11.6%. That sink is the part
-of the column model the panel review of 2026-12-03 found wrong
-(`docs/reviews/2026-12-03-soil-state-panel/`), and MODFLOW 6 is meant to replace it.
+The map is written to `data/processed/baseline_wt_corridor_90m.zarr`. Using it under the old
+drainage law would deepen the starting table, and that law's sink is anchored to HAND − wt0, so the
+share of cells with no outlet (HAND ≤ wt0) would rise. (The 9.1% and 11.6% quoted here on
+2026-12-04 do not match a recount on the corridor's valid cells on 2026-12-07: 12.8% with the
+terrain rule and 17.2% with this map; the source of the earlier numbers was not traced.) That sink
+is the part of the column model the panel review of 2026-12-03 found wrong
+(`docs/reviews/2026-12-03-soil-state-panel/`). The next section adds a flag to start from the map,
+a second drainage law, and an ablation of both.
 
 ### The water budget against river gauges
 
@@ -310,6 +321,308 @@ What the gauges say:
   the dry-season recession are not.
 
 These are open-loop numbers: the filter assimilates no discharge.
+
+### The water table: starting map and drainage law (2026-12-07)
+
+Two changes to the water table, each behind a flag, and a 2 × 2 ablation of them on the
+`cal2025_nosmap` configuration. Neither is the default (see "Defaults" below).
+
+**Starting from the well map** (`--wt0-zarr`). The filter can start the water table from any map on
+its grid. The loader (`scripts/soil_state_inputs.py`, `wt0_from_zarr`) reads the variable named by
+`--wt0-var` (default `dtw_m`), requires EPSG:5070 and the same cell centres as the filter grid after
+the box subset, and stops otherwise; it does not resample. Values are depth to water below land
+surface in metres, positive down, as the map stores them. Cells the map leaves empty take the
+TOPMODEL value of the default start, and cells the default start does not carry are dropped, so the
+set of valid cells does not depend on the map. On the corridor the train-only map below has no empty
+valid cell and no value above ground (minimum 0.62 m, median 9.70 m; the full map: 0.60 m and
+9.82 m). `summary.json` records the map, its
+well count and the counts of filled and clipped cells under `water_table`.
+
+**Leakage.** The well map was built from every shallow corridor well (1,916 of 1,917), and those
+wells are the only ones that can score the water table in the corridor: the 2025 filter
+assimilates one well and holds out none. A run started from that map and scored on those wells
+would be scored on its training data. `scripts/wt_well_holdout.py` therefore splits the wells by the
+10 km blocks the map's own cross-validation uses: each of the 42 blocks is held out with probability
+0.3 (seed 0). 720 wells in 10 blocks are held out; the other 1,197 build a second map
+(`python -m src.models.baseline_wt_domain --wells wells_train.parquet`; 1,195 wells with valid
+covariates, block-CV RMSE 4.87 m). The ablation starts from that train-only map and scores only on
+the 720 held-out wells. The train-only map differs from the full map by a median 0.17 m (5th to 95th
+percentile −0.75 to +0.83 m). Seven of the ten held-out blocks lie in the Puyallup and White River
+lowlands; three hold one to three wells. The held-out set says how the map does in the lowlands, not
+on the Rainier flanks.
+
+**The old drainage law** (`drainage="hand_anchored"`, still the default). The water table drains to
+the nearest channel at a rate proportional to its height above it, HAND − depth, with a coefficient
+set per cell so that the starting table is in equilibrium at a reference recharge of 3 mm/day. Where
+HAND − wt0 is tens of metres, the implied time constant is years: the table drains about 3 mm/day
+whatever it does. Cells with HAND ≤ wt0 get a coefficient of zero and never drain (12.8% of
+corridor cells with the terrain-rule start, 16.1% with the train-only well map). This law also adds
+capillary rise to the root zone without taking it from the table, so the column's water balance is
+off by the capillary rise. The statement in Section 3 that mass balance closes every step was not
+true of capillary rise. In cells with no outlet the head only rises, and in the open loop the table
+goes above the land surface (by up to 0.98 m at held-out wells in run (i) below). The filter's
+analysis pass caps it at the surface and drops that water without counting it.
+
+**The new drainage law** (`--drainage linear`). The table is a linear reservoir above a drainage
+base:
+
+  q = S_y · max(H, 0) / τ,  H = h − h_eq + Δ,  Δ = R_ref · τ / S_y,
+
+where q is the outflow (m of water per day), S_y the specific yield, h the head anomaly (depth =
+wt0 − h), h_eq the member's long-term anomaly, R_ref = 3 mm/day and τ the recession time constant.
+The base sits Δ below the long-term table, so at recharge R_ref the table stays where it started, and
+any departure from it decays as exp(−t/τ). With τ = 28.7 d and S_y = 0.30, Δ = 0.29 m: in a long dry
+spell drainage takes the table at most 0.29 m below its long-term level, where the outflow falls to
+zero; capillary rise can take it lower. A mean recharge r̄ other than R_ref shifts the mean level by
+(r̄ − R_ref)·τ/S_y, 0.096 m per mm/day. Every
+cell drains under the same law, valley cells included. Capillary rise is taken out of the table
+(`cap_debit`), and water pushed above the land surface leaves as return flow, counted in runoff and
+reported as `exfiltration`. HAND is not used.
+
+The step solves the reservoir exactly for recharge spread evenly over the step
+(`linear_reservoir_step`): H₁ = H₀·e^(−a) + r·(1 − e^(−a))/a with a = Δt/τ and r the head added by the
+step's recharge; below the base there is no outflow, and a table that crosses the base inside the
+step drains only for the rest of it. With no recharge the result is H₀·e^(−t/τ) to round-off at any
+step length. Tests (`tests/test_water_table_drainage.py`) check that recession at Δt = 1 day and
+Δt = 1 hour, the steady state at R_ref, the crossing against a fine explicit integration, and the
+balance (storage change = rain and melt − ET − runoff − interflow − baseflow) to 1e-9 mm every step
+over 200 days of random forcing at both step lengths.
+
+Why the base is not HAND, as first planned: with the gauge τ, a base at the channel would drain a
+cell with HAND − wt0 = 53 m (the corridor median) at 0.30 × 53 / 28.7 = 0.55 m of water per day, and
+every hillslope table would fall to within R_ref τ / S_y = 0.29 m of channel level, tens of metres
+below the 7–11 m the wells show. And on valley floors the wells sit below the HAND channel level
+(median depth 5.8 m where HAND < 5 m), so the channel there is not the table's base either. The
+anchored base is the simplest law that drains every cell, recedes at the gauge rate, and keeps the
+table near the depth the wells give.
+
+In the ensemble, τ varies by member (lognormal, median-preserving, log-SD 0.29, correlated over
+10 km like the other parameters), and each member keeps its initial water-table offset (1 m spread)
+as its long-term level h_eq. Without that, every member would relax to the shared wt0 within about
+τ and the ensemble would lose the uncertainty of the level. A member drawn above the land surface
+starts, and stays anchored, at the surface; otherwise the first step would release the excess as
+return flow. The draw of τ comes after the other parameter fields, so switching the law leaves
+field capacity, drainage time, specific yield and the initial table of every member unchanged.
+
+**τ from gauge recessions, not wells** (`scripts/gauge_recession_tau.py`). For each gauge, recession
+days are runs of at least five days of falling discharge, minus the first two days of each run, on
+which the basin had less than 1 mm of PRISM rain on each day from t − 2 to t + 1. Each day gives
+τ = −1/ln(Q(t+1)/Q(t)), and each gauge its median. The window is January–June 2026, outside the
+calendar-2025 window the gauge score uses. τ is the geometric mean of the two rain-fed gauges, South
+Prairie Creek (24.8 d, 49 days) and Newaukum Creek (33.2 d, 43 days): 28.7 d. The member spread is the
+standard deviation of ln τ over those two and the five unregulated glacier-fed gauges (14.2 to
+26.4 d): 0.29. Clarks Creek is left out: it is spring-fed and its recessions do not follow a
+storage–discharge relation (Brutsaert–Nieber exponent b = 10.5; b = 1 for a linear reservoir). The
+rain-fed gauges give b = 0.91 (South Prairie) and 1.21 (Newaukum), close to linear. A first version
+without the rain screen, which also used Clarks Creek, gave 27.5 d and a spread of 0.95, set almost
+entirely by Clarks; it was replaced after the hydrogeology review, before any run used it. For
+information only, the same method without the rain screen on July–September 2025, inside the scored
+window and not used, gives 19.4 d at South Prairie and 39.8 d at Newaukum.
+
+A linear reservoir needs τ not to grow as flow falls. Binned by flow, the rain-screened recession
+days of January–June 2026 show no such trend: South Prairie gives 22.9 d below 1 mm/day (11 days),
+18.3 d at 1–2 mm/day (21) and 29.9 d at 2–4 mm/day (17); Newaukum gives 32.5 d at 1–2 mm/day (20) and
+33.2 d at 2–4 mm/day (23), and has no recession day below 1 mm/day in the window. The window does
+not reach summer low flow, so this says nothing about Newaukum in August.
+
+**The ablation.** Four runs with the configuration of `cal2025_nosmap` (2025-01-01 to 2026-06-30, 16
+members, seed 0, in-situ holdout 0.3, no SMAP, rescaling fitted on January–June 2026, corridor box),
+changing one thing at a time: (i) the current model; (ii) the train-only well map as starting table;
+(iii) the linear drainage law; (iv) both. Each run keeps every member's mean depth over calendar
+2025 at the 720 held-out wells (`--score-wells`). One held-out well, 470345122100701, is the well the
+filter assimilates; the scorer drops it, leaving 719 wells in 10 blocks. The gauges are scored as
+in the section above, by rerunning each run's open loop with its own water-table settings. Run (i)
+reproduces the stored `cal2025_nosmap` to within 6.4e-6 in volumetric soil moisture at the stations
+and 3.2e-5 in single members; it is not bit-identical, and the cause was not traced.
+
+    python scripts/score_wt_ablation.py --runs i=<runs>/i_current ii=<runs>/ii_wt0 \
+        iii=<runs>/iii_drain iv=<runs>/iv_both --wells <split>/wells_heldout.parquet \
+        --train-wells <split>/wells_train.parquet --out <ablation> \
+        --static-maps terrain=terrain train_map=<split>/baseline_train_90m.zarr \
+        user_full_map_in_sample=data/processed/baseline_wt_corridor_90m.zarr
+
+| Run | Wells RMSE (m) | Bias (m) | CRPS (m) | Spread-skill | k_rec error | BFI error | Aug–Sep \|ln ratio\| | Dec \|ln ratio\| | Annual \|ln ratio\| | In-situ ubRMSE, 679 / 942 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| (i) current | 6.59 | −4.04 | 4.53 | 8.0 | 0.0538 | 0.181 | 0.665 | 0.641 | 0.215 | 0.0241 / 0.0466 |
+| (ii) well map | 5.79 | −2.28 | 3.93 | 6.9 | 0.0536 | 0.179 | 0.655 | 0.663 | 0.208 | 0.0239 / 0.0466 |
+| (iii) linear law | 6.62 | −4.01 | 4.46 | 7.3 | 0.0225 | 0.066 | 2.326 | 0.273 | 0.357 | 0.0239 / 0.0466 |
+| (iv) both | 5.64 | −2.12 | 3.76 | 6.2 | 0.0224 | 0.066 | 2.327 | 0.273 | 0.357 | 0.0239 / 0.0466 |
+
+Wells: analysis pass, error = model − observed depth, so a negative bias is a table too shallow.
+CRPS is that of the 16-member ensemble of 2025-mean depths. Spread-skill is RMSE over the RMS
+ensemble spread; 1 is a well-spread ensemble. Gauges: open loop, calendar 2025, mean over the eight
+scored gauges of the absolute error in the recession constant k_rec (median Q(t+1)/Q(t) on falling
+days, July–September) and in the baseflow index (Lyne–Hollick on both the model and the observed
+flow), and of |ln(model/observed)| for August–September, December and annual flow. The BFI metric
+was set to the Lyne–Hollick form before the gauge results were in, because the linear law moves
+return flow from the model's baseflow to its runoff. In-situ: ubRMSE (m³/m³) at the two held-out
+stations, Paradise (679) and 942.
+
+Paired differences against (i), negative = better, with 95% intervals from 10,000 bootstrap draws
+of the held-out blocks (wells) or of the gauges:
+
+| | ΔRMSE (m) | ΔCRPS (m) | Δbias (m) | wells with smaller error |
+|---|---|---|---|---|
+| (ii) − (i) | −0.80 [−1.06, −0.53] | −0.60 [−0.82, −0.39] | +1.75 [+1.40, +2.27] | 481 of 719 |
+| (iii) − (i) | +0.04 [−0.14, +0.19] | −0.08 [−0.29, +0.11] | +0.03 [−0.26, +0.37] | 376 of 719 |
+| (iv) − (i) | −0.95 [−1.19, −0.68] | −0.78 [−1.01, −0.57] | +1.92 [+1.62, +2.33] | 503 of 719 |
+
+At the gauges (mean over the eight gauges of the change in each error, with the number of gauges
+where the error falls):
+
+| | k_rec error | BFI error | Aug–Sep \|ln ratio\| | Dec \|ln ratio\| | Annual \|ln ratio\| | −KGE |
+|---|---|---|---|---|---|---|
+| (ii) − (i) | −0.0001 [−0.0002, −0.0001], 7/8 | −0.002 [−0.007, +0.004], 7/8 | −0.011 [−0.071, +0.051], 5/8 | +0.022 [+0.004, +0.047], 1/8 | −0.007 [−0.052, +0.038], 4/8 | −0.002 [−0.007, +0.002], 5/8 |
+| (iii) − (i) | −0.0313 [−0.0413, −0.0185], 7/8 | −0.115 [−0.207, +0.016], 7/8 | +1.661 [+0.914, +2.441], 1/8 | −0.368 [−0.500, −0.257], 8/8 | +0.142 [+0.006, +0.256], 2/8 | −0.101 [−0.226, +0.013], 6/8 |
+| (iv) − (i) | −0.0314 [−0.0414, −0.0185], 7/8 | −0.115 [−0.206, +0.017], 7/8 | +1.662 [+0.879, +2.437], 1/8 | −0.369 [−0.498, −0.256], 8/8 | +0.142 [−0.001, +0.256], 2/8 | −0.101 [−0.228, +0.013], 6/8 |
+
+Per gauge, observed and model for (i) and (iv) (`scores.csv` of each run; flow in mm/day):
+
+| Gauge | Aug–Sep obs | (i) | (iv) | Dec obs | (i) | (iv) | k_rec obs | (i) | (iv) | KGE (i) | KGE (iv) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Nisqually nr National | 2.95 | 2.87 | 0.41 | 17.3 | 8.8 | 12.0 | 0.916 | 0.992 | 0.943 | 0.40 | 0.49 |
+| Puyallup nr Electron | 4.97 | 2.98 | 0.51 | 16.1 | 8.9 | 11.2 | 0.931 | 0.992 | 0.952 | 0.34 | 0.34 |
+| Puyallup nr Orting | 2.48 | 2.78 | 0.30 | 12.7 | 7.4 | 9.8 | 0.917 | 0.996 | 0.954 | 0.36 | 0.43 |
+| Carbon nr Fairfax | 2.74 | 2.91 | 0.37 | 17.6 | 9.4 | 11.3 | 0.945 | 0.995 | 0.954 | 0.33 | 0.33 |
+| South Prairie Cr | 0.32 | 2.57 | 0.063 | 12.7 | 6.7 | 9.2 | 0.949 | 1.000 | 0.974 | 0.27 | 0.56 |
+| Puyallup at Alderton | 1.62 | 2.61 | 0.20 | 13.9 | 6.9 | 9.2 | 0.917 | 0.997 | 0.958 | 0.31 | 0.41 |
+| Clarks Cr | 2.87 | 1.42 | 0.032 | 4.69 | 2.33 | 4.70 | 0.989 | 0.999 | 0.974 | 0.20 | 0.02 |
+| Newaukum Cr | 0.39 | 1.52 | 0.053 | 6.94 | 3.66 | 6.99 | 0.976 | 0.999 | 0.972 | 0.30 | 0.72 |
+
+The starting maps alone, with no model, at the same 719 wells:
+
+| Starting depth | RMSE | Bias | Wells in cells with HAND ≤ wt0 |
+|---|---|---|---|
+| Terrain rule (runs i, iii) | 6.91 m | −4.47 m | 47% |
+| Train-only well map (runs ii, iv) | 5.83 m | −2.57 m | 55% |
+| One constant, 6.86 m (median of the map-building wells) | 5.71 m | −1.56 m | |
+| Full well map, built with these wells (in-sample, not a score) | 2.81 m | −0.19 m | 66% |
+
+What the wells say:
+
+- **The gain at the wells is the starting map's.** (ii) and (iv) improve RMSE by 0.80 and 0.95 m, and
+  most of it is bias: the table moves 1.75 to 1.92 m deeper. (iv) lowers the mean absolute error in
+  9 of the 10 blocks (sign test p = 0.021); the block that gets worse (20 wells) gets worse by
+  0.16 m. Dropping one block at a time leaves ΔRMSE of (iv) between −1.03 and −0.86 m, and the
+  jackknife interval with 9 degrees of freedom, −1.27 to −0.62 m, is wider than the bootstrap one
+  but excludes zero too. The drainage law
+  alone, (iii), is indistinguishable from (i) at the wells: ΔRMSE +0.04 m, interval −0.14 to +0.19.
+- **Neither run beats a constant by much.** (iv) scores RMSE 5.64 m; one constant depth everywhere
+  scores 5.71 m, and the train-only map alone 5.83 m. Out of sample, the well map does not rank the
+  held-out wells better than a constant does; its value here is that it is deeper. The full map's
+  2.81 m at the same wells is what scoring a map on its own training wells looks like.
+- **The table is still too shallow.** Bias −2.12 m in (iv); the model median depth at the wells is
+  5.94 m against an observed 7.62 m. The observed depths are mostly single static levels taken at
+  drilling, decades ago, and lean toward the seasonal low (see above), so part of the bias is in the
+  observations' support, not the model. How much is not known.
+- **The ensemble spread is far too small for these errors.** Spread-skill is 8.0 in (i) and 6.2 in
+  (iv): the members differ by 0.82 to 0.91 m (RMS) while the error is 5.6 to 6.6 m. Some of that error
+  is a point reading against a 90 m cell mean and a 1989 reading against a 2025 model, which no
+  water-table spread should cover. The rest says the 1 m spread of the starting table is too small.
+- **Seasonal swing.** The 2025 drop from the annual mean to August–September at the held-out wells
+  is 0.06 m in the median under the old law (10th to 90th percentile −0.06 to 0.56 m) and 0.125 m
+  under the linear law (0.10 to 0.15 m), where it cannot exceed Δ = 0.29 m by construction. The wells
+  carry no seasonal signal to score this against.
+
+In-situ, the no-harm check: ubRMSE at Paradise is 0.0241 in (i) and 0.0239 in (ii), (iii) and (iv);
+at 942 it is 0.0466 in all four. At Paradise the model soil moisture of (i) and (iii) is identical
+until 2026-02-04 and differs after it; the observation rescaling is fitted on January–June 2026, so
+the 2025 score moves too.
+
+A side finding on the old law. In (i), the analysis and the open loop disagree at 130 of the
+held-out wells, by up to 0.98 m in a member's 2025 mean (median 0.014 m), although all 130 lie 57 to
+82 km from the only assimilated station, whose update reaches 30 km. All 130 sit in cells with
+HAND ≤ wt0. Those cells have no outlet under the old law, and in the open loop their table rises
+above the land surface, by up to 0.98 m. The analysis pass caps the table at the surface over the
+whole grid (`_clip`) on every day it assimilates an observation, and drops the capped water without
+counting it; the open loop never caps. The debugging review reproduced this on a synthetic grid:
+removing the cap removes the difference, turning off the inflation does not. It changes the
+RMSE of (i) at the wells by 0.001 m. Under the linear law water above ground leaves as return flow
+inside the step, and the analysis and the open loop agree at every well to 6e-15 m.
+
+What the gauges say:
+
+- **The map moves the wells; the law moves the gauges.** (ii) changes no mean gauge error by more
+  than 0.03. Its one interval that excludes zero is December flow, slightly worse (+0.022) at 7 of 8
+  gauges. (iii) and (iv) agree at every gauge to the precision of `scores.csv`: under the linear
+  law the outflow depends on the table's height above its own base, not on its depth.
+- **The linear law gets the wet season and the shape of the recession closer.** December flow goes
+  from about half the observed to 0.64–1.01 of it, at all eight gauges (Newaukum 6.99 against
+  6.94 mm/day). The July–September recession constant moves from 0.992–1.000 to 0.943–0.974, against
+  0.916–0.989 observed. KGE rises at South Prairie (0.27 to 0.56) and Newaukum (0.30 to 0.72) and
+  falls at Clarks (0.20 to 0.02).
+- **It empties the store by late summer.** August–September flow goes from too high to far too low:
+  0.063 against 0.32 mm/day at South Prairie, 0.053 against 0.39 at Newaukum, and 0.30–0.51 against
+  2.5–5.0 at the glacier-fed gauges, where the missing ice melt adds to the deficit. Monthly means
+  show where it happens. At the rain-fed gauges the model follows the observed flow through May
+  (South Prairie 1.40 against 1.37 mm/day) and then falls by a factor of five from July to September,
+  while the observed flow falls by about a third (0.41 to 0.28 mm/day at South Prairie, 0.48 to 0.36
+  at Newaukum). The late-summer baseflow drains on a time scale of months; the τ of 28.7 d, from the
+  daily ratios of falling days, describes the faster recessions of the wet season. One linear
+  reservoir with one τ does not produce both. This is the hydrogeology review's warning that a
+  gauge τ is biased short for groundwater, now seen in the scored window. A second, slow store, or a
+  τ that grows as storage falls, would have to be fitted outside 2025; neither was tried.
+- **Annual flow falls at every gauge** under the linear law, by 77 to 411 mm/yr. It moves closer to
+  the observed at South Prairie (+34% to −6%) and Newaukum (+21% to +9%) and further away elsewhere.
+  The old law's totals are not a fair reference: in 2025 its basin baseflow exceeds basin recharge
+  by 108 to 345 mm at seven of the eight gauges. The fixed hillslope sink drains about R_ref whatever
+  the recharge, and the table pays for it. Under the linear law recharge exceeds baseflow by 42 to
+  95 mm, so the table ends the year higher than it started.
+- Capillary debit and return flow are small at basin scale. Capillary rise, in the basin means, is
+  0.01–1.4 mm/yr in (iii) and 0.14–3.3 in (iv), against 0.5–7.8 in (i) and 0.7–9.9 in (ii); return
+  flow is at most 0.01 mm/yr.
+
+**What n allows.** The well intervals come from resampling the 10 held-out blocks, three of which
+hold one to three wells, so they rest on seven lowland blocks, and a percentile bootstrap over ten
+clusters runs narrow (hence the jackknife above); resampling single wells instead gives
+intervals about half as wide (`ablation.json`, `*_ci_well`) and overstates the evidence, because
+wells in one block share their errors. The gauge intervals come from resampling eight gauges, but
+four of them (Electron, Orting, Carbon, South Prairie) drain into a fifth (Alderton): there are about
+four independent basins (Puyallup above Alderton, Nisqually, Clarks, Newaukum). With that n the
+bootstrap can confirm a change of the same sign at nearly every gauge and nothing finer. It cannot
+separate rain-fed from glacier-fed behaviour (two rain-fed gauges), it cannot say whether a change
+at one gauge is real, and its intervals are too narrow because the nested gauges are counted as
+independent. And τ was fitted on the recessions of South Prairie and Newaukum, in January–June 2026,
+so the recession score at those two gauges in 2025 is a test of the same rivers in another season,
+not of new rivers.
+
+**Defaults.** The rule set for this task was to make (iv) the default only if it is no worse than
+(i) on the held-out wells and on the gauges, within the intervals, and better on at least one. (iv)
+is better at the wells and worse at the gauges: August–September flow at 7 of 8 gauges, with an
+interval of +0.88 to +2.44 in the mean |ln ratio|. The defaults therefore stay as they were, the
+terrain-rule start and `hand_anchored`, and both changes stay behind `--wt0-zarr` and
+`--drainage linear`. A separate reason holds the linear law back: `run_ace2_forecast.py` cannot
+restart a run made with it, because the checkpoints carry neither h_eq nor τ. The rule covered (iv)
+only. Starting from the well map under the old law, (ii), improves the wells and moves the gauges by
+little; whether to make that the default is the user's call, not this ablation's.
+
+**What the ablation does not establish.**
+
+- That the water table is right. The linear law ties the long-term level of every cell to the
+  starting map: after about τ = 29 days, a member's table sits at the map's depth plus its own
+  offset, shifted by (r̄ − R_ref)·τ/S_y for a mean recharge r̄, with a seasonal swing around it. The level is the map's, and the map has
+  no skill over a constant at held-out wells. The filter cannot move the level either: an analysis
+  increment to the head decays in about τ, because h_eq is a parameter, not part of the state.
+  Assimilating wells would need h_eq in the state.
+- That S_y = 0.30 is right. It was calibrated with the old law. Under the linear law the seasonal
+  swing scales as R_ref·τ/S_y; with a smaller specific yield the swing is larger. Nothing here tests
+  the amplitude: each held-out well is scored on one median depth.
+- How valley cells drain. The linear law drains every cell the same way, toward a base 0.29 m below
+  its own long-term level. On valley floors the real outlet is the channel, and the wells there sit
+  below the HAND channel level; neither law represents that.
+- What the hillslope table is. On cells with HAND > 20 m the starting depth is 4.4 to 6.5 m (5th to
+  95th percentile) with the terrain rule and 6.5 to 16.6 m with the train-only map, and the base sits
+  0.29 m below it whatever the HAND. Such a reservoir is shallow groundwater storage over till, or
+  perched water. Over
+  fractured volcanic rock the regional table can lie tens of metres down and drain on a spring's
+  time scale (hydrogeology review). The wells cannot settle it: the 30 m depth cut truncates the
+  deep tables, and few wells sit where HAND > 100 m.
+- Anything about the glacier-fed gauges. The model has no ice melt, so their dry-season flow is not a
+  water-table signal.
+- Whether the filter's water table improves with data. No well is assimilated in these runs; every
+  well difference above is a difference between open loops with different starting tables.
+- That pore pressure or Vs at 0.5–3 m improve. The in-situ stations measure soil moisture in the
+  root zone, and they did not change.
 
 ## 5. From water to mechanical properties
 
@@ -462,6 +775,23 @@ pixi run python scripts/run_soil_state_enkf.py --out <run_dir> --start 2025-09-0
 pixi run python scripts/plot_soil_state_enkf.py <run_dir>            # GIFs and dashboard tables
 pixi run python scripts/run_near_surface_mechanics.py <run_dir>      # Vs30, Vp30, rho30
 pixi run python scripts/run_ace2_forecast.py <run_dir>               # ACE2-driven forecasts
+
+# the water-table ablation of 2026-12-07 (Section 4); <out> is any scratch directory
+pixi run python scripts/wt_well_holdout.py --out <out>/wells_split
+pixi run python -m src.models.baseline_wt_domain --wells <out>/wells_split/wells_train.parquet \
+    --out <out>/wells_split/baseline_train_90m.zarr
+pixi run python scripts/gauge_recession_tau.py --out <out>/tau.json \
+    --precip data/processed/soil_state_enkf/cal2025_nosmap/gauge_budget/basin_fluxes_mean.parquet
+C="--start 2025-01-01 --end 2026-06-30 --members 16 --seed 0 --holdout 0.3 --no-smap --no-state-zarr \
+   --bbox -2000000 2900000 -1925000 2985000 --rescale-start 2026-01-01 --rescale-end 2026-06-30 \
+   --score-wells <out>/wells_split/wells_heldout.parquet"
+pixi run python scripts/run_soil_state_enkf.py --out <out>/i_current $C
+pixi run python scripts/run_soil_state_enkf.py --out <out>/ii_wt0 $C --wt0-zarr <out>/wells_split/baseline_train_90m.zarr
+pixi run python scripts/run_soil_state_enkf.py --out <out>/iii_drain $C --drainage linear
+pixi run python scripts/run_soil_state_enkf.py --out <out>/iv_both $C --drainage linear --wt0-zarr <out>/wells_split/baseline_train_90m.zarr
+for r in i_current ii_wt0 iii_drain iv_both; do pixi run python scripts/score_gauge_budget.py --run <out>/$r; done
+pixi run python scripts/score_wt_ablation.py --runs i=<out>/i_current ii=<out>/ii_wt0 iii=<out>/iii_drain \
+    iv=<out>/iv_both --wells <out>/wells_split/wells_heldout.parquet --out <out>/ablation
 ```
 
 Each run directory holds `summary.json`, which records the window, area, ensemble size, filter
@@ -477,9 +807,16 @@ settings, observation errors, the inputs used and the held-out scores.
 - The ACE2 forcing is one point series spread by a climatological pattern. Storm-scale structure
   (rain shadow, freezing level, orographic banding within an event) is not represented.
 - The mechanical parameters and the lithology crosswalk are provisional and unreviewed.
-- The water table is not a result. It starts from a terrain rule that is about 3 m too shallow at
-  corridor wells, hill cells drain a fixed rate whatever the head, and cells with HAND ≤ wt0
-  (9.1% of the corridor) have no outlet.
+- The water table is not a result. Under the default law it starts from a terrain rule that is
+  about 3 m too shallow at corridor wells, hill cells drain a fixed rate whatever the head, and
+  cells with HAND ≤ wt0 (12.8% of the corridor's valid cells) have no outlet. Under
+  `--drainage linear` every cell drains and the table recedes at a gauge rate, but its long-term
+  level is the starting map: the law holds the table within about (R − R_ref)·τ/S_y of it, and a
+  well increment decays back in about τ (Section 4, "The water table: starting map and drainage
+  law"). With τ = 28.7 d it also empties the store by late summer: August–September flow at the
+  gauges falls to a fifth or less of the observed. Out of sample, the well map does no better than
+  a constant (same section). Under the default law, basin baseflow exceeded basin recharge by
+  108–345 mm in 2025 at seven of eight gauges.
 
 ## References
 
