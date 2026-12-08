@@ -178,7 +178,61 @@ def _wells(path):
     return obs, sites
 
 
-def load_inputs(manifest, start, end, bbox=None, smap=True):
+def wt0_from_zarr(path, var, xs, ys, bbox):
+    """Starting water-table depth from a map on the domain grid, checked against the filter grid.
+
+    The map must be EPSG:5070 with cell centres equal to the filter's ``xs``/``ys`` after the
+    ``bbox`` subset (no resampling: a mismatch raises), and hold depth below land surface in m,
+    positive down. Returns the depth array (NaN where the map has no value; the caller fills those)
+    and a dict describing what was read.
+    """
+    from pyproj import CRS
+    p = Path(path)
+    ds = xr.open_zarr(p if p.is_absolute() else ROOT / p, consolidated=False)
+    if var not in ds:
+        raise KeyError(f"{path}: no variable {var!r} (has {list(ds.data_vars)})")
+    wkt = None
+    for k in ("spatial_ref", "crs"):
+        if k in ds:
+            wkt = ds[k].attrs.get("crs_wkt") or ds[k].attrs.get("spatial_ref")
+            break
+    wkt = wkt or ds.attrs.get("crs")
+    epsg = CRS.from_user_input(wkt).to_epsg() if wkt else None
+    if epsg != 5070:
+        raise ValueError(f"{path}: CRS is EPSG:{epsg}, the filter grid is EPSG:5070")
+    da = _subset(ds[var], bbox)
+    if da.shape != (len(ys), len(xs)) or not (np.allclose(da["x"].values, xs, atol=1e-3)
+                                              and np.allclose(da["y"].values, ys, atol=1e-3)):
+        raise ValueError(f"{path}: grid {da.shape} does not match the filter grid "
+                         f"({len(ys)}, {len(xs)}) cell for cell; resample it first")
+    wt0 = da.values.astype("float64")
+    info = dict(path=str(path), var=var, crs="EPSG:5070", units="m below land surface, positive down",
+                n_wells=ds.attrs.get("n_wells"), wells_source=ds.attrs.get("wells_source"),
+                block_cv_rmse_m=ds.attrs.get("block_cv_rmse_m"))
+    return wt0, info
+
+
+def fill_wt0(wt0_map, fallback, land):
+    """Put a starting-depth map on exactly the cells the default (TOPMODEL) start carries.
+
+    Cells where the map is empty take ``fallback``; cells where ``fallback`` is NaN become NaN, so
+    the valid mask, and with it every comparison against a default run, does not depend on the
+    map. Returns the depth and counts over ``land`` cells (the map's land cells filled, dropped for
+    want of a fallback, and above ground)."""
+    gap = ~np.isfinite(wt0_map) & np.isfinite(fallback)
+    dropped = np.isfinite(wt0_map) & ~np.isfinite(fallback) & land
+    with np.errstate(invalid="ignore"):
+        above = np.isfinite(wt0_map) & (wt0_map < 0) & land
+    out = np.where(gap, fallback, np.where(np.isfinite(fallback), wt0_map, np.nan))
+    return out, dict(n_gap_filled_land=int((gap & land).sum()),
+                     n_dropped_no_twi_land=int(dropped.sum()), n_above_ground_land=int(above.sum()))
+
+
+def load_inputs(manifest, start, end, bbox=None, smap=True, wt0_zarr=None, wt0_var="dtw_m"):
+    """``wt0_zarr`` (optional) starts the water table from that map instead of the manifest's
+    ``baseline_water_table`` or the TOPMODEL fallback; see :func:`wt0_from_zarr`. Cells the map
+    leaves empty take the TOPMODEL value, and the count is recorded in ``provenance['wt0_info']``.
+    """
     man = json.loads((ROOT / manifest).read_text()) if not Path(manifest).is_absolute() \
         else json.loads(Path(manifest).read_text())
     P = man["products"]
@@ -194,7 +248,19 @@ def load_inputs(manifest, start, end, bbox=None, smap=True):
     slope = _subset(_read_tif(path("terrain_slope")), bbox).values.astype("float64")
     slope_tan = np.tan(np.deg2rad(slope))
 
-    if P.get("baseline_water_table", {}).get("status") == "staged":
+    if wt0_zarr is not None:
+        wt0, info = wt0_from_zarr(wt0_zarr, wt0_var, xs, ys, bbox)
+        from src.models.water_budget import topmodel_watertable
+        twi = _subset(_read_tif(path("terrain_twi")), bbox).values.astype("float64")
+        fallback = np.asarray(topmodel_watertable(5.0, twi), dtype="float64")
+        land = np.isfinite(wp) & np.isfinite(fc) & np.isfinite(sat) & np.isfinite(hand)
+        wt0, counts = fill_wt0(wt0, fallback, land)
+        info.update(counts, gap_fill="TOPMODEL from TWI around a 5 m mean depth (the fallback rule)",
+                    above_ground="clipped to 0 m")
+        prov["wt0"] = f"{wt0_zarr}:{wt0_var}"
+        prov["wt0_info"] = info
+        log.info("wt0 from %s: %s", wt0_zarr, info)
+    elif P.get("baseline_water_table", {}).get("status") == "staged":
         bw = xr.open_zarr(path("baseline_water_table"), consolidated=False)
         var = next(v for v in bw.data_vars if "dtw" in v or "depth" in v)
         wt0 = _subset(bw[var], bbox).values.astype("float64")

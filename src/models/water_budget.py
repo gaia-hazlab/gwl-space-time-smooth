@@ -86,6 +86,26 @@ K_ANISO = 2.0
 # Long-term mean recharge used to anchor the stream-discharge coefficient so the OBSERVED baseline
 # water table is a steady state. PNW: ~1500 mm/yr precip, ~40% recharge -> ~600 mm/yr ~ 1.6 mm/day.
 RECHARGE_REF_MM_DAY = 3.0      # calibrated (D7, #98)
+# The value is not the ~1.6 mm/day estimate above: it was calibrated to the baseflow index under the
+# HAND-anchored law. Under drainage="linear" it sets only the depth of the drainage base,
+# Delta = R_ref * tau / S_y, and the steady state at which the starting table is the long-term level.
+
+# --- drainage="linear": the water table as a linear reservoir above a drainage base -------------
+# Recession time constant of the table, from the corridor gauges, NOT from wells:
+# scripts/gauge_recession_tau.py --precip <cal2025_nosmap>/gauge_budget/basin_fluxes_mean.parquet on
+# data/processed/usgs_discharge_daily_corridor_2025-01_2026-06.parquet, window 2026-01-01..2026-06-30
+# (outside the 2025 window the gauge score uses): falling runs of >= 5 days minus their first 2 days,
+# basin rain < 1 mm on days t-2..t+1, median tau per gauge. TAU = geometric mean of the two rain-fed
+# gauges, South Prairie Cr 24.8 d and Newaukum Cr 33.2 d. LOG_SIGMA = SD of ln(tau) over those two
+# and the five unregulated glacier-fed gauges (14.2-26.4 d), the per-member spread. Clarks Cr
+# (spring-fed, 170 d, b = 10.5) is excluded. See the script's docstring for the earlier version.
+# Four choices here belong to the user and are [provisional, chosen by the agent], all reversible:
+# the base is anchored to each member's long-term level, not derived from HAND as first planned
+# (docs/soil_state_reanalysis.md, "Why the base is not HAND"); tau comes from the two rain-fed gauges
+# with a rain screen; R_ref sets Delta; S_y = 0.30 is kept from the HAND-anchored calibration.
+GW_TAU_DAYS = 28.7
+GW_TAU_LOG_SIGMA = 0.29
+DRAINAGE_LAWS = ("hand_anchored", "linear")
 
 
 @dataclass
@@ -121,7 +141,8 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
                          cap_max_mm=CAP_MAX_MM, cap_fringe_m=CAP_FRINGE_M, drain_frac=_DRAIN_FRAC,
                          wt_depth0_m=5.0, init="fc", dt_days=None, drain_tau_days=DRAIN_TAU_DAYS,
                          sat_area_runoff=True, slope_tan=None, k_aniso=K_ANISO,
-                         hand_m=None, recharge_ref_mm_day=RECHARGE_REF_MM_DAY):
+                         hand_m=None, recharge_ref_mm_day=RECHARGE_REF_MM_DAY,
+                         drainage="hand_anchored", gw_tau_days=GW_TAU_DAYS, cap_debit=None):
     """Time-step the coupled vadose-column + water-table budget at an arbitrary timestep.
 
     ``liquid_in_mm`` (rain + snowmelt) and ``pet_mm`` are (t, ...) arrays **per timestep** — mm/month
@@ -143,6 +164,27 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
     The water table is a linear reservoir in head anomaly h (``wt_depth = wt_depth0 - h``; rising head
     -> shallower table). Capillary rise uses the *previous* step's table (explicit coupling), so the
     loop theta -> recharge -> table -> capillary rise -> theta closes without an implicit solve.
+
+    ``drainage`` chooses the water table's outflow law:
+
+      - ``"hand_anchored"`` (default, the law of #88): ``q = gw_recess * (HAND - depth)``, with the
+        coefficient set per cell so that ``wt_depth0`` is a steady state at
+        ``recharge_ref_mm_day``. Where HAND - wt_depth0 is tens of metres the implied time constant
+        is years, so the outflow is about ``recharge_ref_mm_day`` whatever the table does; cells
+        with HAND <= wt_depth0 never drain. Needs ``hand_m``.
+      - ``"linear"``: a linear reservoir above a drainage base,
+        ``q = S_y * max(H, 0) / gw_tau_days`` with ``H = h - h_eq + Delta`` the height of the table
+        above the base and ``Delta = recharge_ref * gw_tau_days / S_y``. The base sits Delta below
+        the long-term table ``wt_depth0 - h_eq`` (``h_eq = 0`` here; the filter gives each member
+        its own), so ``wt_depth0`` is the steady state at ``recharge_ref_mm_day`` and a departure
+        from it recedes with ``gw_tau_days``, taken from gauge recessions (``GW_TAU_DAYS``). Every
+        cell drains under the same law, valley cells included. The step integrates the reservoir
+        exactly for recharge held constant over the step (:func:`linear_reservoir_step`), so the
+        recession is exact at any ``dt_days``. Water pushed above the land surface leaves as
+        return flow (counted in runoff and reported as ``exfiltration``). HAND is not used.
+
+    ``cap_debit`` (default: True for ``"linear"``, False otherwise) takes capillary rise out of the
+    water table. Without it capillary rise adds water to the root zone that no store gives up.
     """
     liquid = np.asarray(liquid_in_mm, dtype="float64")
     pet = np.asarray(pet_mm, dtype="float64")
@@ -153,7 +195,8 @@ def coupled_water_budget(liquid_in_mm, pet_mm, theta_wp, theta_fc, theta_sat, ro
                               cap_fringe_m=cap_fringe_m, drain_frac=drain_frac, dt_days=dt_days,
                               drain_tau_days=drain_tau_days, sat_area_runoff=sat_area_runoff,
                               slope_tan=slope_tan, k_aniso=k_aniso, hand_m=hand_m,
-                              recharge_ref_mm_day=recharge_ref_mm_day)
+                              recharge_ref_mm_day=recharge_ref_mm_day, drainage=drainage,
+                              gw_tau_days=gw_tau_days, cap_debit=cap_debit)
     S = (consts.Sfc if init == "fc" else consts.Swp).astype("float64").copy()
     S = np.broadcast_to(S, liquid.shape[1:]).astype("float64").copy()
     h = np.zeros_like(S)                                       # water-table head anomaly (m)
@@ -204,6 +247,13 @@ class BudgetConstants:
     hand: object
     recess: float
     gw_recess: object
+    # drainage="linear" (defaults reproduce "hand_anchored", which ignores them)
+    drainage: str = "hand_anchored"
+    gw_a: object = 0.0             # dt / tau, per step (may be a per-member field)
+    gw_delta_m: object = 0.0       # height of the long-term table above the drainage base (m)
+    gw_h_eq: object = 0.0          # long-term head anomaly of the member (m); 0 = the table wt0
+    gw_rref_m: float = 0.0         # reference recharge per step (m of water), anchors gw_delta_m
+    cap_debit: bool = False        # take capillary rise out of the water table
 
 
 def budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, shape, root_depth_m=1.0,
@@ -211,7 +261,8 @@ def budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, shape, root_dep
                      cap_max_mm=CAP_MAX_MM, cap_fringe_m=CAP_FRINGE_M, drain_frac=_DRAIN_FRAC,
                      dt_days=None, drain_tau_days=DRAIN_TAU_DAYS, sat_area_runoff=True,
                      slope_tan=None, k_aniso=K_ANISO, hand_m=None,
-                     recharge_ref_mm_day=RECHARGE_REF_MM_DAY) -> "BudgetConstants":
+                     recharge_ref_mm_day=RECHARGE_REF_MM_DAY, drainage="hand_anchored",
+                     gw_tau_days=GW_TAU_DAYS, cap_debit=None) -> "BudgetConstants":
     """The per-step constants of :func:`coupled_water_budget` for a state of ``shape``.
 
     Same arguments and meaning as :func:`coupled_water_budget`; see its docstring for the rate
@@ -273,11 +324,53 @@ def budget_constants(theta_wp, theta_fc, theta_sat, wt_depth0_m, shape, root_dep
         kt = np.clip(k_aniso * np.abs(np.asarray(slope_tan, dtype="float64")), 0.0, None)
         f_lat = kt / (1.0 + kt)
 
+    # --- drainage="linear": linear reservoir above a drainage base (see coupled_water_budget) -----
+    if drainage not in DRAINAGE_LAWS:
+        raise ValueError(f"drainage must be one of {DRAINAGE_LAWS}, got {drainage!r}")
+    gw_a, gw_delta, gw_rref = 0.0, 0.0, 0.0
+    if drainage == "linear":
+        dt_d = float(dt_days if dt_days else DAYS_PER_MONTH)
+        tau = np.asarray(gw_tau_days, dtype="float64")
+        if np.any(~(tau > 0)):
+            raise ValueError("gw_tau_days must be positive")
+        gw_a = dt_d / tau
+        gw_rref = float(recharge_ref_mm_day) * dt_d / 1000.0           # m of water per step
+        # Delta = R_ref * tau / S_y: at H = Delta the outflow S_y H / tau equals R_ref
+        gw_delta = (float(recharge_ref_mm_day) / 1000.0) * tau / np.maximum(specific_yield, 1e-6)
+    if cap_debit is None:
+        cap_debit = drainage == "linear"
+
     return BudgetConstants(z=z, Swp=Swp, Sfc=Sfc, Ssat=Ssat, span=span, wt0=wt0,
                            root_depth_m=root_depth_m, cap_max_step=cap_max_step,
                            cap_fringe_m=cap_fringe_m, sat_area_runoff=sat_area_runoff,
                            specific_yield=specific_yield, drain_step=drain_step, f_lat=f_lat,
-                           hand=hand, recess=recess, gw_recess=gw_recess)
+                           hand=hand, recess=recess, gw_recess=gw_recess, drainage=drainage,
+                           gw_a=gw_a, gw_delta_m=gw_delta, gw_h_eq=0.0, gw_rref_m=gw_rref,
+                           cap_debit=bool(cap_debit))
+
+
+def linear_reservoir_step(H0, r, a):
+    """Exact one-step solution of the linear reservoir ``dH/dt = r/dt - H/tau`` for ``H > 0``.
+
+    ``H0`` is the height of the water table above its drainage base at the start of the step (m of
+    head), ``r`` the head added by recharge during the step (m, spread evenly over it, >= 0) and
+    ``a = dt/tau``. Below the base (``H < 0``) there is no outflow and the table only rises with
+    recharge; if it crosses the base inside the step, the exponential takes over from that instant.
+    The result is exact for constant ``r`` at any ``a``, so with ``r = 0`` it is
+    ``H0 * exp(-a)`` to round-off whatever the step length.
+    """
+    H0, r, a = np.broadcast_arrays(*(np.asarray(v, dtype="float64") for v in (H0, r, a)))
+    a = np.maximum(a, 0.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # (1 - exp(-x)) / x, and its limit 1 at x = 0
+        def phi(x):
+            return np.where(x > 1e-12, -np.expm1(-x) / np.where(x > 1e-12, x, 1.0), 1.0 - 0.5 * x)
+        above = H0 * np.exp(-a) + r * phi(a)                       # H0 >= 0
+        frac = np.where(r > 0, np.clip(-H0 / np.where(r > 0, r, 1.0), 0.0, 1.0), 1.0)
+        rem = a * (1.0 - frac)                                     # a over the rest of the step
+        crossing = r * (1.0 - frac) * phi(rem)                     # H0 < 0 < H0 + r
+    below = H0 + r                                                 # stays at or below the base
+    return np.where(H0 >= 0, above, np.where(below <= 0, below, crossing))
 
 
 def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
@@ -285,7 +378,8 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
 
     The arithmetic is exactly the loop body of :func:`coupled_water_budget`, which now calls this, so
     a stepped run and a whole-series run agree bit for bit. Returns ``(S, h, fluxes)``; ``fluxes``
-    holds theta, recharge, runoff, interflow, baseflow, aet and cap_rise for the step.
+    holds theta, recharge, runoff, interflow, baseflow, aet, cap_rise and exfiltration (return flow
+    where the table reaches the surface; already counted in runoff; zero under the old law).
     """
     Swp, Sfc, Ssat, span, wt0, hand = c.Swp, c.Sfc, c.Ssat, c.span, c.wt0, c.hand
     specific_yield = c.specific_yield
@@ -294,6 +388,8 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     cap = _capillary_rise(wt_depth, c.root_depth_m, deficit_frac, c.cap_max_step, c.cap_fringe_m)
     cap_eff = np.minimum(S + cap, Ssat) - S              # actual added (exact mass balance)
     S = S + cap_eff
+    if c.cap_debit:                                      # the water table supplies it
+        h = h - cap_eff / 1000.0 / np.maximum(specific_yield, 1e-6)
 
     # --- saturated-area (variable-source-area) runoff -----------------------------------------
     # The dominant runoff mechanism in humid temperate catchments: rain falling where the water
@@ -339,6 +435,21 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     # the table climbs above the river, the harder it drains, so recharge cannot pile up without
     # bound. Valley floors (HAND ~ 0) cannot rise at all; ridges can. Without it the water table
     # ran away (issue #88). hand_m=None keeps the legacy recession.
+    if c.drainage == "linear":
+        # Linear reservoir above a drainage base Delta below the long-term table: the outflow
+        # S_y H / tau grows with the height H of the table above the base, and recedes with the
+        # gauge time constant. Integrated exactly over the step, recharge spread evenly over it.
+        sy = np.maximum(specific_yield, 1e-6)
+        r = rech / 1000.0 / sy                             # head added by recharge (m)
+        H1 = linear_reservoir_step(h - c.gw_h_eq + c.gw_delta_m, r, c.gw_a)
+        h_new = H1 + c.gw_h_eq - c.gw_delta_m
+        drop = (h + r) - h_new                             # head drained this step, >= 0
+        over = np.maximum(h_new - wt0, 0.0)                # above the land surface: return flow
+        h = h_new - over
+        exfil = over * sy * 1000.0
+        return S, h, dict(theta=theta, recharge=rech, runoff=runoff + exfil, interflow=inter,
+                          baseflow=drop * sy * 1000.0, aet=aet, cap_rise=cap_eff,
+                          exfiltration=exfil)
     h = h + rech / 1000.0 / np.maximum(specific_yield, 1e-6)
     if hand is None:
         drop = h * c.recess                                 # legacy: relax to the baseline
@@ -353,7 +464,7 @@ def water_budget_step(S, h, liquid_t, pet_t, c: BudgetConstants):
     # releases S_y * drop of water to the stream.
     baseflow = np.clip(drop, 0.0, None) * np.maximum(specific_yield, 1e-6) * 1000.0
     return S, h, dict(theta=theta, recharge=rech, runoff=runoff, interflow=inter,
-                      baseflow=baseflow, aet=aet, cap_rise=cap_eff)
+                      baseflow=baseflow, aet=aet, cap_rise=cap_eff, exfiltration=np.zeros_like(S))
 
 
 def topmodel_watertable(mean_depth_m, twi, m_param=TOPMODEL_M):
