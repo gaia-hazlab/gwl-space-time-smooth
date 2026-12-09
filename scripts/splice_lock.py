@@ -5,7 +5,11 @@ Why: every pixi that can still solve this manifest (0.69.0 .. 0.82.0 tried) rewr
 added records, verbatim from the solver's output (url, sha256, md5, depends, license, size, timestamp), into the v6
 file. The one v7-only key dropped is `run_exports: {}`. Nothing is typed by hand.
 
-usage: python splice_lock.py ORIG_V6 SOLVED_V7 OUT
+usage: python splice_lock.py ORIG_V6 SOLVED_V7 OUT [--replace NAME ...]
+
+--replace NAME lets the solve change the package NAME, and only NAME: its environment lines and its record are
+replaced by the solver's, verbatim, in place (added 2026-12-07 for the codameter 0.1.0 -> 0.4.0 upgrade, task C of
+the overnight run; AI-assisted, Claude). Any other removed or changed entry still stops the script.
 Verify afterwards with lockdiff.py and `pixi install --locked` (which fails if the lock does not satisfy the manifest).
 Scratch tool for issue #275 (AI-assisted, Claude).
 """
@@ -60,11 +64,45 @@ def env_urls(head):
     return out
 
 
-def main(orig, solved, outp):
+def env_name(ln, recs_by_url):
+    """Package name of an environment line; a pypi line is named through its record."""
+    kind, url = ln.strip()[2:].split(": ", 1)
+    return rec_name(["- conda: " + url]) if kind == "conda" else rec_name(recs_by_url[url])
+
+
+def replace_named(oh, o_recs, o_env, s_env, s_recs, names):
+    """Swap, in place, every environment line and record of the packages ``names`` that the solve changed,
+    for the solver's own line and record. Returns the (old url, new url) pairs."""
+    o_by_url = {rec_url(r): r for r in o_recs}
+    pairs = {}
+    for plat in PLATS:
+        old_set = {ln for _, ln in o_env[plat]}
+        new_set = {ln for _, ln in s_env[plat]}
+        for i, ln in o_env[plat]:
+            if ln in new_set or env_name(ln, o_by_url) not in names:
+                continue
+            name, kind = env_name(ln, o_by_url), ln.strip().split(": ", 1)[0]
+            cand = [sl for sl in new_set - old_set
+                    if sl.strip().split(": ", 1)[0] == kind and env_name(sl, s_recs) == name]
+            assert len(cand) == 1, f"no unique replacement for {name} on {plat}: {cand}"
+            old_url, new_url = ln.split(": ", 1)[1], cand[0].split(": ", 1)[1]
+            assert pairs.setdefault(old_url, new_url) == new_url, f"{old_url} maps to two urls"
+            oh[i] = cand[0]
+    for old_url, new_url in pairs.items():
+        j = next(k for k, r in enumerate(o_recs) if rec_url(r) == old_url)
+        o_recs[j] = [ln for ln in s_recs[new_url] if ln != "  run_exports: {}"]
+    return sorted(pairs.items())
+
+
+def main(orig, solved, outp, replace=()):
     oh, ob = split(orig)
     sh, sb = split(solved)
     o_env, s_env = env_urls(oh), env_urls(sh)
     o_recs, s_recs = records(ob), {rec_url(r): r for r in records(sb)}
+    if replace:
+        for old_url, new_url in replace_named(oh, o_recs, o_env, s_env, s_recs, {n.lower() for n in replace}):
+            print(f"replaced {old_url} -> {new_url}")
+        o_env = env_urls(oh)
     have = {rec_url(r) for r in o_recs}
 
     inserts = []  # (line index in oh, new line)
@@ -112,4 +150,7 @@ def main(orig, solved, outp):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    args = sys.argv[1:]
+    names = [args[i + 1] for i, a in enumerate(args) if a == "--replace"]
+    pos = [a for i, a in enumerate(args) if a != "--replace" and (i == 0 or args[i - 1] != "--replace")]
+    main(*pos[:3], replace=names)
