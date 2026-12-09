@@ -44,10 +44,11 @@ repository.
 
 ## Slides: the soil-moisture plan and its uncertainty
 
-Six slides in `slides/`: the three state variables, the seven sensors and the depth each one sees,
-the proposed design (one model state, one observation operator per sensor), how poorly the
-filter's uncertainty is calibrated today, and what comes next. `slides/index.html` is the source;
-`slides/png/` holds 3840 × 2160 PNGs for PowerPoint. Sources of every number are in
-`slides/README.md`.
+Seven slides in `slides/`: the three state variables, the seven sensors and the depth each one
+sees, the first sketch of the plan with its corrections, the proposed design (one model state, one
+observation operator per sensor), how poorly the filter's uncertainty is calibrated today, and
+what comes next. `slides/index.html` is the source; `slides/png/` holds 3840 × 2160 PNGs for
+PowerPoint. Sources of every number are in `slides/README.md`. Once on `main`, the slides are also
+served at <https://gaia-hazlab.github.io/gwl-space-time-smooth/talk/slides/>.
 
 Produced with AI assistance (Claude Code).

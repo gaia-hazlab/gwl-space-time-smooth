@@ -1,24 +1,28 @@
 # Slides for the AGU talk: the soil-moisture plan and its uncertainty
 
-Six slides, drawn in `index.html` at 1920 × 1080 (a 16:9 slide of 13.333 × 7.5 in, so 2 px in the
+Seven slides, drawn in `index.html` at 1920 × 1080 (a 16:9 slide of 13.333 × 7.5 in, so 2 px in the
 file is 1 pt on the slide; no text is under 14 pt). The PNGs in `png/` are 3840 × 2160, to drop
 into PowerPoint at full slide size.
 
 - View: open `index.html` in a browser; arrow keys or a click move between slides.
 - Re-render after an edit: `bash docs/assets/talk/slides/render.sh` (headless Firefox).
+- Online, once merged to `main`: <https://gaia-hazlab.github.io/gwl-space-time-smooth/talk/slides/>
+  (the Pages workflow copies this folder to `talk/slides/`). A link in the corner of each slide
+  downloads its PNG.
 
 | Slide | Title |
 |---|---|
 | 1 | Three state variables, one subsurface |
 | 2 | Seven sensors, seven different views |
 | 3 | Most sensors see the top 5 cm. Slopes fail at 0.5–3 m. |
-| 4 | Predict what each sensor sees, from one state |
-| 5 | Our uncertainties are poorly estimated |
-| 6 | Next |
+| 4 | From raw data to one model state (the first sketch, corrected) |
+| 5 | Predict what each sensor sees, from one state |
+| 6 | Our uncertainties are poorly estimated |
+| 7 | Next |
 
 ## Where the numbers come from
 
-**Slide 5, coverage.** Water-table depth at 719 held-out wells in 10 spatial blocks, calendar 2025,
+**Slide 6, coverage.** Water-table depth at 719 held-out wells in 10 spatial blocks, calendar 2025,
 from the 2 × 2 ablation of PR #376 (`wells_i.csv` and `wells_iv.csv` in that run's ablation
 folder). "Reference run" is the `cal2025_nosmap` configuration; "well-map start" is run (iv), the
 well-based starting map plus the linear drainage law. The 90 % range is the ensemble mean ± 1.645 ×
@@ -30,17 +34,46 @@ times larger. At these wells the filter and the open loop score the same: every 
 in a block away from the assimilated wells, beyond the 5 km localization radius. Computed on
 2026-12-09 from the PR #376 outputs.
 
-**Slide 5, soil-moisture probes.** `docs/soil_state_reanalysis.md`, the probe calibration results:
+**Slide 6, soil-moisture probes.** `docs/soil_state_reanalysis.md`, the probe calibration results:
 Paradise (held out) RMSE/spread 0.93; station 942 (held out) observation above every member on 55 %
 of days, a level offset; station 1085 (assimilated) E[d²]/(var_y + R) = 0.31, so the spread may be
 too large there.
 
-**Slide 3, depths.** Probes: the six SNOTEL depths, 5–81 cm. Seismic: fundamental-mode Rayleigh phase kernels of the twin's dv/v operator,
-1–8 Hz (PR #375, its operator response table): kernel peaks at 33–145 m in unconsolidated sediment
-(47–312 m in rock), and at most 0.6 % of the sensitivity above 1 m. Wells: the median observed depth
-to water at the 719 held-out wells is 7.6 m.
+**Slide 3, depths.** Probes: the six SNOTEL depths, 5–81 cm. Wells: the median observed depth to
+water at the 719 held-out wells is 7.6 m.
 
-**Slides 2 and 3, sensors.** See the sensor notes below.
+dv/v: `kernels.py` in this folder writes `kernels.csv`. It computes fundamental-mode phase-velocity
+kernels, dln c / dln Vs per layer, for Rayleigh and Love waves on five 1-D profiles. One is the
+stiff reference profile of the twin's dv/v operator (PR #375: Vs30 487 m/s, 294 m/s at 0.5 m).
+The other four are soft: 100 or 150 m/s at the surface with a (1 + z)^0.3 gradient (Vs30 209 and
+313 m/s), Vs ∝ z^(1/6) with 150 m/s at 1 m (Vs30 221 m/s), and 2 m of 120 m/s soil over 400 m/s
+(Vs30 383 m/s). On the slide, the pale bar spans the 5 % to 95 % depths of the kernel and the dark
+bar the median depth, each taken over all five profiles and both wave types.
+
+| Band | Top 1 m, Rayleigh | Top 1 m, Love | Top 5 m, both | 5–95 % depths | Median depth |
+|---|---|---|---|---|---|
+| 2–4 Hz | 0.0–0.6 % | 0.2–1.8 % | 0.7–14 % | 1.5–312 m | 15–101 m |
+| 4–8 Hz | 0.3–2.2 % | 0.9–7.0 % | 1.3–44 % | 0.5–122 m | 6–41 m |
+| 8–16 Hz | 1.8–9.1 % | 4.0–21.4 % | 5.5–83 % | 0.2–56 m | 2.5–19 m |
+
+An earlier version of this slide said that at most 0.6 % of the sensitivity lies above 1 m. That
+number is the operator's stiff profile, Rayleigh waves only, at 4–8 Hz. It is too low for soft
+soil and for Love waves above 4 Hz. At 2–4 Hz, the band of the Rainier dv/v in this talk, the top
+metre holds under 2 % on every profile here. The soft profiles hold 3–21 % of it at 8–16 Hz. A
+thin soft layer traps energy only above about Vs / 4H: 15 Hz for 2 m of 120 m/s soil, where that
+profile goes from 0.3 % (Rayleigh) and 0.9 % (Love) at 4–8 Hz to 9.1 % and 13.5 % at 8–16 Hz.
+
+A share is not a contribution. A layer adds its share times its own velocity change to dv/v, so a
+small share of a large near-surface change can matter: at a 2 % share, a 10 % change in the top
+metre adds 0.2 %. Limits of these numbers: fundamental mode only, no higher modes, no body waves in
+the coda (which deepen the sensitivity; Obermann et al. 2013), 1-D profiles, and the Vs kernel
+only. Which wave type dominates depends on the components correlated.
+
+**Slides 2, 3 and 4, sensors.** See the sensor notes below. Slide 4 redraws the first sketch of
+the plan (raw data, processing, what each pathway delivers) with its corrections outlined in
+orange and the two added sensors, wells and stream gauges, in dashed blue. The bottom box of the
+sketch asked for soil moisture at a given resolution; the corrected box is the model state, θ(z),
+water table and Vs(z) at 90 m and hourly, from which each sensor's measurement is predicted.
 
 ## Sensor notes
 
@@ -69,7 +102,12 @@ search run with AI assistance; the main sources are listed here).
   flagged (NISAR L3_SME2 ATBD; ASF NISAR data user guide). Sensing depth is not stated in the
   algorithm document; "top few cm" on the slide is by analogy with SMAP.
 - **Seismic dv/v.** A kernel-weighted average of the velocity change around and between stations
-  (Obermann et al. 2013). At 1–8 Hz it senses metres to hundreds of metres, not the top 10 cm
-  (slide 3; Denolle et al. 2025, C. R. Géoscience).
+  (Obermann et al. 2013). At 2–4 Hz it senses metres to hundreds of metres; above 8 Hz on soft
+  soil most of the Love-wave sensitivity, and 14–45 % of the Rayleigh, is in the top 5 m (slide 3;
+  Denolle et al. 2025, C. R. Géoscience). "dv/v-hydro" on slide 4 is dv/v after the thermoelastic
+  and tectonic terms are removed. The error of those fitted terms, correlated in time, belongs in
+  the dv/v observation error; temperature and water storage move together over a Pacific
+  Northwest season, so the split is itself uncertain. A fitted rain or water-storage term is not
+  removed, because the model predicts that part.
 
 Produced with AI assistance (Claude Code).
