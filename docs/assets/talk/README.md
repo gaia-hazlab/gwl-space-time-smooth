@@ -42,4 +42,12 @@ The dv/v series, forcing and model fits are Manuela Köpfli's (UW; Köpfli & Den
 are shown with her permission. Her data and the script that draws the figures are not in this
 repository.
 
+## Slides: the soil-moisture plan and its uncertainty
+
+Six slides in `slides/`: the three state variables, the seven sensors and the depth each one sees,
+the proposed design (one model state, one observation operator per sensor), how poorly the
+filter's uncertainty is calibrated today, and what comes next. `slides/index.html` is the source;
+`slides/png/` holds 3840 × 2160 PNGs for PowerPoint. Sources of every number are in
+`slides/README.md`.
+
 Produced with AI assistance (Claude Code).

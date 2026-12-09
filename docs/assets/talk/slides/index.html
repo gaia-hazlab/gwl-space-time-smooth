@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Soil-state twin: AGU 2026 slides</title>
+<!--
+  Six slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
+  13.333 x 7.5 in, so 2 px here = 1 pt on the slide. No text is under 28 px (14 pt).
+  View: open this file; arrow keys or click to move. Export: ?s=N&export=1 shows slide N alone,
+  unscaled, for render.sh. Sources of every number: README.md in this folder.
+  Produced with AI assistance (Claude Code).
+-->
+<style>
+  :root {
+    --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --blue: #257de0; --orange: #f47230; --bluebg: #eaf2fc; --orangebg: #fdeee6; --greybg: #f3f3f3;
+  }
+  html, body { margin: 0; background: #2b2b2b; }
+  body.export { background: #ffffff; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .slide {
+    width: 1920px; height: 1080px; box-sizing: border-box; padding: 80px 110px 60px;
+    background: #ffffff; color: var(--ink); position: relative; overflow: hidden; display: none;
+    font-family: "Liberation Sans", Arial, Helvetica, sans-serif; font-size: 40px; line-height: 1.3;
+  }
+  .slide.on { display: block; }
+  h1 { font-size: 64px; line-height: 1.12; margin: 0 0 14px; font-weight: 700; letter-spacing: -0.5px; }
+  .sub { font-size: 36px; color: var(--ink2); margin: 0 0 34px; }
+  .notes { display: none; }
+  svg text { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; fill: var(--ink); }
+  .small { font-size: 30px; color: var(--ink2); }
+
+  /* slide 2: the sensor table */
+  table.sensors { border-collapse: collapse; width: 100%; font-size: 31px; }
+  table.sensors th { text-align: left; color: var(--ink2); font-weight: 400; font-size: 29px;
+                     border-bottom: 2px solid var(--axis); padding: 0 18px 12px 0; }
+  table.sensors td { padding: 15px 18px 15px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  table.sensors td.name { font-weight: 700; width: 20%; }
+  table.sensors td.name span { display: block; font-weight: 400; color: var(--ink2); font-size: 28px; }
+  .tag { display: inline-block; padding: 3px 14px; border-radius: 6px; font-size: 28px; white-space: nowrap; }
+  .tag.now { background: var(--bluebg); color: #134a8a; }
+  .tag.plan { background: var(--greybg); color: var(--ink2); }
+  .tag.test { background: var(--orangebg); color: #8a3a12; }
+
+  /* slide 4: architecture */
+  .cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 90px; margin-top: 10px; }
+  .colhead { font-size: 34px; color: var(--ink2); margin-bottom: 22px; }
+
+  /* slide 5 and 6 */
+  ul.why { margin: 0; padding: 0; list-style: none; }
+  ul.why li { margin: 0 0 26px; padding-left: 40px; position: relative; font-size: 36px; }
+  ul.why li::before { content: ""; position: absolute; left: 0; top: 16px; width: 16px; height: 16px;
+                      border-radius: 50%; background: var(--orange); }
+  ol.next { margin: 60px 0 0; padding: 0; list-style: none; counter-reset: n; }
+  ol.next li { counter-increment: n; position: relative; padding-left: 96px; margin: 0 0 64px; font-size: 44px; }
+  ol.next li::before { content: counter(n); position: absolute; left: 0; top: -4px; width: 62px; height: 62px;
+                       border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700;
+                       font-size: 36px; display: flex; align-items: center; justify-content: center; }
+  ol.next li span { display: block; font-size: 32px; color: var(--ink2); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 ======================================================================================= -->
+<section class="slide" id="s1">
+  <h1>Three state variables, one subsurface</h1>
+  <p class="sub">Water in the pores sets the effective stress, and the stress sets the shear-wave speed.</p>
+  <svg width="1700" height="760" viewBox="0 0 1700 760">
+    <!-- column -->
+    <rect x="80" y="60" width="380" height="660" fill="#ffffff" stroke="var(--axis)" stroke-width="2"/>
+    <rect x="80" y="60" width="380" height="150" fill="var(--bluebg)"/>
+    <rect x="80" y="360" width="380" height="360" fill="#d3e5f8"/>
+    <line x1="40" y1="60" x2="500" y2="60" stroke="var(--ink)" stroke-width="4"/>
+    <text x="40" y="40" font-size="30" fill="var(--ink2)">ground surface</text>
+    <line x1="80" y1="360" x2="460" y2="360" stroke="var(--blue)" stroke-width="4"/>
+    <path d="M 270 336 l -16 -22 h 32 z" fill="var(--blue)"/>
+    <!-- labels on the column -->
+    <text x="110" y="128" font-size="34" font-weight="700">Soil moisture θ(z)</text>
+    <text x="110" y="172" font-size="30" fill="var(--ink2)">root zone, 0–1 m</text>
+    <text x="110" y="300" font-size="30" fill="var(--ink2)">unsaturated</text>
+    <text x="110" y="420" font-size="34" font-weight="700">Water table</text>
+    <text x="110" y="462" font-size="30" fill="var(--ink2)">1–30 m below ground</text>
+    <text x="110" y="560" font-size="30" fill="var(--ink2)">saturated:</text>
+    <text x="110" y="600" font-size="30" fill="var(--ink2)">pore-water pressure</text>
+    <!-- Vs profile -->
+    <line x1="600" y1="60" x2="600" y2="720" stroke="var(--axis)" stroke-width="2"/>
+    <line x1="600" y1="60" x2="1000" y2="60" stroke="var(--axis)" stroke-width="2"/>
+    <text x="600" y="40" font-size="30" fill="var(--ink2)">shear-wave speed →</text>
+    <path d="M 640 60 C 660 200, 690 330, 730 360 L 790 372 C 840 480, 900 600, 960 720"
+          fill="none" stroke="var(--orange)" stroke-width="5"/>
+    <text x="770" y="170" font-size="34" font-weight="700">Vs(z)</text>
+    <text x="770" y="212" font-size="30" fill="var(--ink2)">drops as the</text>
+    <text x="770" y="250" font-size="30" fill="var(--ink2)">table rises</text>
+    <!-- chain -->
+    <g font-size="34">
+      <rect x="1100" y="70" width="560" height="96" rx="10" fill="var(--bluebg)"/>
+      <text x="1130" y="130">rain, snowmelt, drainage</text>
+      <text x="1360" y="218" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="250" width="560" height="96" rx="10" fill="var(--bluebg)"/>
+      <text x="1130" y="310">water content, water table</text>
+      <text x="1360" y="398" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="430" width="560" height="96" rx="10" fill="var(--greybg)"/>
+      <text x="1130" y="490">pore pressure, effective stress</text>
+      <text x="1360" y="578" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="610" width="560" height="96" rx="10" fill="var(--orangebg)"/>
+      <text x="1130" y="670">Vs, and seismic dv/v</text>
+    </g>
+  </svg>
+  <aside class="notes">The twin carries soil moisture in the root zone, the water-table depth, and
+  Vs through the effective stress. Debris flows need pore pressure at 0.5–3 m; liquefaction needs
+  the water table and Vs in the top tens of metres.</aside>
+</section>
+
+<!-- 2 ======================================================================================= -->
+<section class="slide" id="s2">
+  <h1>Seven sensors, seven different views</h1>
+  <p class="sub">Each one sees a different depth, area and time step.</p>
+  <table class="sensors">
+    <tr><th>Sensor</th><th>Measures</th><th>Depth seen</th><th>Area</th><th>Every</th><th>In the twin</th></tr>
+    <tr><td class="name">Soil probes<span>SNOTEL, 3 sites</span></td><td>permittivity</td><td>5–80 cm</td><td>a point</td><td>hour</td>
+        <td><span class="tag now">today</span></td></tr>
+    <tr><td class="name">SMAP<span>L-band radiometer</span></td><td>brightness temperature</td><td>top 5 cm</td>
+        <td>~40 km</td><td>2–3 days</td><td><span class="tag plan">off: forest</span></td></tr>
+    <tr><td class="name">GNSS reflections<span>GNSS-IR</span></td><td>reflected-signal phase</td><td>top 5 cm</td>
+        <td>~1,000 m²</td><td>day</td><td><span class="tag plan">planned</span></td></tr>
+    <tr><td class="name">NISAR<span>L-band radar</span></td><td>backscatter, phase</td><td>top few cm</td>
+        <td>200 m</td><td>6–12 days</td><td><span class="tag plan">planned</span></td></tr>
+    <tr><td class="name">Seismic noise<span>dv/v per band</span></td><td>velocity change</td><td>5–300 m</td>
+        <td>km, between stations</td><td>day</td><td><span class="tag test">testing</span></td></tr>
+    <tr><td class="name">Wells</td><td>depth to water</td><td>the water table</td><td>a point</td>
+        <td>visit to hour</td><td><span class="tag now">today</span></td></tr>
+    <tr><td class="name">Stream gauges</td><td>discharge</td><td>whole basin</td><td>a basin</td>
+        <td>15 min</td><td><span class="tag now">scoring</span></td></tr>
+  </table>
+  <aside class="notes">Wells and stream gauges are missing from the first sketch; they are the only
+  sensors that constrain the water-table level today. SMAP: every corridor retrieval is flagged
+  "not recommended" (conifer vegetation water content), so the reference run goes without it; the
+  9 km product is a grid, the radiometer sees about 40 km. GNSS-IR: no operational producer found;
+  the algorithm assumes sparse vegetation; most corridor GNSS stations sit high on Rainier. NISAR:
+  the soil-moisture product is provisional, validated release planned for 2027; no retrieval over
+  urban areas or snow, flags over dense forest. Sources: README.</aside>
+</section>
+
+<!-- 3 ======================================================================================= -->
+<section class="slide" id="s3">
+  <h1>Most sensors see the top 5 cm. Slopes fail at 0.5–3 m.</h1>
+  <p class="sub">Depth each sensor sees. The grey band is where pore pressure triggers slope failure.</p>
+  <svg id="depthchart" width="1700" height="800" viewBox="0 0 1700 800"></svg>
+  <aside class="notes">Probes: SNOTEL depths 5–81 cm, at three high-elevation sites only. Seismic kernels from the twin's operator (fundamental-mode Rayleigh, 1–8 Hz):
+  peaks at 33–145 m in unconsolidated sediment, under 1 % of the sensitivity in the top 1 m. Wells:
+  median depth to water 7.6 m at 719 held-out wells.</aside>
+</section>
+
+<!-- 4 ======================================================================================= -->
+<section class="slide" id="s4">
+  <h1>Predict what each sensor sees, from one state</h1>
+  <p class="sub">Instead of turning every sensor into a saturation, the model forecasts each sensor's own measurement.</p>
+  <div class="cols">
+    <div>
+      <div class="colhead">First sketch</div>
+      <svg width="700" height="700" viewBox="0 0 700 700" id="arch-left"></svg>
+    </div>
+    <div>
+      <div class="colhead">Proposed</div>
+      <svg width="900" height="700" viewBox="0 0 900 700" id="arch-right"></svg>
+    </div>
+  </div>
+  <aside class="notes">The model carries depth: a 5 cm sensor moves the water table only through
+  the model's physics, with its own error. Confounders of dv/v (temperature, snow, noise sources)
+  belong in the operator, not subtracted first: subtracting a rain model and then assimilating
+  into a rain-driven model counts the rain twice. SMAP L4 is already a model analysis.</aside>
+</section>
+
+<!-- 5 ======================================================================================= -->
+<section class="slide" id="s5">
+  <h1>Our uncertainties are poorly estimated</h1>
+  <p class="sub">The filter's 90 % range for the water table, checked at 719 wells it never saw.</p>
+  <svg id="coverage" width="1700" height="430" viewBox="0 0 1700 430"></svg>
+  <ul class="why">
+    <li>Ensemble spread 0.9 m; typical error 2.9 m. The range would need to be about 11 times wider.</li>
+    <li>Most of the error is a level offset the ensemble never samples. Observations are rescaled to
+        the model's own climate, so their absolute level never enters.</li>
+    <li>Soil-moisture probes (three in the corridor): about right at one, offset in level at one, probably too wide at one.</li>
+  </ul>
+  <aside class="notes">Run (iv): well-map start and linear drainage, 16 members, calendar 2025.
+  Coverage of mean ± 1.645 × spread: 30 % (reference run: 20 %). Adding a 2.64 m
+  representativeness error gives 65 % (60 %). At these wells the filter and the open loop score the
+  same: they sit 10 km blocks away from any assimilated well. Parameters (specific yield, drainage
+  time) are perturbed but never learned, and Vs downstream receives mean ± spread, not members.</aside>
+</section>
+
+<!-- 6 ======================================================================================= -->
+<section class="slide" id="s6">
+  <h1>Next</h1>
+  <ol class="next">
+    <li>Carry every ensemble member to Vs and the factor of safety
+        <span>a probability of failure needs members, not a mean and a spread</span></li>
+    <li>Learn soil parameters and the level offset from wells and streams
+        <span>an iterative ensemble smoother over a season</span></li>
+    <li>Check every range on wells the model never saw
+        <span>a 90 % range must contain 90 % of them before we show a probability</span></li>
+    <li>Add sensors that see 0.5–3 m
+        <span>soil-moisture profiles and wells; dv/v for the water table at tens of metres</span></li>
+  </ol>
+</section>
+
+</div>
+
+<script>
+// ---- slide 3: depth chart -----------------------------------------------------------------
+(function () {
+  const svg = document.getElementById("depthchart");
+  const NS = "http://www.w3.org/2000/svg";
+  const top = 90, bot = 780, dmin = 0.01, dmax = 300;
+  const y = d => top + (Math.log10(d) - Math.log10(dmin)) / (Math.log10(dmax) - Math.log10(dmin)) * (bot - top);
+  const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+  const x0 = 230, x1 = 1690;
+  // hazard band 0.5-3 m
+  el("rect", {x: x0, y: y(0.5), width: x1 - x0, height: y(3) - y(0.5), fill: "#ececec"});
+  // grid and axis
+  [[0.01, "1 cm"], [0.1, "10 cm"], [1, "1 m"], [10, "10 m"], [100, "100 m"]].forEach(([d, s]) => {
+    el("line", {x1: x0, x2: x1, y1: y(d), y2: y(d), stroke: "#e7e7e7", "stroke-width": 2});
+    el("text", {x: x0 - 22, y: y(d) + 10, "text-anchor": "end", "font-size": 30, fill: "#666666"}, s);
+  });
+  el("text", {x: x0 - 22, y: top - 40, "text-anchor": "end", "font-size": 30, fill: "#666666"}, "depth");
+  el("text", {x: x1 - 12, y: y(1.25) + 10, "text-anchor": "end", "font-size": 30, fill: "#666666"},
+     "slope failure, 0.5–3 m");
+  const cols = ["Soil probes", "SMAP", "GNSS-IR", "NISAR", "Wells", "Seismic dv/v"];
+  const cx = i => 340 + i * 220;
+  cols.forEach((c, i) => el("text", {x: cx(i), y: top - 40, "text-anchor": "middle", "font-size": 31,
+                                      "font-weight": 700}, c));
+  const BLUE = "#257de0", ORANGE = "#f47230", W = 74;
+  const bar = (i, d0, d1, fill, op) => el("rect", {x: cx(i) - W / 2, y: y(d0), width: W,
+      height: y(d1) - y(d0), rx: 6, fill, "fill-opacity": op === undefined ? 1 : op});
+  // probes: points at 5, 10, 20 cm
+  el("line", {x1: cx(0), x2: cx(0), y1: y(0.05), y2: y(0.81), stroke: BLUE, "stroke-width": 3});
+  [0.05, 0.1, 0.2, 0.51, 0.61, 0.81].forEach(d => el("circle", {cx: cx(0), cy: y(d), r: 9, fill: BLUE, stroke: "#fff", "stroke-width": 2}));
+  // surface sensors: 0-5 cm (drawn from 1 cm, the top of the log axis)
+  [1, 2, 3].forEach(i => bar(i, 0.01, 0.05, BLUE));
+  // wells: the water table, 1-30 m, with the median of the held-out wells
+  bar(4, 1, 30, ORANGE, 0.3);
+  el("circle", {cx: cx(4), cy: y(7.6), r: 13, fill: ORANGE, stroke: "#fff", "stroke-width": 3});
+  el("text", {x: cx(4) + 26, y: y(7.6) + 10, "font-size": 28, fill: "#666666"}, "7.6 m");
+  // seismic: sensitivity 5-300 m, peak 33-145 m in sediment
+  bar(5, 5, 300, ORANGE, 0.3);
+  bar(5, 33, 145, ORANGE);
+  el("text", {x: cx(5) - W / 2 - 14, y: y(70) + 10, "text-anchor": "end", "font-size": 28, fill: "#666666"}, "peak 33–145 m");
+})();
+
+// ---- slide 4: architecture ------------------------------------------------------------------
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  function draw(id, f) { const svg = document.getElementById(id);
+    const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+      for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+    f(el); }
+  const arrowDefs = el => { const d = el("defs", {}); d.innerHTML =
+    '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">' +
+    '<path d="M0,0 L10,5 L0,10 z" fill="#9c9c9c"/></marker>'; };
+  // left: five pipelines, each ending in a saturation
+  draw("arch-left", el => {
+    arrowDefs(el);
+    const rows = ["Probes", "SMAP", "GNSS-IR", "Seismic", "NISAR"];
+    rows.forEach((r, i) => {
+      const yy = 30 + i * 118;
+      el("rect", {x: 0, y: yy, width: 220, height: 84, rx: 10, fill: "#f3f3f3"});
+      el("text", {x: 110, y: yy + 54, "text-anchor": "middle", "font-size": 31}, r);
+      el("line", {x1: 230, y1: yy + 42, x2: 360, y2: yy + 42, stroke: "#9c9c9c", "stroke-width": 3, "marker-end": "url(#ah)"});
+      el("rect", {x: 370, y: yy, width: 300, height: 84, rx: 10, fill: "#eaf2fc"});
+      el("text", {x: 520, y: yy + 54, "text-anchor": "middle", "font-size": 31}, "saturation");
+    });
+    el("text", {x: 0, y: 680, "font-size": 30, fill: "#666666"}, "five separate answers at five depths");
+  });
+  // right: one state in the centre, operators to each sensor
+  draw("arch-right", el => {
+    arrowDefs(el);
+    el("rect", {x: 0, y: 160, width: 330, height: 300, rx: 14, fill: "#eaf2fc", stroke: "#257de0", "stroke-width": 3});
+    [["Model state", 215, 36, 700], ["θ(z), water table, Vs(z)", 270, 28, 400], ["90 m, hourly", 320, 28, 400],
+     ["an ensemble", 370, 28, 400]].forEach(([t, yy, fs, fw]) =>
+      el("text", {x: 165, y: yy, "text-anchor": "middle", "font-size": fs, "font-weight": fw}, t));
+    const outs = ["brightness temperature", "reflection phase", "backscatter, phase", "dv/v per band",
+                  "depth to water", "streamflow"];
+    outs.forEach((o, i) => {
+      const yy = 10 + i * 104;
+      el("line", {x1: 340, y1: 310, x2: 470, y2: yy + 40, stroke: "#9c9c9c", "stroke-width": 3, "marker-end": "url(#ah)"});
+      el("rect", {x: 480, y: yy, width: 420, height: 80, rx: 10, fill: "#f3f3f3"});
+      el("text", {x: 500, y: yy + 51, "font-size": 30}, o);
+    });
+    el("text", {x: 0, y: 680, "font-size": 30, fill: "#666666"},
+       "compare each with its data, then update the state");
+  });
+})();
+
+// ---- slide 5: coverage chart ----------------------------------------------------------------
+(function () {
+  const svg = document.getElementById("coverage"), NS = "http://www.w3.org/2000/svg";
+  const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+  const x0 = 560, x1 = 1640, X = p => x0 + p / 100 * (x1 - x0);
+  [0, 25, 50, 75, 100].forEach(p => {
+    el("line", {x1: X(p), x2: X(p), y1: 20, y2: 330, stroke: "#e7e7e7", "stroke-width": 2});
+    el("text", {x: X(p), y: 375, "text-anchor": "middle", "font-size": 30, fill: "#666666"}, p + " %");
+  });
+  const rows = [["should be", 90, "#c2c2c2"], ["well-map start", 30, "#f47230"], ["reference run", 20, "#f47230"]];
+  rows.forEach(([lab, v, c], i) => {
+    const yy = 40 + i * 96;
+    el("text", {x: x0 - 24, y: yy + 46, "text-anchor": "end", "font-size": 34}, lab);
+    el("rect", {x: x0, y: yy + 6, width: X(v) - x0, height: 62, rx: 4, fill: c});
+    el("text", {x: X(v) + 16, y: yy + 50, "font-size": 34, "font-weight": 700}, v + " %");
+  });
+  el("text", {x: x0, y: 420, "font-size": 30, fill: "#666666"}, "share of held-out wells inside the 90 % range");
+})();
+
+// ---- viewer -----------------------------------------------------------------------------------
+(function () {
+  const q = new URLSearchParams(location.search);
+  const slides = [...document.querySelectorAll(".slide")];
+  let i = Math.min(Math.max(parseInt(q.get("s") || "1", 10), 1), slides.length) - 1;
+  const stage = document.getElementById("stage"), exportMode = q.get("export") === "1";
+  if (exportMode) document.body.classList.add("export");
+  function show() {
+    slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    if (exportMode) { stage.style.transform = `scale(${parseFloat(q.get("scale") || "1")})`; return; }
+    const sc = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = `translate(${(innerWidth - 1920 * sc) / 2}px, ${(innerHeight - 1080 * sc) / 2}px) scale(${sc})`;
+  }
+  addEventListener("resize", show);
+  addEventListener("keydown", e => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) i = Math.min(i + 1, slides.length - 1);
+    if (["ArrowLeft", "PageUp"].includes(e.key)) i = Math.max(i - 1, 0);
+    show();
+  });
+  addEventListener("click", () => { i = (i + 1) % slides.length; show(); });
+  show();
+})();
+</script>
+</body>
+</html>
