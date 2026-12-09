@@ -35,12 +35,17 @@ What this filter does NOT solve, stated so it is not mistaken for solved:
   - No parameter estimation. Field capacity, drainage time and specific yield are perturbed per
     member to carry their uncertainty, but they are not in the state vector and observations do not
     update them.
+  - Bounded variables. By default the update is made in physical units and the root zone is then
+    clipped to [wilting point, saturation], which stacks members on the bound. ``transforms`` in
+    ``FilterConfig`` (e.g. ``{"S": "logit"}``) makes the update in a transformed space instead
+    (``src/models/anamorphosis.py``); it is off by default and not yet tested on real runs.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 import numpy as np
+from src.models.anamorphosis import make_transform, to_gaussian
 from src.models.forecast import snow_step
 from src.models.water_budget import BudgetConstants, water_budget_step
 
@@ -184,6 +189,9 @@ class FilterConfig:
                                                        "well": ("S", "h")})
     rtps_alpha: float = 0.5           # relaxation to prior spread (Whitaker & Hamill 2012)
     gross_error_k: float = 5.0
+    # state variable -> 'logit' or 'anamorphosis': update in that space, then map back inside the
+    # bounds (src/models/anamorphosis.py). Only "S" is supported. Empty = update in physical units.
+    transforms: dict = field(default_factory=dict)
 
 
 class SoilStateEnKF:
@@ -341,12 +349,17 @@ class SoilStateEnKF:
             alpha = 1.0 / (1.0 + np.sqrt(R / (var_y + R)))
             for name in self.cfg.update_vars[ob.kind]:
                 X = getattr(self, name)[:, rs, cs]
+                T = self._transform(name, rs, cs)
+                if T is not None:
+                    X = to_gaussian(T, X)
                 xbar = X.mean(axis=0)
                 Xp = X - xbar
                 cov = np.tensordot(yp, Xp, axes=(0, 0)) / (n - 1)
                 K = rho * cov / (var_y + R)
                 K = np.where(np.isfinite(K), K, 0.0)
                 X_new = (xbar + K * innov)[None] + Xp - alpha * K[None] * yp[:, None, None]
+                if T is not None:
+                    X_new = T.inverse(X_new)
                 getattr(self, name)[:, rs, cs] = X_new
             self._clip()
             out.append(dict(site=ob.site, kind=ob.kind, used=True, innov=innov, var_y=var_y, R=R,
@@ -355,6 +368,16 @@ class SoilStateEnKF:
             self._rtps(prior_sd)
             self._clip()
         return out
+
+    def _transform(self, name, rs, cs):
+        kind = self.cfg.transforms.get(name)
+        if kind is None:
+            return None
+        if name != "S":
+            raise ValueError(f"no bounds defined for state variable {name!r}; only 'S' can be transformed")
+        lo = np.broadcast_to(self.c.Swp, self.shape)[rs, cs]
+        hi = np.broadcast_to(self.c.Ssat, self.shape)[rs, cs]
+        return make_transform(kind, lo, hi)
 
     def _rtps(self, prior_sd):
         a = self.cfg.rtps_alpha
