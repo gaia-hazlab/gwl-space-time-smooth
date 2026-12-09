@@ -42,39 +42,47 @@ too large there.
 **Slide 3, depths.** Probes: the six SNOTEL depths, 5–81 cm. Wells: the median observed depth to
 water at the 719 held-out wells is 7.6 m.
 
-dv/v: `kernels.py` in this folder writes `kernels.csv` (git-ignored, like every data file in this
-repository; the table below summarises it). It computes fundamental-mode phase-velocity
-kernels, dln c / dln Vs per layer, for Rayleigh and Love waves on five 1-D profiles. One is the
-stiff reference profile of the twin's dv/v operator (PR #375: Vs30 487 m/s, 294 m/s at 0.5 m).
-The other four are soft: 100 or 150 m/s at the surface with a (1 + z)^0.3 gradient (Vs30 209 and
-313 m/s), Vs ∝ z^(1/6) with 150 m/s at 1 m (Vs30 221 m/s), and 2 m of 120 m/s soil over 400 m/s
-(Vs30 383 m/s). On the slide, the pale bar spans the 5 % to 95 % depths of the kernel and the dark
-bar the median depth, each taken over all five profiles and both wave types.
+dv/v: `scripts/dvv_operator_sensitivity.py` in PR #375 (Section 4b of `docs/dvv_operator.md`
+there), run on 2026-12-09. It computes the operator's fundamental-mode phase-velocity kernels,
+dln c / dln Vs per layer, for Rayleigh and Love waves on five 1-D profiles, at 12 frequencies from
+1.1 to 14.3 Hz (three per band, 1-2 to 8-16 Hz). One profile is the stiff reference of the twin's
+dv/v operator (Vs30 487 m/s, 294 m/s at 0.5 m). The other four are soft: 100 or 150 m/s at the
+surface with a (1 + z)^0.3 gradient (Vs30 209 and 313 m/s), Vs ∝ z^(1/6) with 150 m/s at 1 m (Vs30
+221 m/s), and 2 m of 120 m/s soil over 400 m/s (Vs30 383 m/s). On slide 3 the pale band spans the
+5 % to 95 % depths of the kernel and the dark band the median depth, each the range over all five
+profiles and both wave types, at each frequency.
 
 | Band | Top 1 m, Rayleigh | Top 1 m, Love | Top 5 m, both | 5–95 % depths | Median depth |
 |---|---|---|---|---|---|
-| 2–4 Hz | 0.0–0.6 % | 0.2–1.8 % | 0.7–14 % | 1.5–312 m | 15–101 m |
-| 4–8 Hz | 0.3–2.2 % | 0.9–7.0 % | 1.4–44 % | 0.5–122 m | 6–41 m |
-| 8–16 Hz | 1.8–9.1 % | 4.0–21.4 % | 5.5–83 % | 0.2–56 m | 2.5–19 m |
+| 2–4 Hz | 0.0–0.5 % | 0.1–1.6 % | 0.6–13 % | 1.8–248 m | 15–92 m |
+| 4–8 Hz | 0.3–2.1 % | 0.7–6.5 % | 1.4–43 % | 0.6–108 m | 6–41 m |
+| 8–16 Hz | 1.7–5.4 % | 3.8–20.8 % | 4.9–84 % | 0.2–49 m | 2.4–18 m |
 
-An earlier version of this slide said that at most 0.6 % of the sensitivity lies above 1 m. That
-number is the operator's stiff profile, Rayleigh waves only, at 4–8 Hz. It is too low for soft
-soil and for Love waves above 4 Hz. At 2–4 Hz, the band of the Rainier dv/v in this talk, the top
-metre holds under 2 % on every profile here. The soft profiles hold 3–21 % of it at 8–16 Hz. A
-thin soft layer traps energy only above about Vs / 4H: 15 Hz for 2 m of 120 m/s soil, where that
-profile goes from 0.3 % (Rayleigh) and 0.9 % (Love) at 4–8 Hz to 9.1 % and 13.5 % at 8–16 Hz.
+An earlier version of these slides said that at most 0.6 % of the sensitivity lies above 1 m. That
+number is the operator's stiff profile, Rayleigh waves only, at 4–8 Hz. It is too low for soft soil
+and for Love waves above 4 Hz. At 2–4 Hz, the band of the Rainier dv/v in this talk, the top metre
+holds under 2 % on every profile here; at 8–16 Hz the soft profiles hold 3–21 % of it. In the
+operator, a +0.1 change in root-zone θ moves 8–16 Hz dv/v by −0.04 to −2.1 %, negative under every
+stress exponent and cut-off tried, while below 4 Hz the response stays under 0.08 % with a sign the
+modelling choices flip. Limits: fundamental mode only, no body waves in the coda (which deepen the
+sensitivity; Obermann et al. 2013), 1-D profiles, the Vs kernel only, and nothing checks that an
+8–16 Hz coda is coherent at these stations. Which wave type dominates depends on the components
+correlated.
 
-A share is not a contribution. A layer adds its share times its own velocity change to dv/v, so a
-small share of a large near-surface change can matter: at a 2 % share, a 10 % change in the top
-metre adds 0.2 %. Limits of these numbers: fundamental mode only, no higher modes, no body waves in
-the coda (which deepen the sensitivity; Obermann et al. 2013), 1-D profiles, and the Vs kernel
-only. Which wave type dominates depends on the components correlated.
+**Slide 4, what the hazards need.** The product box fills in the "resolution Xm, depth Xcm" of the
+first sketch from the requirements already in the repository: `docs/twin/index.qmd` (debris flows:
+pore pressure and suction at 0.5–3 m, single slopes, hourly; liquefaction: seasonal-high depth to
+water, 0–10 m; shaking: Vs to 30 m), `docs/soil_state_handoff.md` (water table to within 1 m;
+hourly matters for floods), `docs/twin/use-cases.qmd` (hollows 10–50 m wide, generation scale
+1–10 m), and the resolution-requirements page at commit b30dcf2
+(`docs/twin/07b-resolution-requirements.qmd`: floods and liquefaction screening at 90 m–1 km). The
+twin today runs at 90 m with a daily filter and hourly storm columns, so the 1–10 m slope
+requirement is the gap.
 
 **Slides 2, 3 and 4, sensors.** See the sensor notes below. Slide 4 redraws the first sketch of
-the plan (raw data, processing, what each pathway delivers) with its corrections outlined in
-orange and the two added sensors, wells and stream gauges, in dashed blue. The bottom box of the
-sketch asked for soil moisture at a given resolution; the corrected box is the model state, θ(z),
-water table and Vs(z) at 90 m and hourly, from which each sensor's measurement is predicted.
+the plan (raw data, processing, what each pathway delivers) with the corrections listed in its
+speaker notes, and wells and stream gauges added. Its bottom box is the model state, θ(z), water
+table and Vs(z), from which each sensor's measurement is predicted.
 
 ## Sensor notes
 
@@ -104,7 +112,7 @@ search run with AI assistance; the main sources are listed here).
   algorithm document; "top few cm" on the slide is by analogy with SMAP.
 - **Seismic dv/v.** A kernel-weighted average of the velocity change around and between stations
   (Obermann et al. 2013). At 2–4 Hz it senses metres to hundreds of metres; above 8 Hz on soft
-  soil most of the Love-wave sensitivity, and 14–45 % of the Rayleigh, is in the top 5 m (slide 3;
+  soil most of the Love-wave sensitivity, and 10–43 % of the Rayleigh, is in the top 5 m (slide 3;
   Denolle et al. 2025, C. R. Géoscience). "dv/v-hydro" on slide 4 is dv/v after the thermoelastic
   and tectonic terms are removed. The error of those fitted terms, correlated in time, belongs in
   the dv/v observation error; temperature and water storage move together over a Pacific

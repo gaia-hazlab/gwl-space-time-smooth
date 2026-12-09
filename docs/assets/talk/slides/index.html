@@ -53,14 +53,13 @@
               text-align: center; }
   .flow .c { background: var(--greybg); border: 3px solid transparent; border-radius: 10px;
              padding: 10px 12px; font-size: 28px; line-height: 1.2; }
-  .flow .fix { border-color: var(--orange); }
-  .flow .add { border: 3px dashed var(--blue); }
+  .nw { white-space: nowrap; }
   .flow .state { grid-column: 2 / span 7; background: var(--bluebg); border: 3px solid var(--blue);
-                 border-radius: 12px; padding: 14px 24px; font-size: 32px; text-align: center; }
-  .flow .state.fix { border-color: var(--orange); }
-  .key { display: inline-block; width: 30px; height: 20px; border: 3px solid var(--orange);
-         border-radius: 5px; background: var(--greybg); vertical-align: -2px; margin: 0 8px 0 6px; }
-  .key.add { border: 3px dashed var(--blue); }
+                 border-radius: 12px; padding: 12px 22px 14px; }
+  .flow .state .st { font-size: 30px; margin-bottom: 8px; }
+  .flow .state .req { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 30px;
+                      font-size: 28px; line-height: 1.2; }
+  .flow .state .req b { display: block; color: #134a8a; }
 
   /* slide 5: architecture */
   .cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 90px; margin-top: 10px; }
@@ -146,7 +145,7 @@
         <td>~1,000 m²</td><td>day</td><td><span class="tag plan">planned</span></td></tr>
     <tr><td class="name">NISAR<span>L-band radar</span></td><td>backscatter, phase</td><td>top few cm</td>
         <td>200 m</td><td>6–12 days</td><td><span class="tag plan">planned</span></td></tr>
-    <tr><td class="name">Seismic noise<span>dv/v per band</span></td><td>velocity change</td><td>1–300 m, by band</td>
+    <tr><td class="name">Seismic noise<span>dv/v per band</span></td><td>velocity change</td><td>0.3–750 m, by frequency</td>
         <td>km, between stations</td><td>day</td><td><span class="tag test">testing</span></td></tr>
     <tr><td class="name">Wells</td><td>depth to water</td><td>the water table</td><td>a point</td>
         <td>visit to hour</td><td><span class="tag now">today</span></td></tr>
@@ -166,21 +165,22 @@
 <section class="slide" id="s3">
   <h1>Most sensors see the top 5 cm. Slopes fail at 0.5–3 m.</h1>
   <p class="sub">Depth each sensor sees. The grey band is where pore pressure triggers slope failure.</p>
-  <svg id="depthchart" width="1700" height="800" viewBox="0 0 1700 800"></svg>
+  <svg id="depthchart" width="1700" height="810" viewBox="0 0 1700 810"></svg>
   <aside class="notes">Probes: SNOTEL depths 5–81 cm, at three high-elevation sites only. Wells:
-  median depth to water 7.6 m at 719 held-out wells. dv/v: fundamental-mode phase kernels,
-  Rayleigh and Love, on five 1-D profiles, from the operator's stiff reference (Vs30 487 m/s) to
-  soft soil (100 m/s at the surface). At 2–4 Hz, the band of the Rainier dv/v, the top metre holds
+  median depth to water 7.6 m at 719 held-out wells. dv/v: the depth it sees is set by frequency.
+  Fundamental-mode phase kernels, Rayleigh and Love, on five 1-D profiles from the operator's stiff
+  reference (Vs30 487 m/s) to soft soil (100 m/s at the surface). The median depth falls from
+  50–240 m at 1 Hz to 2–13 m at 14 Hz. At 2–4 Hz, the band of the Rainier dv/v, the top metre holds
   under 2 % of the sensitivity on every profile. At 8–16 Hz on the soft profiles it holds 3–21 %,
-  and the top 5 m holds 14–83 %; Love waves sit shallower than Rayleigh. What a layer adds to dv/v
-  is its share times its own velocity change: at a 2 % share, a 10 % change in the top metre adds
-  0.2 %.</aside>
+  and the top 5 m holds 10–84 %; Love waves sit shallower than Rayleigh. In the twin's operator a
+  +0.1 change in root-zone θ moves 8–16 Hz dv/v by −0.04 to −2.1 %, negative under every model
+  choice tested (PR #375).</aside>
 </section>
 
 <!-- 4 ======================================================================================= -->
 <section class="slide" id="s4">
   <h1>From raw data to one model state</h1>
-  <p class="sub">The first sketch, corrected. <span class="key"></span>corrected <span class="key add"></span>added</p>
+  <p class="sub">The first sketch, corrected, with what the hazards need from the product.</p>
   <div class="flow">
     <div></div>
     <div class="hd">Soil probes</div><div class="hd">SMAP</div><div class="hd">GNSS-IR</div>
@@ -189,34 +189,40 @@
 
     <div class="rl">Raw data</div>
     <div class="c">permittivity</div>
-    <div class="c fix">brightness temperature</div>
-    <div class="c fix">SNR of the reflected signal</div>
+    <div class="c">brightness temperature</div>
+    <div class="c">SNR of the reflected signal</div>
     <div class="c">continuous seismograms</div>
     <div class="c">backscatter and phase</div>
-    <div class="c add">depth to water</div>
-    <div class="c add">stage</div>
+    <div class="c">depth to water</div>
+    <div class="c">stage</div>
 
     <div class="rl">Processing</div>
-    <div class="c fix">site calibration; factory error up to ±0.10 m³/m³</div>
-    <div class="c fix">L2 retrieval; L4 is a model analysis, not data</div>
-    <div class="c fix">SNR phase → θ; no operational producer</div>
-    <div class="c fix">dv/v per band; remove thermal and tectonic terms, keep their error</div>
-    <div class="c fix">three algorithms on one scene: one observation</div>
-    <div class="c add">datum and quality control</div>
-    <div class="c add">rating curve → discharge</div>
+    <div class="c">site calibration; factory error up to ±0.10 m³/m³</div>
+    <div class="c">L2 retrieval; L4 is a model analysis, not data</div>
+    <div class="c">SNR phase → θ; no operational producer</div>
+    <div class="c">dv/v per band; remove thermal and tectonic terms, keep their error</div>
+    <div class="c">three algorithms on one scene: one observation</div>
+    <div class="c">datum and quality control</div>
+    <div class="c">rating curve → discharge</div>
 
     <div class="rl">Delivers</div>
-    <div class="c fix">θ at 5–81 cm, at a point</div>
-    <div class="c fix">θ, top 5 cm, ~40 km; flagged in forest</div>
+    <div class="c">θ at 5–81 cm, at a point</div>
+    <div class="c">θ, top 5 cm, ~40 km; flagged in forest</div>
     <div class="c">θ, top 5 cm, ~1,000 m²</div>
-    <div class="c fix">Vs over tens of metres; top metres only above 8 Hz</div>
-    <div class="c fix">θ, top few cm, 200 m; provisional</div>
-    <div class="c add">water-table level, at a point</div>
-    <div class="c add">basin water balance</div>
+    <div class="c">Vs change: <span class="nw">15–90 m</span> at <span class="nw">2–4 Hz;</span> <span class="nw">2–18 m</span> at <span class="nw">8–16 Hz</span></div>
+    <div class="c">θ, top few cm, 200 m; provisional</div>
+    <div class="c">water-table level, at a point</div>
+    <div class="c">basin water balance</div>
 
     <div></div>
-    <div class="state fix"><b>One model state:</b> θ(z), water table and Vs(z), 90 m, hourly.
-      It predicts each sensor's measurement, and the filter compares.</div>
+    <div class="state">
+      <div class="st"><b>One model state:</b> θ(z), water table and Vs(z). What the hazards need from it:</div>
+      <div class="req">
+        <div><b>Depth</b> pore pressure at 0.5–3 m (slopes); water table in the top 10 m, to within 1 m (liquefaction); Vs to 30 m (shaking)</div>
+        <div><b>Grid</b> 1–10 m where slopes fail (hollows are 10–50 m wide); 90 m–1 km for floods and liquefaction screening</div>
+        <div><b>Time step</b> hourly in storms, for slopes and floods; the seasonal high for liquefaction</div>
+      </div>
+    </div>
   </div>
   <aside class="notes">Changes from the first sketch. SMAP measures brightness temperature (its radar
   failed in July 2015), and L4 is a land-model analysis that already assimilates it, so the twin
@@ -225,11 +231,15 @@
   removed. The error of those fitted terms, correlated in time, goes into the dv/v observation
   error, and temperature and water storage move together over a Pacific Northwest season, so the
   split is itself uncertain. A fitted rain or water-storage term stays in: the model predicts it.
-  Depth: tens of metres at 2–4 Hz, the top few metres only above 8 Hz on soft soil (slide 3).
+  Depth is set by frequency: median 15–90 m at 2–4 Hz and 2–18 m at 8–16 Hz (slide 3); above
+  8 Hz the twin's operator sees root-zone θ (PR #375).
   NISAR's three algorithms work on the same scene, so they make one observation with correlated
   errors, not three; the product is provisional until 2027. Wells and stream gauges are added:
   they are the only sensors that fix the water-table level today. Sensors give volumetric water
-  content θ, not saturation; the model converts with porosity.</aside>
+  content θ, not saturation; the model converts with porosity. Product box: depths, grid and time
+  step from docs/twin/index.qmd and the resolution-requirements page (commit b30dcf2): slopes start
+  in hollows 10–50 m wide at a 1–10 m generation scale; floods and liquefaction screening work at
+  90 m–1 km; liquefaction needs the seasonal-high water table to within 1 m.</aside>
 </section>
 
 <!-- 5 ======================================================================================= -->
@@ -294,7 +304,7 @@
 (function () {
   const svg = document.getElementById("depthchart");
   const NS = "http://www.w3.org/2000/svg";
-  const top = 120, bot = 680, dmin = 0.01, dmax = 300;
+  const top = 120, bot = 660, dmin = 0.01, dmax = 300;
   const y = d => top + (Math.log10(d) - Math.log10(dmin)) / (Math.log10(dmax) - Math.log10(dmin)) * (bot - top);
   const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
     for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
@@ -307,13 +317,13 @@
     el("text", {x: x0 - 22, y: y(d) + 10, "text-anchor": "end", "font-size": 30, fill: "#666666"}, s);
   });
   el("text", {x: x0 - 22, y: top - 34, "text-anchor": "end", "font-size": 30, fill: "#666666"}, "depth");
-  el("text", {x: 1500, y: y(0.85) + 10, "font-size": 28, fill: "#666666"}, "slope failure");
-  el("text", {x: 1500, y: y(1.9) + 10, "font-size": 28, fill: "#666666"}, "0.5–3 m");
-  // column heads: one or two lines, bottom-aligned
-  const cols = [["Soil probes"], ["SMAP"], ["GNSS-IR"], ["NISAR"], ["Wells"], ["dv/v", "2–4 Hz"], ["dv/v", "8–16 Hz"]];
+  el("text", {x: 690, y: y(1.25) + 10, "text-anchor": "middle", "font-size": 28, fill: "#666666"},
+     "slope failure, 0.5–3 m");
+  // sensor columns
+  const cols = ["Soil probes", "SMAP", "GNSS-IR", "NISAR", "Wells"];
   const cx = i => 320 + i * 185;
-  cols.forEach((c, i) => c.forEach((t, k) => el("text", {x: cx(i), y: top - 34 - (c.length - 1 - k) * 36,
-      "text-anchor": "middle", "font-size": 31, "font-weight": 700}, t)));
+  cols.forEach((c, i) => el("text", {x: cx(i), y: top - 34, "text-anchor": "middle", "font-size": 31,
+      "font-weight": 700}, c));
   const BLUE = "#257de0", ORANGE = "#f47230", W = 74;
   const bar = (i, d0, d1, fill, op) => el("rect", {x: cx(i) - W / 2, y: y(d0), width: W,
       height: y(d1) - y(d0), rx: 6, fill, "fill-opacity": op === undefined ? 1 : op});
@@ -326,14 +336,31 @@
   bar(4, 1, 30, ORANGE, 0.3);
   el("circle", {cx: cx(4), cy: y(7.6), r: 13, fill: ORANGE, stroke: "#fff", "stroke-width": 3});
   el("text", {x: cx(4) + 26, y: y(7.6) + 10, "font-size": 28, fill: "#666666"}, "7.6 m");
-  // dv/v (kernels.py; table in README.md, five profiles, Rayleigh and Love): pale = depths holding the central 90 %
-  // of the sensitivity, dark = range of the median depth
-  bar(5, 1.5, 300, ORANGE, 0.3);  bar(5, 15, 101, ORANGE);
-  bar(6, 0.2, 56, ORANGE, 0.3);   bar(6, 2.5, 19, ORANGE);
+  // dv/v: depth against frequency. scripts/dvv_operator_sensitivity.py (PR #375): envelope over
+  // five profiles and Rayleigh + Love; [f Hz, 5 % depth, 95 % depth, median depth low, high]
+  const DV = [[1.122, 7.71, 754, 48.4, 236], [1.414, 6.02, 612, 35.9, 179], [1.782, 4.69, 402, 26.3, 213],
+              [2.245, 3.55, 248, 19.4, 128], [2.828, 2.53, 175, 14.4, 86.4], [3.564, 1.77, 137, 10.7, 64.8],
+              [4.490, 1.23, 108, 7.92, 50.9], [5.657, 0.838, 83.9, 5.86, 39.9], [7.127, 0.574, 64.4, 4.27, 30.9],
+              [8.980, 0.396, 48.5, 3.12, 23.5], [11.31, 0.281, 36.0, 2.33, 17.8], [14.25, 0.250, 26.9, 1.63, 13.5]];
+  const p0 = 1180, p1 = 1660, fmin = 1, fmax = 16;
+  const X = f => p0 + Math.log(f / fmin) / Math.log(fmax / fmin) * (p1 - p0);
+  const yc = d => y(Math.min(Math.max(d, dmin), dmax));
+  const band = (lo, hi, fill, op) => {
+    const pts = DV.map(r => `${X(r[0])},${yc(r[lo])}`).concat(DV.slice().reverse().map(r => `${X(r[0])},${yc(r[hi])}`));
+    el("polygon", {points: pts.join(" "), fill, "fill-opacity": op});
+  };
+  [2, 4, 8].forEach(f => el("line", {x1: X(f), x2: X(f), y1: top, y2: bot, stroke: "#e7e7e7", "stroke-width": 2}));
+  band(1, 2, ORANGE, 0.3);
+  band(3, 4, ORANGE, 1);
+  el("line", {x1: p0, x2: p1, y1: bot, y2: bot, stroke: "#c2c2c2", "stroke-width": 2});
+  [1, 2, 4, 8, 16].forEach(f => el("text", {x: X(f), y: bot + 34, "text-anchor": "middle", "font-size": 28,
+      fill: "#666666"}, f === 16 ? "16 Hz" : String(f)));
+  el("text", {x: (p0 + p1) / 2, y: top - 34, "text-anchor": "middle", "font-size": 31, "font-weight": 700},
+     "Seismic dv/v, by frequency");
   // caption
-  el("text", {x: x0, y: 740, "font-size": 28, fill: "#666666"},
-     "dv/v: the pale bar holds 90 % of the sensitivity, the dark bar spans its median depth (five soil profiles).");
-  el("text", {x: x0, y: 784, "font-size": 30},
+  el("text", {x: x0, y: 750, "font-size": 28, fill: "#666666"},
+     "dv/v: the pale band holds 90 % of the sensitivity, the dark band its median depth (five soil profiles, two wave types).");
+  el("text", {x: x0, y: 792, "font-size": 30},
      "Top metre: under 2 % of the dv/v sensitivity at 2–4 Hz; 2–21 % at 8–16 Hz, the most on soft soil.");
 })();
 
