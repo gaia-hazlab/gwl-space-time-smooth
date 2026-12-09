@@ -179,8 +179,10 @@ def phase_velocity(model: VelocityModel, f_hz):
     return out
 
 
-def phase_kernel(model: VelocityModel, f_hz, dp=KERNEL_DP):
+def phase_kernel(model: VelocityModel, f_hz, dp=KERNEL_DP, wave="rayleigh"):
     """K_i = (Vs_i / c) dc/dVs_i for every layer (half-space last), and c (m/s), at one frequency.
+
+    ``wave`` is "rayleigh" (the operator's default) or "love", both the fundamental mode.
 
     Central differences in ln Vs_i with a relative step ``dp``, on disba's phase-velocity solver.
     disba's own ``PhaseSensitivity`` uses a one-sided step and a root tolerance of 1e-6 in c, so on
@@ -190,14 +192,14 @@ def phase_kernel(model: VelocityModel, f_hz, dp=KERNEL_DP):
     from disba import PhaseDispersion
     t = np.array([1.0 / float(f_hz)])
     th, vp, vs, rho = model.disba_arrays()
-    c0 = PhaseDispersion(th, vp, vs, rho)(t, mode=0, wave="rayleigh").velocity[0]
+    c0 = PhaseDispersion(th, vp, vs, rho)(t, mode=0, wave=wave).velocity[0]
     k = np.zeros(len(vs))
     for i in range(len(vs)):
         up, dn = vs.copy(), vs.copy()
         up[i] *= 1.0 + dp
         dn[i] *= 1.0 - dp
-        cu = PhaseDispersion(th, vp, up, rho)(t, mode=0, wave="rayleigh").velocity[0]
-        cd = PhaseDispersion(th, vp, dn, rho)(t, mode=0, wave="rayleigh").velocity[0]
+        cu = PhaseDispersion(th, vp, up, rho)(t, mode=0, wave=wave).velocity[0]
+        cd = PhaseDispersion(th, vp, dn, rho)(t, mode=0, wave=wave).velocity[0]
         k[i] = np.log(cu / cd) / np.log((1.0 + dp) / (1.0 - dp))
     return k, float(c0) * 1e3
 

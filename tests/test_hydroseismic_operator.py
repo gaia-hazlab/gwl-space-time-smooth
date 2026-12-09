@@ -166,3 +166,23 @@ def test_root_zone_response_is_continuous_down_to_residual_theta(sediment):
     d = op.band_dvv(0, th, np.full(th.size, 5.0))[:, 2]
     assert np.all(np.isfinite(d))
     assert np.max(np.abs(np.diff(d))) < 2e-4, np.max(np.abs(np.diff(d)))
+
+
+def test_love_kernel_sums_to_c_over_u_and_sits_shallower_than_rayleigh(sediment):
+    """``phase_kernel(wave="love")``, added 2026-12-09. A Love wave's phase velocity depends on Vs
+    and density only, so scaling every Vs by (1 + eps) at a fixed frequency changes c by eps c/U
+    (Section 2 of docs/dvv_operator.md): the kernel sums to c/U, with c/U = 1 - dln c/dln f from
+    disba. At the same frequency the Love kernel puts more weight in the top 5 m than the Rayleigh
+    kernel."""
+    from disba import PhaseDispersion
+    _, model, _ = sediment
+    f = 6.0
+    kl, _ = hso.phase_kernel(model, f, wave="love")
+    kr, _ = hso.phase_kernel(model, f)
+    t = np.sort(1.0 / np.array([f * 1.01, f / 1.01]))          # t[0]: the higher frequency
+    c_hi, c_lo = PhaseDispersion(*model.disba_arrays())(t, mode=0, wave="love").velocity
+    c_over_u = 1.0 - np.log(c_hi / c_lo) / np.log(1.01 ** 2)
+    assert abs(kl.sum() / c_over_u - 1.0) < 2e-3
+    top5 = np.cumsum(model.thickness_m)[:-1] <= 5.0 + 1e-9
+    share = lambda k: k[:-1][top5].sum() / k.sum()
+    assert share(kl) > share(kr)

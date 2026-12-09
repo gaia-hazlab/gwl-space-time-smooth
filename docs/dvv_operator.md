@@ -71,8 +71,9 @@ layer grid than the default and 2 frequencies per band, to run in seconds; on th
 it has not been run. Both sides use disba with Vp and ρ fixed, so the check confirms the
 linearisation, not the physics.
 
-**Which waves.** The kernels are for the fundamental Rayleigh mode. Overtones, Love waves and body
-waves are not in them. Obermann et al. (2013) found in numerical tests that coda sensitivity mixes
+**Which waves.** The operator's kernels are for the fundamental Rayleigh mode. `phase_kernel` also
+takes `wave="love"` (added 2026-12-09); Section 4b compares the two. Overtones and body waves are
+not in either. Obermann et al. (2013) found in numerical tests that coda sensitivity mixes
 surface- and body-wave kernels, with the body-wave share growing with lapse time. If the 4-8 Hz coda
 at these stations is mostly scattered body waves or higher modes, its depth sensitivity differs from
 the one used here. Nothing here tests that.
@@ -153,16 +154,18 @@ kernel weight above that depth; the shares sum to 1 over the whole profile.
   the water-table change only if the column is hydraulically connected. Under a confining layer,
   or below a perched table, the 5-30 m part would follow the head of the lower unit instead.
 
-**Soil moisture is not observable with these bands.** A +0.1 change in root-zone θ moves dv/v by at
-most 0.016 % in the table above, and by at most 0.075 % anywhere in the full table (sediment,
+**Soil moisture is not observable with these bands on this profile.** A +0.1 change in root-zone θ
+moves dv/v by at most 0.016 % in the table above, and by at most 0.075 % anywhere in the full table (sediment,
 10 m water table, n_s = 1/2, 4-8 Hz). Its sign depends on the model. Wetting the top metre lowers
 its suction stress, which slows the ground there; the added weight of the water raises σ′ at every
 depth below, which speeds it up. Which wins depends on n_s in the substrate and on the cut-off. In
 sediment at a 5 m water table with material n_s, the net at 4-8 Hz is −0.016 % with a 30 m cut-off
 and +0.011 % with a 100 m cut-off; in fractured bedrock with n_s = 1/2 it is positive in every
 band. A response whose sign turns on an unconstrained modelling choice is not a usable constraint
-on θ, so the filter lets dv/v update the water table only (`DvvConfig.update_vars = ("h",)`),
-not S.
+on θ, so for the 1-8 Hz bands the filter lets dv/v update the water table only
+(`DvvConfig.update_vars = ("h",)`), not S. This holds for one kernel shape: Rayleigh waves on the
+stiff class profile, nothing above 8 Hz. Section 4b repeats the calculation on softer profiles, for
+Love waves and up to 16 Hz. Above 8 Hz it no longer holds.
 
 **Vp and density, which the operator leaves out.** The kernels perturb Vs only. But
 `near_surface_mechanics.column_properties` also moves Vp (Gassmann with Brie fluid mixing, so Vp
@@ -209,6 +212,89 @@ differences account for it, though I have not separated them one by one:
    kernels in the top 30 m, where the water table acts.
 
 The test pins the operator's numbers (to 5 %) so that a later change in the physics shows up.
+
+## 4b. Sensitivity by frequency and depth
+
+Added 2026-12-09 by Claude (Claude Code, AI-assisted), after the PI questioned the small top-metre
+share in Section 4: soils near the surface are slow, and a slow layer holds surface waves near the
+surface. `scripts/dvv_operator_sensitivity.py` repeats the kernel and the Section 4 response on five
+profiles, for fundamental-mode Rayleigh and Love waves, at the three frequencies of each band from
+1-2 to 8-16 Hz. It uses this operator's kernel (`phase_kernel`), layer grid and mechanics; only the
+profile, the wave type and the bands change. Outputs are in `sensitivity/` in the run directory.
+
+The profiles: the sediment reference of Section 4 (Vs30 487 m/s, 294 m/s at 0.5 m), and four soft
+ones. Two have 100 and 150 m/s at the surface with a (1 + z)^0.3 gradient (Vs30 209 and 313 m/s).
+One has Vs = 150 z^(1/6), 150 m/s at 1 m (Vs30 221 m/s). The last has 2 m of 120 m/s soil over
+400 m/s (Vs30 383 m/s). Above the 5 m water table Vp = max(2 Vs, 300 m/s), below it
+max(1500 m/s, 2 Vs); density 1700 and 2000 kg/m³.
+
+**Where the sensitivity sits.** Median depth of the phase kernel and its share in the top metre, per
+frequency. "Soft" is the range over the four soft profiles.
+
+| f (Hz) | median depth (m), reference, Rayleigh | median depth (m), soft, Rayleigh / Love | top 1 m (%), reference, Rayleigh | top 1 m (%), soft, Rayleigh / Love |
+|---|---|---|---|---|
+| 1.1 | 236 | 101–234 / 48–121 | 0.1 | 0.0–0.1 / 0.0–0.3 |
+| 1.4 | 179 | 72–171 / 36–84 | 0.1 | 0.0–0.2 / 0.0–0.4 |
+| 1.8 | 137 | 62–213 / 26–60 | 0.1 | 0.0–0.2 / 0.0–0.6 |
+| 2.2 | 106 | 47–128 / 19–44 | 0.2 | 0.0–0.3 / 0.1–0.9 |
+| 2.8 | 83 | 36–86 / 14–33 | 0.2 | 0.0–0.5 / 0.1–1.5 |
+| 3.6 | 65 | 28–62 / 11–26 | 0.3 | 0.1–0.8 / 0.2–2.5 |
+| 4.5 | 51 | 21–45 / 8–20 | 0.4 | 0.1–1.2 / 0.3–3.9 |
+| 5.7 | 40 | 15–34 / 6–15 | 0.6 | 0.2–2.0 / 0.6–6.1 |
+| 7.1 | 31 | 11–26 / 4–11 | 0.8 | 0.5–3.1 / 1.2–9.5 |
+| 9.0 | 24 | 8–19 / 3–8 | 1.1 | 1.1–4.3 / 2.7–14.2 |
+| 11.3 | 18 | 6–15 / 2–4 | 1.7 | 2.6–5.4 / 8.0–20.3 |
+| 14.3 | 13 | 4–10 / 2–3 | 2.4 | 3.7–12.1 / 15.5–27.8 |
+
+The depth a band sees is set by its frequency and by how slow the top few metres are. At the same
+frequency the two softest profiles put the Rayleigh median depth at 0.3-0.6 times the reference
+value, and Love waves put it at a median 0.4 times the Rayleigh value (0.2 to 1.2 over all cases). A thin soft layer
+traps energy only above about Vs / 4H, 15 Hz for 2 m of 120 m/s soil: that profile's Rayleigh
+top-metre share is 0.5 % at 7.1 Hz and 12.1 % at 14.3 Hz.
+
+**What the operator then reports.** The Section 4 sediment column (water table 5 m, θ 0.25), with
+each profile's band kernels in place of the reference ones. The mechanics, and so δln Vs(z), are the
+same for every profile. θ: % per +0.1 in root-zone θ, the range over n_s (material, 1/2) and
+cut-off (30, 100 m). Water table: % per metre of rise, material n_s and 30 m cut-off.
+
+| band | reference, Rayleigh | reference, Love | soft, Rayleigh | soft, Love |
+|---|---|---|---|---|
+| 1-2 Hz, θ | −0.003 to +0.004 | +0.003 to +0.022 | −0.008 to +0.024 | +0.004 to +0.042 |
+| 2-4 Hz, θ | −0.014 to +0.012 | +0.004 to +0.035 | −0.025 to +0.023 | −0.051 to +0.072 |
+| 4-8 Hz, θ | −0.034 to +0.011 | −0.024 to +0.022 | −0.141 to +0.047 | −0.519 to +0.090 |
+| 8-16 Hz, θ | −0.104 to −0.043 | −0.240 to −0.128 | −0.506 to −0.090 | −2.139 to −0.642 |
+| 1-2 Hz, water table | −0.06 | −0.16 | −0.13 to −0.05 | −0.45 to −0.15 |
+| 2-4 Hz, water table | −0.12 | −0.38 | −0.31 to −0.07 | −1.09 to −0.51 |
+| 4-8 Hz, water table | −0.30 | −0.89 | −0.96 to −0.35 | −1.69 to −1.08 |
+| 8-16 Hz, water table | −0.86 | −1.53 | −1.89 to −0.97 | −1.77 to −1.56 |
+
+The reference Rayleigh rows at 1-8 Hz reproduce the Section 4 table.
+
+**What changes in the conclusion.**
+
+- Below 4 Hz nothing changes. The top metre holds at most 2.5 % of the kernel on any profile, and
+  the θ response stays between −0.05 and +0.07 % per +0.1, with a sign set by n_s and the cut-off.
+- At 4-8 Hz it depends on the profile. On the two softest (100 m/s at the surface, and z^(1/6)) the θ
+  response is −0.05 to −0.52 % per +0.1 and negative under every n_s and cut-off. On the other three
+  its sign still turns.
+- At 8-16 Hz the θ response is negative in all 40 cases (5 profiles, 2 wave types, 2 n_s, 2
+  cut-offs): −0.04 to −2.1 % per +0.1, and −0.04 to −0.24 % on the reference profile itself. The
+  kernel now sits in the root zone, so the weaker, wetter top metre outweighs the load added below.
+  Against the 0.01-0.05 % daily error the design assumes, that is observable.
+- The water-table response also grows with frequency and softness, to −0.9 to −1.9 % per metre at
+  8-16 Hz.
+
+So "soil moisture is not observable" is a statement about 1-4 Hz, and about this OSSE's kernels
+(stiff profile, Rayleigh, 1-8 Hz). It is not a property of dv/v. On these numbers an 8-16 Hz band
+would constrain root-zone θ with a sign the modelling choices do not flip, and a 4-8 Hz band would on
+the softest soils. The filter has neither, and `update_vars` stays `("h",)` for the bands it has.
+
+**What this does not test.** Whether an 8-16 Hz coda is coherent at these stations and distances
+(the Rainier dv/v in hand is 2-4 Hz). Overtones and body waves, which deepen the sensitivity
+(Obermann et al. 2013); which wave type dominates depends on the components correlated. The size of
+δln Vs near the surface, which comes from the Lu-Godt-Wu suction stress with n_s 0.5 in the soil
+and has not been checked against data. Vp and density, still left out; in the root zone wetting
+changes both. The OSSE of Section 6 was not rerun with these kernels.
 
 ## 5. The filter hook (Stage 2)
 
