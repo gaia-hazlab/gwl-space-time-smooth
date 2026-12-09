@@ -42,7 +42,8 @@ too large there.
 **Slide 3, depths.** Probes: the six SNOTEL depths, 5–81 cm. Wells: the median observed depth to
 water at the 719 held-out wells is 7.6 m.
 
-dv/v: `kernels.py` in this folder writes `kernels.csv`. It computes fundamental-mode phase-velocity
+dv/v: `kernels.py` in this folder writes `kernels.csv` (git-ignored, like every data file in this
+repository; the table below summarises it). It computes fundamental-mode phase-velocity
 kernels, dln c / dln Vs per layer, for Rayleigh and Love waves on five 1-D profiles. One is the
 stiff reference profile of the twin's dv/v operator (PR #375: Vs30 487 m/s, 294 m/s at 0.5 m).
 The other four are soft: 100 or 150 m/s at the surface with a (1 + z)^0.3 gradient (Vs30 209 and
@@ -53,7 +54,7 @@ bar the median depth, each taken over all five profiles and both wave types.
 | Band | Top 1 m, Rayleigh | Top 1 m, Love | Top 5 m, both | 5–95 % depths | Median depth |
 |---|---|---|---|---|---|
 | 2–4 Hz | 0.0–0.6 % | 0.2–1.8 % | 0.7–14 % | 1.5–312 m | 15–101 m |
-| 4–8 Hz | 0.3–2.2 % | 0.9–7.0 % | 1.3–44 % | 0.5–122 m | 6–41 m |
+| 4–8 Hz | 0.3–2.2 % | 0.9–7.0 % | 1.4–44 % | 0.5–122 m | 6–41 m |
 | 8–16 Hz | 1.8–9.1 % | 4.0–21.4 % | 5.5–83 % | 0.2–56 m | 2.5–19 m |
 
 An earlier version of this slide said that at most 0.6 % of the sensitivity lies above 1 m. That

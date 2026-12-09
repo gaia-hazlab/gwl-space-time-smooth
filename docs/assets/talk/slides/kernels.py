@@ -3,7 +3,7 @@
 Fundamental-mode phase-velocity kernels K_i = dln c / dln Vs_i, by central differences (Vs_i
 changed by +-1 %) on disba, for Rayleigh and Love waves, five 1-D profiles and three bands (three
 frequencies per band, geometrically spaced). For each profile, wave and band it writes to
-kernels.csv, next to this file: the share of the kernel in the top 1 m and the top 5 m, the depths
+kernels.csv, next to this file (git-ignored, like every data file here): the share of the kernel in the top 1 m and the top 5 m, the depths
 above which 5 %, 50 % and 95 % of it lie, and the depth where K per metre peaks. Band values are
 the mean over the three frequencies for shares and the median depth, the minimum for the 5 %
 depth and the maximum for the 95 % depth.
@@ -93,10 +93,14 @@ def main():
                 per_f = []
                 for f in np.geomspace(f0, f1, 3):
                     K = kernel(h, vs, vp, rho, f, wave)
+                    kmin = K.min()
+                    # Central differences leave values down to about -0.002 where K is near zero;
+                    # clip them so the cumulative share is monotonic for np.interp.
+                    K = np.clip(K, 0.0, None)
                     share = np.cumsum(K[:-1]) / K.sum()
                     per_f.append([share[bottom <= 1.0][-1], share[bottom <= 5.0][-1],
                                   *(np.interp(p, share, bottom) for p in (0.05, 0.5, 0.95)),
-                                  centre[np.argmax(K[:-1] / h[:-1])], K.min()])
+                                  centre[np.argmax(K[:-1] / h[:-1])], kmin])
                 a = np.array(per_f)
                 rows.append({
                     "profile": name, "vs30_m_s": round(vs30(h, vs)),
