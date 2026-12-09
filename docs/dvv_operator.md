@@ -250,7 +250,9 @@ The depth a band sees is set by its frequency and by how slow the top few metres
 frequency the two softest profiles put the Rayleigh median depth at 0.3-0.6 times the reference
 value, and Love waves put it at a median 0.4 times the Rayleigh value (0.2 to 1.2 over all cases). A thin soft layer
 traps energy only above about Vs / 4H, 15 Hz for 2 m of 120 m/s soil: that profile's Rayleigh
-top-metre share is 0.5 % at 7.1 Hz and 12.1 % at 14.3 Hz.
+top-metre share is 0.5 % at 7.1 Hz and 12.1 % at 14.3 Hz. Its Rayleigh median depth is not
+monotonic between 1.1 and 2.2 Hz (101, 72, 213 and 128 m); I did not check whether the fundamental
+mode osculates with the first overtone there.
 
 **What the operator then reports.** The Section 4 sediment column (water table 5 m, θ 0.25), with
 each profile's band kernels in place of the reference ones. The mechanics, and so δln Vs(z), are the
