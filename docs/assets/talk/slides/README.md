@@ -1,6 +1,6 @@
 # Slides for the AGU talk: the soil-moisture plan and its uncertainty
 
-Seven slides, drawn in `index.html` at 1920 × 1080 (a 16:9 slide of 13.333 × 7.5 in, so 2 px in the
+Ten slides, drawn in `index.html` at 1920 × 1080 (a 16:9 slide of 13.333 × 7.5 in, so 2 px in the
 file is 1 pt on the slide; no text is under 14 pt). The PNGs in `png/` are 3840 × 2160, to drop
 into PowerPoint at full slide size.
 
@@ -17,12 +17,15 @@ into PowerPoint at full slide size.
 | 3 | Most sensors see the top 5 cm. Slopes fail at 0.5–3 m. |
 | 4 | From raw data to one model state (the first sketch, corrected) |
 | 5 | Predict what each sensor sees, from one state |
-| 6 | Our uncertainties are poorly estimated |
-| 7 | Next |
+| 6 | Uncertainty-aware assimilation (sketch) |
+| 7 | Our uncertainties are poorly estimated |
+| 8 | From a weather forecast to a probability of failure |
+| 9 | Soil water is not always Gaussian |
+| 10 | Next |
 
 ## Where the numbers come from
 
-**Slide 6, coverage.** Water-table depth at 719 held-out wells in 10 spatial blocks, calendar 2025,
+**Slide 7, coverage.** Water-table depth at 719 held-out wells in 10 spatial blocks, calendar 2025,
 from the 2 × 2 ablation of PR #376 (`wells_i.csv` and `wells_iv.csv` in that run's ablation
 folder). "Reference run" is the `cal2025_nosmap` configuration; "well-map start" is run (iv), the
 well-based starting map plus the linear drainage law. The 90 % range is the ensemble mean ± 1.645 ×
@@ -34,10 +37,29 @@ times larger. At these wells the filter and the open loop score the same: every 
 in a block away from the assimilated wells, beyond the 5 km localization radius. Computed on
 2026-12-09 from the PR #376 outputs.
 
-**Slide 6, soil-moisture probes.** `docs/soil_state_reanalysis.md`, the probe calibration results:
+**Slide 7, soil-moisture probes.** `docs/soil_state_reanalysis.md`, the probe calibration results:
 Paradise (held out) RMSE/spread 0.93; station 942 (held out) observation above every member on 55 %
 of days, a level offset; station 1085 (assimilated) E[d²]/(var_y + R) = 0.31, so the spread may be
 too large there.
+
+**Slides 6, 8 and 9, sketches.** The ensemble on slide 6, the strength curves on slide 8 and the
+three distributions on slide 9 are drawn by the page from synthetic numbers (a seeded generator, so
+every render is the same), and each says so on the slide. The 6 of 20 members on slide 6 follows
+from where the threshold is drawn. The slide-6 update is the perturbed-observation ensemble Kalman
+update; the twin itself uses a serial square-root update and then clips θ to [wilting point,
+saturation] (`src/models/soil_state_enkf.py`), which is the fact slide 9's last line states.
+
+**Slide 8, strength.** The one number is from `docs/slope_hydromechanics.md`: in the north-east
+corridor runs of the December 2025 storm with lateral flow ×100, the nine strength sets (φ′ 35, 38,
+41° × root cohesion 4, 10, 20 kPa) move the share of steep cells below FS 1 from 62 % to 40 %, while
+the AUC against the WA DNR reports moves by 0.02 or less. The ACE2 box describes the plan: today the
+forecast uses one ACE2 series at Paradise spread by the PRISM pattern, and forecast results are
+held back pending a panel review (`docs/twin/use-cases.qmd`). Post-fire root decay and regrowth,
+and log-time recovery after earthquakes, are drawn as shapes only; no time scale is claimed.
+
+**Slide 9, methods.** The particle filter for thresholds, hysteresis and damage–healing follows
+Phase 4 of `docs/probabilistic-nowcast-forecast-roadmap.md` (#190, after #198); hysteresis is
+`src/models/hysteresis.py`.
 
 **Slide 3, depths.** Probes: the six SNOTEL depths, 5–81 cm. Wells: the median observed depth to
 water at the 719 held-out wells is 7.6 m.

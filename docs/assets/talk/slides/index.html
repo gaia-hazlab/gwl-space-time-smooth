@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Soil-state twin: AGU 2026 slides</title>
 <!--
-  Seven slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
+  Ten slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
   13.333 x 7.5 in, so 2 px here = 1 pt on the slide. No text is under 28 px (14 pt).
   View: open this file; arrow keys or click to move. Export: ?s=N&export=1 shows slide N alone,
   unscaled, for render.sh. Sources of every number: README.md in this folder.
@@ -65,7 +65,35 @@
   .cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 90px; margin-top: 10px; }
   .colhead { font-size: 34px; color: var(--ink2); margin-bottom: 22px; }
 
-  /* slides 6 and 7 */
+  /* slide 6: the assimilation steps */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 24px; margin-top: 14px; }
+  .steps div { background: var(--greybg); border-radius: 10px; padding: 12px 16px 14px; font-size: 28px;
+               line-height: 1.2; }
+  .steps b { display: block; font-size: 30px; margin-bottom: 6px; }
+
+  /* slide 8: the forecast chain */
+  .chain { display: grid; grid-template-columns: 1fr 44px 1fr 44px 1fr 44px 1fr; }
+  .chain .lk { background: var(--greybg); border: 3px solid transparent; border-radius: 12px;
+               padding: 12px 18px 14px; font-size: 28px; line-height: 1.2; }
+  .chain .lk b { display: block; font-size: 34px; margin-bottom: 8px; }
+  .chain .lk i { display: block; font-style: normal; color: #8a3a12; margin-top: 10px; }
+  .chain .lk.out { background: var(--bluebg); border-color: var(--blue); }
+  .chain .lk.out i { color: #134a8a; font-weight: 700; }
+  .chain .ar { display: flex; align-items: center; justify-content: center; font-size: 44px; color: #9c9c9c; }
+  .lower { display: grid; grid-template-columns: 940px 1fr; column-gap: 46px; margin-top: 26px; }
+  ul.why.sm li { font-size: 28px; margin-bottom: 16px; padding-left: 34px; }
+  ul.why.sm li::before { top: 12px; width: 14px; height: 14px; }
+  .cap { margin: 8px 0 0; }
+
+  /* slide 9: Gaussian or not */
+  .dist { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 60px; }
+  .dist .dh { font-size: 36px; font-weight: 700; margin-bottom: 4px; }
+  .dist p { font-size: 30px; margin: 8px 0 0; line-height: 1.25; }
+  .dist p.m { color: #134a8a; font-weight: 700; margin-top: 16px; }
+  .dist p.t { font-size: 28px; color: var(--ink2); margin-top: 2px; }
+  .foot { font-size: 32px; margin: 34px 0 0; border-top: 2px solid var(--grid); padding-top: 18px; }
+
+  /* slides 7 and 10 */
   ul.why { margin: 0; padding: 0; list-style: none; }
   ul.why li { margin: 0 0 26px; padding-left: 40px; position: relative; font-size: 36px; }
   ul.why li::before { content: ""; position: absolute; left: 0; top: 16px; width: 16px; height: 16px;
@@ -265,6 +293,27 @@
 
 <!-- 6 ======================================================================================= -->
 <section class="slide" id="s6">
+  <h1>Uncertainty-aware assimilation</h1>
+  <p class="sub">Every observation carries an error bar, the model runs as an ensemble, and the update weighs one against the other.</p>
+  <svg id="enkfcycle" width="1700" height="500" viewBox="0 0 1700 500"></svg>
+  <div class="steps">
+    <div><b>1 · Observation error</b>instrument, retrieval, footprint (a 5 cm probe for a 90 m cell), and the terms removed from dv/v</div>
+    <div><b>2 · Model error</b>each member draws its own weather, soil parameters and starting state</div>
+    <div><b>3 · Update</b>the ensemble moves toward the data by spread² / (spread² + error²), and its spread shrinks</div>
+    <div><b>4 · Probability</b>the share of members past the threshold, checked on wells the filter never saw</div>
+  </div>
+  <aside class="notes">The update is inverse-variance weighting, the rule for averaging two measurements
+  with different error bars. If the members spread as much as the observation error, the analysis
+  lands halfway; a well with a narrow error bar pulls the members almost onto it, a satellite with a
+  wide one barely moves them. The members also carry how variables vary together, so a well moves θ
+  where the members say the two move together. Observation error holds the instrument, the
+  retrieval, the footprint mismatch and, for dv/v-hydro, the error of the thermoelastic and tectonic
+  terms we removed. The drawing is a synthetic 20-member example: the 6 of 20 follows from where the
+  threshold is drawn, and is not a result.</aside>
+</section>
+
+<!-- 7 ======================================================================================= -->
+<section class="slide" id="s7">
   <h1>Our uncertainties are poorly estimated</h1>
   <p class="sub">The filter's 90 % range for the water table, checked at 719 wells it never saw.</p>
   <svg id="coverage" width="1700" height="430" viewBox="0 0 1700 430"></svg>
@@ -281,8 +330,86 @@
   time) are perturbed but never learned, and Vs downstream receives mean ± spread, not members.</aside>
 </section>
 
-<!-- 7 ======================================================================================= -->
-<section class="slide" id="s7">
+<!-- 8 ======================================================================================= -->
+<section class="slide" id="s8">
+  <h1>From a weather forecast to a probability of failure</h1>
+  <p class="sub">Each model in the chain adds its own uncertainty, and each member keeps its identity from the rain to the factor of safety.</p>
+  <div class="chain">
+    <div class="lk"><b>Weather</b>ACE2 forecasts, rain downscaled to the Stage IV grid (~4 km)<i>spread: ACE2 members, or start dates read as members</i></div>
+    <div class="ar">→</div>
+    <div class="lk"><b>Water</b>θ(z), pore pressure and the water table, updated by every sensor<i>spread: soil parameters, starting state, missing physics</i></div>
+    <div class="ar">→</div>
+    <div class="lk"><b>Strength</b>friction angle φ′, cohesion c′ and root cohesion, which change after fires and earthquakes<i>spread: how much is lost, and how fast it returns</i></div>
+    <div class="ar">→</div>
+    <div class="lk out"><b>Failure</b>factor of safety FS for each member, cell and hour<i>P(failure) = share of members with FS &lt; 1</i></div>
+  </div>
+  <div class="lower">
+    <svg id="strength" width="940" height="350" viewBox="0 0 940 350"></svg>
+    <ul class="why sm">
+      <li>Strength is part of each member's state, with its own spread.</li>
+      <li>Burn-severity maps say where roots died. dv/v measures how much the ground softened in an
+          earthquake, and how fast it recovers.</li>
+      <li>How softening maps to strength is a model we have not tested.</li>
+      <li>Loss and recovery are not Gaussian (next slide).</li>
+    </ul>
+  </div>
+  <p class="small cap">December 2025 storm: the nine strength sets alone move the share of steep cells below FS 1 from 62 % to 40 %.</p>
+  <aside class="notes">Today the forecast uses one ACE2 series at Paradise, spread over the grid by
+  the PRISM pattern, so its spread is not ACE2's own (docs/twin/use-cases.qmd), and the forecast
+  results are held back until a panel review's findings are addressed. Members keep their identity
+  from the forcing to FS because the probability is a count over members; averaging first loses the
+  tail. Strength values today are placeholders (φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre).
+  In the north-east corridor runs of the December 2025 storm (lateral flow ×100), the nine sets
+  (φ′ 35, 38, 41° × root cohesion 4, 10, 20 kPa) moved the share of steep cells below FS 1 from 62 %
+  to 40 %, while the ranking of reported slides barely changed (AUC within 0.02). The strength
+  curves are a sketch: after a fire, dead roots rot while new roots grow, so root strength falls
+  for some years before it recovers; after an earthquake the ground softens at once and recovers
+  roughly with log time, as dv/v records show. Roadmap Phase 4 (#190) keeps this slow damage and
+  healing apart from seconds-scale liquefaction triggering (#145).</aside>
+</section>
+
+<!-- 9 ======================================================================================= -->
+<section class="slide" id="s9">
+  <h1>Soil water is not always Gaussian</h1>
+  <p class="sub">The Kalman update assumes bell curves and straight-line links. Near saturation, where slopes fail, neither holds.</p>
+  <div class="dist">
+    <div>
+      <div class="dh">Water-table depth</div>
+      <svg id="dist1" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>Close to a bell curve, and wells measure it directly.</p>
+      <p class="m">Ensemble Kalman filter, as it is</p>
+    </div>
+    <div>
+      <div class="dh">Soil water θ</div>
+      <svg id="dist2" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>Bounded by dry and saturated. In a storm the members pile up at saturation, and a bell curve
+         puts water where none fits.</p>
+      <p class="m">Transform to a bell curve, update, transform back</p>
+      <p class="t">Gaussian anamorphosis</p>
+    </div>
+    <div>
+      <div class="dh">Failure, history, damage</div>
+      <svg id="dist3" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>FS &lt; 1 is a step. Wetting and drying follow different curves, so two histories can fit one dv/v.</p>
+      <p class="m">Particle filter on a small state per region, beside the Kalman filter</p>
+      <p class="t">Rao–Blackwellized particle filter</p>
+    </div>
+  </div>
+  <p class="foot">Today the twin makes a Gaussian update and then clips θ to its bounds, so members pile up on the bound.</p>
+  <aside class="notes">The filter today is an ensemble square-root filter with serial updates. After each
+  update it clips saturation to [wilting point, saturation] and the water table to the surface
+  (src/models/soil_state_enkf.py). Anamorphosis maps each variable through its ensemble's cumulative
+  distribution to a Gaussian, updates there, and maps back, so no member leaves the bounds; a logit of
+  effective saturation does the same with a fixed transform. For FS, wetting–drying hysteresis
+  (src/models/hysteresis.py) and damage and healing, the roadmap plans a Rao–Blackwellized particle
+  filter: a small particle ensemble per region for these variables, and the EnKF for the water table
+  and soil water given each particle (docs/probabilistic-nowcast-forecast-roadmap.md, Phase 4, #190,
+  after #198). The roadmap puts effective saturation in the particle part as well; where each
+  variable goes is still open. The curves are sketches, not data.</aside>
+</section>
+
+<!-- 10 ====================================================================================== -->
+<section class="slide" id="s10">
   <h1>Next</h1>
   <ol class="next">
     <li>Carry every ensemble member to Vs and the factor of safety
@@ -408,7 +535,7 @@
   });
 })();
 
-// ---- slide 5: coverage chart ----------------------------------------------------------------
+// ---- slide 7: coverage chart ----------------------------------------------------------------
 (function () {
   const svg = document.getElementById("coverage"), NS = "http://www.w3.org/2000/svg";
   const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
@@ -426,6 +553,172 @@
     el("text", {x: X(v) + 16, y: yy + 50, "font-size": 34, "font-weight": 700}, v + " %");
   });
   el("text", {x: x0, y: 420, "font-size": 30, fill: "#666666"}, "share of held-out wells inside the 90 % range");
+})();
+
+// ---- shared helpers for the schematics on slides 6, 8 and 9 ---------------------------------
+// A seeded generator, so every render draws the same synthetic members.
+function seeded(seed) {
+  let s = seed | 0;
+  const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  return {rnd, gauss};
+}
+function svgDraw(id) {
+  const svg = document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+  return (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+}
+const HALO = {stroke: "#ffffff", "stroke-width": 7, "paint-order": "stroke", "stroke-linejoin": "round"};
+
+// ---- slide 6: the assimilation cycle (synthetic members) -------------------------------------
+(function () {
+  const el = svgDraw("enkfcycle"), {gauss} = seeded(20261210);
+  const N = 20, K = 240, NOW = 150;
+  const base = k => 0.40 + 0.06 * Math.sin(k / 24);                         // the true path, past
+  const storm = k => k <= NOW ? 0 : 0.28 * Math.exp(-0.5 * ((k - 196) / 17) ** 2);
+  const OBS = [[35, 0.10, "satellite"], [80, 0.022, "well"], [120, 0.05, "probe"]];
+  const amp = Array.from({length: N}, () => Math.exp(0.5 * gauss()));       // each member's storm
+  let x = Array.from({length: N}, () => base(0) + 0.10 * gauss());
+  const path = x.map(v => [[0, v]]);
+  const obsDrawn = [];
+  for (let k = 1; k < K; k++) {
+    x = x.map((v, i) => k <= NOW
+      ? v + base(k) - base(k - 1) + 0.009 * gauss()
+      : v + amp[i] * (storm(k) - storm(k - 1)) + 0.006 * gauss());
+    x.forEach((v, i) => path[i].push([k, v]));
+    const ob = OBS.find(o => o[0] === k);
+    if (ob) {                                    // perturbed-observation ensemble Kalman update
+      const r = ob[1], yv = base(k) + 0.5 * r;
+      const m = x.reduce((a, b) => a + b, 0) / N;
+      const v2 = x.reduce((a, b) => a + (b - m) ** 2, 0) / (N - 1);
+      const g = v2 / (v2 + r * r);
+      x = x.map(v => v + g * (yv + r * gauss() - v));
+      x.forEach((v, i) => path[i].push([k, v]));
+      obsDrawn.push([k, yv, r, ob[2]]);
+    }
+  }
+  // threshold drawn between the 6th and 7th highest forecast peaks: 6 of 20 cross it
+  const peaks = path.map(p => Math.max(...p.filter(q => q[0] > NOW).map(q => q[1])));
+  const sorted = peaks.slice().sort((a, b) => b - a), thr = (sorted[5] + sorted[6]) / 2;
+  const all = path.flat().map(q => q[1]).concat(obsDrawn.flatMap(o => [o[1] - o[2], o[1] + o[2]]));
+  const vmin = Math.min(...all), vmax = Math.max(...all);
+  const x0 = 110, x1 = 1640, yt = 84, yb = 400;
+  const X = k => x0 + k / (K - 1) * (x1 - x0), Y = v => yb - (v - vmin) / (vmax - vmin) * (yb - yt);
+  el("rect", {x: X(NOW), y: yt - 20, width: x1 - X(NOW), height: yb - yt + 40, fill: "#f3f3f3"});
+  el("line", {x1: x0, x2: x1, y1: yb + 20, y2: yb + 20, stroke: "#c2c2c2", "stroke-width": 2});
+  el("line", {x1: X(NOW), x2: X(NOW), y1: yt - 20, y2: yb + 20, stroke: "#191919", "stroke-width": 2,
+              "stroke-dasharray": "8 6"});
+  el("text", {x: X(NOW), y: yb + 56, "text-anchor": "middle", "font-size": 28, fill: "#666666"}, "now");
+  el("text", {x: x1, y: yb + 56, "text-anchor": "end", "font-size": 28, fill: "#666666"}, "time →");
+  el("text", {x: 40, y: (yt + yb) / 2, "text-anchor": "middle", "font-size": 28, fill: "#666666",
+              transform: `rotate(-90 40 ${(yt + yb) / 2})`}, "pore pressure →");
+  el("text", {x: (x0 + X(NOW)) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
+     "past: the filter pulls the members toward each observation");
+  el("text", {x: (X(NOW) + x1) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
+     "forecast: each member's weather");
+  el("line", {x1: X(NOW), x2: x1, y1: Y(thr), y2: Y(thr), stroke: "#191919", "stroke-width": 3,
+              "stroke-dasharray": "14 8"});
+  el("text", Object.assign({x: X(NOW) + 14, y: Y(thr) - 14, "font-size": 28}, HALO),
+     "failure threshold");
+  path.forEach((p, i) => {
+    const past = p.filter(q => q[0] <= NOW), fut = p.filter(q => q[0] >= NOW);
+    const pts = a => a.map(q => `${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join(" ");
+    el("polyline", {points: pts(past), fill: "none", stroke: "#257de0", "stroke-width": 2.5, "stroke-opacity": 0.55});
+    const hit = peaks[i] > thr;
+    el("polyline", {points: pts(fut), fill: "none", stroke: hit ? "#f47230" : "#257de0",
+                    "stroke-width": hit ? 3 : 2.5, "stroke-opacity": hit ? 0.95 : 0.55});
+  });
+  obsDrawn.forEach(([k, yv, r, lab]) => {
+    const xx = X(k);
+    el("line", {x1: xx, x2: xx, y1: Y(yv - r), y2: Y(yv + r), stroke: "#191919", "stroke-width": 4});
+    [yv - r, yv + r].forEach(v => el("line", {x1: xx - 12, x2: xx + 12, y1: Y(v), y2: Y(v), stroke: "#191919", "stroke-width": 4}));
+    el("circle", {cx: xx, cy: Y(yv), r: 10, fill: "#191919", stroke: "#ffffff", "stroke-width": 3});
+    el("text", Object.assign({x: xx, y: Math.min(Y(yv - r) + 40, yb + 14), "text-anchor": "middle",
+                              "font-size": 28, fill: "#666666"}, HALO), lab);
+  });
+  el("text", {x: x0, y: 494, "font-size": 28, fill: "#666666"}, "Sketch: 20 synthetic members, not data.");
+  el("text", {x: x1, y: 494, "text-anchor": "end", "font-size": 30, "font-weight": 700},
+     `${peaks.filter(p => p > thr).length} of ${N} members cross it: P(failure) = ${Math.round(100 * peaks.filter(p => p > thr).length / N)} %`);
+})();
+
+// ---- slide 8: strength through a fire and an earthquake (synthetic members) -------------------
+(function () {
+  const el = svgDraw("strength"), {gauss} = seeded(7);
+  const x0 = 90, x1 = 900, yt = 40, yb = 300, T = 12, TF = 1.0, TE = 7.2;
+  const X = t => x0 + t / T * (x1 - x0), Y = s => yb - (s - 0.45) / (1.05 - 0.45) * (yb - yt);
+  el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  el("line", {x1: x0, x2: x0, y1: yt - 10, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  el("text", {x: 50, y: (yt + yb) / 2, "text-anchor": "middle", "font-size": 28, fill: "#666666",
+              transform: `rotate(-90 50 ${(yt + yb) / 2})`}, "strength");
+  el("text", {x: x1, y: yb + 36, "text-anchor": "end", "font-size": 28, fill: "#666666"}, "years →");
+  el("text", {x: x0, y: yb + 36, "font-size": 28, fill: "#666666"}, "Sketch, not data.");
+  [TF, TE].forEach(t => el("line", {x1: X(t), x2: X(t), y1: yt - 10, y2: yb, stroke: "#191919",
+                                    "stroke-width": 2, "stroke-dasharray": "8 6"}));
+  for (let m = 0; m < 10; m++) {
+    const wf = 0.42 * (1 + 0.25 * gauss()), k1 = 0.8 * Math.exp(0.2 * gauss()), k2 = 0.25 * Math.exp(0.3 * gauss());
+    const ae = 0.26 * (1 + 0.3 * gauss()), tau = 0.03 * Math.exp(0.5 * gauss());
+    const pts = [];
+    for (let t = 0; t <= T + 1e-9; t += 0.02) {
+      let s = 1;
+      if (t > TF) { const d = t - TF; s -= wf * (1 - (Math.exp(-k1 * d) + 1 - Math.exp(-k2 * d))); }
+      if (t > TE) { const d = t - TE; s -= ae * Math.max(0, 1 - Math.log(1 + d / tau) / Math.log(1 + 25 / tau)); }
+      pts.push(`${X(t).toFixed(1)},${Y(s).toFixed(1)}`);
+    }
+    el("polyline", {points: pts.join(" "), fill: "none", stroke: "#257de0", "stroke-width": 2.5, "stroke-opacity": 0.6});
+  }
+  el("text", Object.assign({x: X(TF) + 14, y: yb - 54, "font-size": 28}, HALO), "fire: roots rot,");
+  el("text", Object.assign({x: X(TF) + 14, y: yb - 18, "font-size": 28}, HALO), "new roots grow");
+  el("text", Object.assign({x: X(TE) + 26, y: yb - 54, "font-size": 28}, HALO), "earthquake: sudden");
+  el("text", Object.assign({x: X(TE) + 26, y: yb - 18, "font-size": 28}, HALO), "loss, log-time recovery");
+})();
+
+// ---- slide 9: three distributions (sketches) -------------------------------------------------
+(function () {
+  const W = 527, x0 = 14, x1 = 513, yb = 190, yt = 34;
+  const X = u => x0 + u * (x1 - x0);
+  const grid = Array.from({length: 401}, (_, i) => i / 400);
+  const npdf = (u, m, s) => Math.exp(-0.5 * ((u - m) / s) ** 2) / (s * Math.sqrt(2 * Math.PI));
+  function curve(el, f, hmax, attrs, from, to) {
+    const us = grid.filter(u => u >= (from ?? 0) && u <= (to ?? 1));
+    const Y = v => yb - v / hmax * (yb - yt);
+    const pts = us.map(u => `${X(u).toFixed(1)},${Y(f(u)).toFixed(1)}`);
+    if (attrs.fill && attrs.fill !== "none")
+      pts.unshift(`${X(us[0]).toFixed(1)},${yb}`), pts.push(`${X(us[us.length - 1]).toFixed(1)},${yb}`);
+    el(attrs.fill && attrs.fill !== "none" ? "polygon" : "polyline", Object.assign({points: pts.join(" ")}, attrs));
+  }
+  const axis = (el, lab) => {
+    el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+    el("text", {x: x1, y: yb + 38, "text-anchor": "end", "font-size": 28, fill: "#666666"}, lab);
+  };
+  // 1: water-table depth, a bell curve
+  { const el = svgDraw("dist1"), f = u => npdf(u, 0.5, 0.13), h = f(0.5) * 1.05;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2});
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4});
+    axis(el, "depth to water →"); }
+  // 2: soil water, piled against saturation; the moment-matched bell spills past it
+  { const el = svgDraw("dist2"), a = 0.08, b = 0.62;
+    const f = u => (u >= a && u <= b) ? 4 * (u - a) ** 3 / (b - a) ** 4 : 0;
+    const mu = a + 0.8 * (b - a), sd = (b - a) * Math.sqrt(4 / 6 - 16 / 25);
+    const g = u => npdf(u, mu, sd), h = f(b) * 1.08;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2}, a, b);
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4}, a, b);
+    el("line", {x1: X(b), x2: X(b), y1: yb, y2: yb - (yb - yt) * f(b) / h, stroke: "#257de0", "stroke-width": 4});
+    curve(el, g, h, {fill: "#f47230", "fill-opacity": 0.45}, b, 1);
+    curve(el, g, h, {fill: "none", stroke: "#f47230", "stroke-width": 3, "stroke-dasharray": "10 7"});
+    el("line", {x1: X(b), x2: X(b), y1: yt - 30, y2: yb, stroke: "#191919", "stroke-width": 3});
+    el("text", {x: X(b) - 10, y: yt - 8, "text-anchor": "end", "font-size": 28}, "saturated");
+    el("text", Object.assign({x: X(b) + 12, y: yb - 74, "font-size": 28, fill: "#8a3a12"}, HALO), "bell curve");
+    el("text", Object.assign({x: X(b) + 12, y: yb - 40, "font-size": 28, fill: "#8a3a12"}, HALO), "spills over");
+    axis(el, "θ →"); }
+  // 3: two histories that fit one dv/v
+  { const el = svgDraw("dist3"), f = u => 0.55 * npdf(u, 0.30, 0.075) + 0.45 * npdf(u, 0.70, 0.085);
+    const h = f(0.30) * 1.1;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2});
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4});
+    el("text", {x: X(0.30), y: yt - 8, "text-anchor": "middle", "font-size": 28}, "wetting");
+    el("text", {x: X(0.70), y: yt + 26, "text-anchor": "middle", "font-size": 28}, "drying");
+    axis(el, "θ for one dv/v →"); }
 })();
 
 // ---- viewer -----------------------------------------------------------------------------------
