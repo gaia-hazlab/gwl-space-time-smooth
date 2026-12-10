@@ -313,7 +313,7 @@
     <div><b>1 · Observation error</b>instrument, retrieval, footprint (a 5 cm probe for a 90 m cell), and the terms removed from dv/v</div>
     <div><b>2 · Model error</b>each member draws its own weather, soil parameters and starting state</div>
     <div><b>3 · Update</b>the ensemble moves toward the data by spread² / (spread² + error²), and its spread shrinks</div>
-    <div><b>4 · Probability</b>the share of members past the threshold, checked on wells the filter never saw</div>
+    <div><b>4 · Probability</b>the share of members past the threshold, checked on wells the assimilation never saw</div>
   </div>
   <aside class="notes">The update is inverse-variance weighting, the rule for averaging two measurements
   with different error bars. If the members spread as much as the observation error, the analysis
@@ -328,7 +328,7 @@
 <!-- 7 ======================================================================================= -->
 <section class="slide" id="s7">
   <h1>Our uncertainties are poorly estimated</h1>
-  <p class="sub">The filter's 90 % range for the water table, checked at 719 wells it never saw.</p>
+  <p class="sub">The twin's 90 % range for the water table, checked at 719 wells it never assimilated.</p>
   <svg id="coverage" width="1700" height="430" viewBox="0 0 1700 430"></svg>
   <ul class="why">
     <li>Ensemble spread 0.9 m; typical error 2.9 m. The range would need to be about 11 times wider.</li>
@@ -338,7 +338,7 @@
   </ul>
   <aside class="notes">Run (iv): well-map start and linear drainage, 16 members, calendar 2025.
   Coverage of mean ± 1.645 × spread: 30 % (reference run: 20 %). Adding a 2.64 m
-  representativeness error gives 65 % (60 %). At these wells the filter and the open loop score the
+  representativeness error gives 65 % (60 %). At these wells the assimilation and the open loop score the
   same: they sit 10 km blocks away from any assimilated well. Parameters (specific yield, drainage
   time) are perturbed but never learned, and Vs downstream receives mean ± spread, not members.</aside>
 </section>
@@ -447,7 +447,7 @@
       <div class="dh">Water-table depth</div>
       <svg id="dist1" width="527" height="240" viewBox="0 0 527 240"></svg>
       <p>Close to a bell curve, and wells measure it directly.</p>
-      <p class="m">Ensemble Kalman filter, as it is</p>
+      <p class="m">Ensemble Kalman update, as it is</p>
     </div>
     <div>
       <div class="dh">Soil water θ</div>
@@ -461,12 +461,12 @@
       <div class="dh">Failure, history, damage</div>
       <svg id="dist3" width="527" height="240" viewBox="0 0 527 240"></svg>
       <p>FS &lt; 1 is a step. Wetting and drying follow different curves, so two histories can fit one dv/v.</p>
-      <p class="m">Particle filter on a small state per region, beside the Kalman filter</p>
+      <p class="m">Particles for a small state per region, beside the ensemble Kalman update</p>
       <p class="t">Rao–Blackwellized particle filter</p>
     </div>
   </div>
   <p class="foot">Today the twin makes a Gaussian update and then clips θ to its bounds, so members pile up on the bound.</p>
-  <aside class="notes">The filter today is an ensemble square-root filter with serial updates. After each
+  <aside class="notes">The assimilation today is an ensemble square-root Kalman update (EnSRF), one observation at a time. After each
   update it clips saturation to [wilting point, saturation] and the water table to the surface
   (src/models/soil_state_enkf.py). Anamorphosis maps each variable through its ensemble's cumulative
   distribution to a Gaussian, updates there, and maps back, so no member leaves the bounds; a logit of
@@ -711,7 +711,7 @@ const HALO = {stroke: "#ffffff", "stroke-width": 7, "paint-order": "stroke", "st
   el("text", {x: 40, y: (yt + yb) / 2, "text-anchor": "middle", "font-size": 28, fill: "#666666",
               transform: `rotate(-90 40 ${(yt + yb) / 2})`}, "pore pressure →");
   el("text", {x: (x0 + X(NOW)) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
-     "past: the filter pulls the members toward each observation");
+     "past: the assimilation pulls the members toward each observation");
   el("text", {x: (X(NOW) + x1) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
      "forecast: each member's weather");
   el("line", {x1: X(NOW), x2: x1, y1: Y(thr), y2: Y(thr), stroke: "#191919", "stroke-width": 3,

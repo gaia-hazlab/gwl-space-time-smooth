@@ -38,7 +38,7 @@ ensemble spread, which assumes a Gaussian ensemble. It contains the observed dep
 in the reference run and 30 % in run (iv). Adding a 2.64 m representativeness error in quadrature
 raises that to 60 % and 65 %. Median spread 0.87 m and 0.91 m; median absolute error 3.22 m and
 2.90 m; RMSE 6.59 m and 5.64 m. For 90 % coverage the spread of run (iv) would have to be 10.9
-times larger. At these wells the filter and the open loop score the same: every held-out well is
+times larger. At these wells the assimilation and the open loop score the same: every held-out well is
 in a block away from the assimilated wells, beyond the 5 km localization radius. Computed on
 2026-12-09 from the PR #376 outputs.
 
@@ -62,7 +62,7 @@ forecast uses one ACE2 series at Paradise spread by the PRISM pattern, and forec
 held back pending a panel review (`docs/twin/use-cases.qmd`). Post-fire root decay and regrowth,
 and log-time recovery after earthquakes, are drawn as shapes only; no time scale is claimed.
 
-**Slide 18, methods.** The particle filter for thresholds, hysteresis and damage–healing follows
+**Slide 18, methods.** The particle method (a Rao–Blackwellized particle filter) for thresholds, hysteresis and damage–healing follows
 Phase 4 of `docs/probabilistic-nowcast-forecast-roadmap.md` (#190, after #198); hysteresis is
 `src/models/hysteresis.py`.
 
@@ -160,7 +160,7 @@ water, 0–10 m; shaking: Vs to 30 m), `docs/soil_state_handoff.md` (water table
 hourly matters for floods), `docs/twin/use-cases.qmd` (hollows 10–50 m wide, generation scale
 1–10 m), and the resolution-requirements page at commit b30dcf2
 (`docs/twin/07b-resolution-requirements.qmd`: floods and liquefaction screening at 90 m–1 km). The
-twin today runs at 90 m with a daily filter and hourly storm columns, so the 1–10 m slope
+twin today runs at 90 m with a daily assimilation cycle and hourly storm columns, so the 1–10 m slope
 requirement is the gap.
 
 **Slides 2, 3 and 4, sensors.** See the sensor notes below. Slide 4 redraws the first sketch of
