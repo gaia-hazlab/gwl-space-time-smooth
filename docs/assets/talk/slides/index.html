@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Soil-state twin: AGU 2026 slides</title>
+<!--
+  Twenty slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
+  13.333 x 7.5 in, so 2 px here = 1 pt on the slide. No text is under 28 px (14 pt). Slides 8-16
+  are full-slide PNGs drawn with GMT by scripts/talk/network_design/ (networks/ here).
+  View: open this file; arrow keys or click to move. Export: ?s=N&export=1 shows slide N alone,
+  unscaled, for render.sh. Sources of every number: README.md in this folder.
+  Produced with AI assistance (Claude Code).
+-->
+<style>
+  :root {
+    --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --blue: #257de0; --orange: #f47230; --bluebg: #eaf2fc; --orangebg: #fdeee6; --greybg: #f3f3f3;
+  }
+  html, body { margin: 0; background: #2b2b2b; }
+  body.export { background: #ffffff; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .slide {
+    width: 1920px; height: 1080px; box-sizing: border-box; padding: 80px 110px 60px;
+    background: #ffffff; color: var(--ink); position: relative; overflow: hidden; display: none;
+    font-family: "Liberation Sans", Arial, Helvetica, sans-serif; font-size: 40px; line-height: 1.3;
+  }
+  .slide.on { display: block; }
+  h1 { font-size: 64px; line-height: 1.12; margin: 0 0 14px; font-weight: 700; letter-spacing: -0.5px; }
+  .sub { font-size: 36px; color: var(--ink2); margin: 0 0 34px; }
+  .notes { display: none; }
+  #bar { position: fixed; right: 14px; bottom: 10px; font: 14px/1.4 "Liberation Sans", Arial, sans-serif;
+         color: #cfcfcf; background: rgba(0,0,0,.45); padding: 4px 10px; border-radius: 6px; z-index: 9; }
+  #bar a { color: #9fc6f5; }
+  body.export #bar { display: none; }
+  svg text { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; fill: var(--ink); }
+  .small { font-size: 30px; color: var(--ink2); }
+
+  /* slide 2: the sensor table */
+  table.sensors { border-collapse: collapse; width: 100%; font-size: 31px; }
+  table.sensors th { text-align: left; color: var(--ink2); font-weight: 400; font-size: 29px;
+                     border-bottom: 2px solid var(--axis); padding: 0 18px 12px 0; }
+  table.sensors td { padding: 15px 18px 15px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  table.sensors td.name { font-weight: 700; width: 20%; }
+  table.sensors td.name span { display: block; font-weight: 400; color: var(--ink2); font-size: 28px; }
+  .tag { display: inline-block; padding: 3px 14px; border-radius: 6px; font-size: 28px; white-space: nowrap; }
+  .tag.now { background: var(--bluebg); color: #134a8a; }
+  .tag.plan { background: var(--greybg); color: var(--ink2); }
+  .tag.test { background: var(--orangebg); color: #8a3a12; }
+
+  /* slide 4: the first sketch, corrected */
+  .flow { display: grid; grid-template-columns: 46px repeat(7, 1fr); column-gap: 12px; row-gap: 12px; }
+  .flow .hd { font-weight: 700; font-size: 30px; line-height: 1.15; text-align: center; align-self: end; }
+  .flow .rl { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 28px; color: var(--ink2);
+              text-align: center; }
+  .flow .c { background: var(--greybg); border: 3px solid transparent; border-radius: 10px;
+             padding: 10px 12px; font-size: 28px; line-height: 1.2; }
+  .nw { white-space: nowrap; }
+  .flow .state { grid-column: 2 / span 7; background: var(--bluebg); border: 3px solid var(--blue);
+                 border-radius: 12px; padding: 12px 22px 14px; }
+  .flow .state .st { font-size: 30px; margin-bottom: 8px; }
+  .flow .state .req { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 30px;
+                      font-size: 28px; line-height: 1.2; }
+  .flow .state .req b { display: block; color: #134a8a; }
+
+  /* slide 5: architecture */
+  .cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 90px; margin-top: 10px; }
+  .colhead { font-size: 34px; color: var(--ink2); margin-bottom: 22px; }
+
+  /* slide 6: the assimilation steps */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 24px; margin-top: 14px; }
+  .steps div { background: var(--greybg); border-radius: 10px; padding: 12px 16px 14px; font-size: 28px;
+               line-height: 1.2; }
+  .steps b { display: block; font-size: 30px; margin-bottom: 6px; }
+
+  /* slide 8: the forecast chain */
+  .chain { display: grid; grid-template-columns: 1fr 44px 1fr 44px 1fr 44px 1fr; }
+  .chain .lk { background: var(--greybg); border: 3px solid transparent; border-radius: 12px;
+               padding: 12px 18px 14px; font-size: 28px; line-height: 1.2; }
+  .chain .lk b { display: block; font-size: 34px; margin-bottom: 8px; }
+  .chain .lk i { display: block; font-style: normal; color: #8a3a12; margin-top: 10px; }
+  .chain .lk.out { background: var(--bluebg); border-color: var(--blue); }
+  .chain .lk.out i { color: #134a8a; font-weight: 700; }
+  .chain .ar { display: flex; align-items: center; justify-content: center; font-size: 44px; color: #9c9c9c; }
+  .lower { display: grid; grid-template-columns: 940px 1fr; column-gap: 46px; margin-top: 26px; }
+  ul.why.sm li { font-size: 28px; margin-bottom: 16px; padding-left: 34px; }
+  ul.why.sm li::before { top: 12px; width: 14px; height: 14px; }
+  .cap { margin: 8px 0 0; }
+
+  /* slide 9: Gaussian or not */
+  .dist { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 60px; }
+  .dist .dh { font-size: 36px; font-weight: 700; margin-bottom: 4px; }
+  .dist p { font-size: 30px; margin: 8px 0 0; line-height: 1.25; }
+  .dist p.m { color: #134a8a; font-weight: 700; margin-top: 16px; }
+  .dist p.t { font-size: 28px; color: var(--ink2); margin-top: 2px; }
+  .foot { font-size: 32px; margin: 34px 0 0; border-top: 2px solid var(--grid); padding-top: 18px; }
+
+  /* network-design frames: one full-slide image each */
+  .slide.full { padding: 0; }
+  .slide.full img { width: 1920px; height: 1080px; display: block; }
+
+  /* memory slide */
+  .stages { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 24px; margin-top: 6px; }
+  .stages div { background: var(--orangebg); border-radius: 10px; padding: 12px 16px 14px; font-size: 28px;
+                line-height: 1.2; }
+  .stages b { display: block; font-size: 30px; margin-bottom: 6px; }
+  .stages b span { display: inline-flex; width: 40px; height: 40px; border-radius: 50%; background: #8a3a12;
+                   color: #fff; font-size: 26px; align-items: center; justify-content: center; margin-right: 10px; }
+
+  /* slides 7 and 10 */
+  ul.why { margin: 0; padding: 0; list-style: none; }
+  ul.why li { margin: 0 0 26px; padding-left: 40px; position: relative; font-size: 36px; }
+  ul.why li::before { content: ""; position: absolute; left: 0; top: 16px; width: 16px; height: 16px;
+                      border-radius: 50%; background: var(--orange); }
+  ol.next { margin: 60px 0 0; padding: 0; list-style: none; counter-reset: n; }
+  ol.next li { counter-increment: n; position: relative; padding-left: 96px; margin: 0 0 64px; font-size: 44px; }
+  ol.next li::before { content: counter(n); position: absolute; left: 0; top: -4px; width: 62px; height: 62px;
+                       border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700;
+                       font-size: 36px; display: flex; align-items: center; justify-content: center; }
+  ol.next li span { display: block; font-size: 32px; color: var(--ink2); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 ======================================================================================= -->
+<section class="slide" id="s1">
+  <h1>Three state variables, one subsurface</h1>
+  <p class="sub">Water in the pores sets the effective stress, and the stress sets the shear-wave speed.</p>
+  <svg width="1700" height="760" viewBox="0 0 1700 760">
+    <!-- column -->
+    <rect x="80" y="60" width="380" height="660" fill="#ffffff" stroke="var(--axis)" stroke-width="2"/>
+    <rect x="80" y="60" width="380" height="150" fill="var(--bluebg)"/>
+    <rect x="80" y="360" width="380" height="360" fill="#d3e5f8"/>
+    <line x1="40" y1="60" x2="500" y2="60" stroke="var(--ink)" stroke-width="4"/>
+    <text x="40" y="40" font-size="30" fill="var(--ink2)">ground surface</text>
+    <line x1="80" y1="360" x2="460" y2="360" stroke="var(--blue)" stroke-width="4"/>
+    <path d="M 270 336 l -16 -22 h 32 z" fill="var(--blue)"/>
+    <!-- labels on the column -->
+    <text x="110" y="128" font-size="34" font-weight="700">Soil moisture θ(z)</text>
+    <text x="110" y="172" font-size="30" fill="var(--ink2)">root zone, 0–1 m</text>
+    <text x="110" y="300" font-size="30" fill="var(--ink2)">unsaturated</text>
+    <text x="110" y="420" font-size="34" font-weight="700">Water table</text>
+    <text x="110" y="462" font-size="30" fill="var(--ink2)">1–30 m below ground</text>
+    <text x="110" y="560" font-size="30" fill="var(--ink2)">saturated:</text>
+    <text x="110" y="600" font-size="30" fill="var(--ink2)">pore-water pressure</text>
+    <!-- Vs profile -->
+    <line x1="600" y1="60" x2="600" y2="720" stroke="var(--axis)" stroke-width="2"/>
+    <line x1="600" y1="60" x2="1000" y2="60" stroke="var(--axis)" stroke-width="2"/>
+    <text x="600" y="40" font-size="30" fill="var(--ink2)">shear-wave speed →</text>
+    <path d="M 640 60 C 660 200, 690 330, 730 360 L 790 372 C 840 480, 900 600, 960 720"
+          fill="none" stroke="var(--orange)" stroke-width="5"/>
+    <text x="770" y="170" font-size="34" font-weight="700">Vs(z)</text>
+    <text x="770" y="212" font-size="30" fill="var(--ink2)">drops as the</text>
+    <text x="770" y="250" font-size="30" fill="var(--ink2)">table rises</text>
+    <!-- chain -->
+    <g font-size="34">
+      <rect x="1100" y="70" width="560" height="96" rx="10" fill="var(--bluebg)"/>
+      <text x="1130" y="130">rain, snowmelt, drainage</text>
+      <text x="1360" y="218" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="250" width="560" height="96" rx="10" fill="var(--bluebg)"/>
+      <text x="1130" y="310">water content, water table</text>
+      <text x="1360" y="398" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="430" width="560" height="96" rx="10" fill="var(--greybg)"/>
+      <text x="1130" y="490">pore pressure, effective stress</text>
+      <text x="1360" y="578" font-size="44" fill="var(--ink2)">↓</text>
+      <rect x="1100" y="610" width="560" height="96" rx="10" fill="var(--orangebg)"/>
+      <text x="1130" y="670">Vs, and seismic dv/v</text>
+    </g>
+  </svg>
+  <aside class="notes">The twin carries soil moisture in the root zone, the water-table depth, and
+  Vs through the effective stress. Debris flows need pore pressure at 0.5–3 m; liquefaction needs
+  the water table and Vs in the top tens of metres.</aside>
+</section>
+
+<!-- 2 ======================================================================================= -->
+<section class="slide" id="s2">
+  <h1>Seven sensors, seven different views</h1>
+  <p class="sub">Each one sees a different depth, area and time step.</p>
+  <table class="sensors">
+    <tr><th>Sensor</th><th>Measures</th><th>Depth seen</th><th>Area</th><th>Every</th><th>In the twin</th></tr>
+    <tr><td class="name">Soil probes<span>SNOTEL, 3 sites</span></td><td>permittivity</td><td>5–80 cm</td><td>a point</td><td>hour</td>
+        <td><span class="tag now">today</span></td></tr>
+    <tr><td class="name">SMAP<span>L-band radiometer</span></td><td>brightness temperature</td><td>top 5 cm</td>
+        <td>~40 km</td><td>2–3 days</td><td><span class="tag plan">off: forest</span></td></tr>
+    <tr><td class="name">GNSS reflections<span>GNSS-IR</span></td><td>reflected-signal phase</td><td>top 5 cm</td>
+        <td>~1,000 m²</td><td>day</td><td><span class="tag plan">planned</span></td></tr>
+    <tr><td class="name">NISAR<span>L-band radar</span></td><td>backscatter, phase</td><td>top few cm</td>
+        <td>200 m</td><td>6–12 days</td><td><span class="tag plan">planned</span></td></tr>
+    <tr><td class="name">Seismic noise<span>dv/v per band</span></td><td>velocity change</td><td>0.3–750 m, by frequency</td>
+        <td>km, between stations</td><td>day</td><td><span class="tag test">testing</span></td></tr>
+    <tr><td class="name">Wells</td><td>depth to water</td><td>the water table</td><td>a point</td>
+        <td>visit to hour</td><td><span class="tag now">today</span></td></tr>
+    <tr><td class="name">Stream gauges</td><td>discharge</td><td>whole basin</td><td>a basin</td>
+        <td>15 min</td><td><span class="tag now">scoring</span></td></tr>
+  </table>
+  <aside class="notes">Wells and stream gauges are missing from the first sketch; they are the only
+  sensors that constrain the water-table level today. SMAP: every corridor retrieval is flagged
+  "not recommended" (conifer vegetation water content), so the reference run goes without it; the
+  9 km product is a grid, the radiometer sees about 40 km. GNSS-IR: no operational producer found;
+  the algorithm assumes sparse vegetation; most corridor GNSS stations sit high on Rainier. NISAR:
+  the soil-moisture product is provisional, validated release planned for 2027; no retrieval over
+  urban areas or snow, flags over dense forest. Sources: README.</aside>
+</section>
+
+<!-- 3 ======================================================================================= -->
+<section class="slide" id="s3">
+  <h1>Most sensors see the top 5 cm. Slopes fail at 0.5–3 m.</h1>
+  <p class="sub">Depth each sensor sees. The grey band is where pore pressure triggers slope failure.</p>
+  <svg id="depthchart" width="1700" height="810" viewBox="0 0 1700 810"></svg>
+  <aside class="notes">Probes: SNOTEL depths 5–81 cm, at three high-elevation sites only. Wells:
+  median depth to water 7.6 m at 719 held-out wells. dv/v: the depth it sees is set by frequency.
+  Fundamental-mode phase kernels, Rayleigh and Love, on five 1-D profiles from the operator's stiff
+  reference (Vs30 487 m/s) to soft soil (100 m/s at the surface). The median depth falls from
+  50–240 m at 1 Hz to 2–13 m at 14 Hz. At 2–4 Hz, the band of the Rainier dv/v, the top metre holds
+  under 2 % of the sensitivity on every profile. At 8–16 Hz on the soft profiles it holds 3–21 %,
+  and the top 5 m holds 10–84 %; Love waves sit shallower than Rayleigh. In the twin's operator a
+  +0.1 change in root-zone θ moves 8–16 Hz dv/v by −0.04 to −2.1 %, negative under every model
+  choice tested (PR #375).</aside>
+</section>
+
+<!-- 4 ======================================================================================= -->
+<section class="slide" id="s4">
+  <h1>From raw data to one model state</h1>
+  <p class="sub">The first sketch, corrected, with what the hazards need from the product.</p>
+  <div class="flow">
+    <div></div>
+    <div class="hd">Soil probes</div><div class="hd">SMAP</div><div class="hd">GNSS-IR</div>
+    <div class="hd">Seismic noise</div><div class="hd">NISAR</div><div class="hd">Wells</div>
+    <div class="hd">Stream gauges</div>
+
+    <div class="rl">Raw data</div>
+    <div class="c">permittivity</div>
+    <div class="c">brightness temperature</div>
+    <div class="c">SNR of the reflected signal</div>
+    <div class="c">continuous seismograms</div>
+    <div class="c">backscatter and phase</div>
+    <div class="c">depth to water</div>
+    <div class="c">stage</div>
+
+    <div class="rl">Processing</div>
+    <div class="c">site calibration; factory error up to ±0.10 m³/m³</div>
+    <div class="c">L2 retrieval; L4 is a model analysis, not data</div>
+    <div class="c">SNR phase → θ; no operational producer</div>
+    <div class="c">dv/v per band; remove thermal and tectonic terms, keep their error</div>
+    <div class="c">three algorithms on one scene: one observation</div>
+    <div class="c">datum and quality control</div>
+    <div class="c">rating curve → discharge</div>
+
+    <div class="rl">Delivers</div>
+    <div class="c">θ at 5–81 cm, at a point</div>
+    <div class="c">θ, top 5 cm, ~40 km; flagged in forest</div>
+    <div class="c">θ, top 5 cm, ~1,000 m²</div>
+    <div class="c">Vs change: <span class="nw">15–90 m</span> at <span class="nw">2–4 Hz;</span> <span class="nw">2–18 m</span> at <span class="nw">8–16 Hz</span></div>
+    <div class="c">θ, top few cm, 200 m; provisional</div>
+    <div class="c">water-table level, at a point</div>
+    <div class="c">basin water balance</div>
+
+    <div></div>
+    <div class="state">
+      <div class="st"><b>One model state:</b> θ(z), water table and Vs(z). What the hazards need from it:</div>
+      <div class="req">
+        <div><b>Depth</b> pore pressure at 0.5–3 m (slopes); water table in the top 10 m, to within 1 m (liquefaction); Vs to 30 m (shaking)</div>
+        <div><b>Grid</b> 1–10 m where slopes fail (hollows are 10–50 m wide); 90 m–1 km for floods and liquefaction screening</div>
+        <div><b>Time step</b> hourly in storms, for slopes and floods; the seasonal high for liquefaction</div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Changes from the first sketch. SMAP measures brightness temperature (its radar
+  failed in July 2015), and L4 is a land-model analysis that already assimilates it, so the twin
+  takes L2. GNSS-IR reads soil moisture from the phase of the SNR interference pattern; no one
+  produces it operationally. dv/v-hydro is dv/v after the thermoelastic and tectonic terms are
+  removed. The error of those fitted terms, correlated in time, goes into the dv/v observation
+  error, and temperature and water storage move together over a Pacific Northwest season, so the
+  split is itself uncertain. A fitted rain or water-storage term stays in: the model predicts it.
+  Depth is set by frequency: median 15–90 m at 2–4 Hz and 2–18 m at 8–16 Hz (slide 3); above
+  8 Hz the twin's operator sees root-zone θ (PR #375).
+  NISAR's three algorithms work on the same scene, so they make one observation with correlated
+  errors, not three; the product is provisional until 2027. Wells and stream gauges are added:
+  they are the only sensors that fix the water-table level today. Sensors give volumetric water
+  content θ, not saturation; the model converts with porosity. Product box: depths, grid and time
+  step from docs/twin/index.qmd and the resolution-requirements page (commit b30dcf2): slopes start
+  in hollows 10–50 m wide at a 1–10 m generation scale; floods and liquefaction screening work at
+  90 m–1 km; liquefaction needs the seasonal-high water table to within 1 m.</aside>
+</section>
+
+<!-- 5 ======================================================================================= -->
+<section class="slide" id="s5">
+  <h1>Predict what each sensor sees, from one state</h1>
+  <p class="sub">Instead of turning every sensor into a saturation, the model forecasts each sensor's own measurement.</p>
+  <div class="cols">
+    <div>
+      <div class="colhead">First sketch</div>
+      <svg width="700" height="700" viewBox="0 0 700 700" id="arch-left"></svg>
+    </div>
+    <div>
+      <div class="colhead">Proposed</div>
+      <svg width="900" height="700" viewBox="0 0 900 700" id="arch-right"></svg>
+    </div>
+  </div>
+  <aside class="notes">The model carries depth: a 5 cm sensor moves the water table only through
+  the model's physics, with its own error. dv/v enters as dv/v-hydro, with the thermoelastic and
+  tectonic terms removed and their error kept in the observation error. A fitted rain or
+  water-storage term stays in, because the model predicts it. SMAP L4 is already a model
+  analysis.</aside>
+</section>
+
+<!-- 6 ======================================================================================= -->
+<section class="slide" id="s6">
+  <h1>Uncertainty-aware assimilation</h1>
+  <p class="sub">Every observation carries an error bar, the model runs as an ensemble, and the update weighs one against the other.</p>
+  <svg id="enkfcycle" width="1700" height="500" viewBox="0 0 1700 500"></svg>
+  <div class="steps">
+    <div><b>1 · Observation error</b>instrument, retrieval, footprint (a 5 cm probe for a 90 m cell), and the terms removed from dv/v</div>
+    <div><b>2 · Model error</b>each member draws its own weather, soil parameters and starting state</div>
+    <div><b>3 · Update</b>the ensemble moves toward the data by spread² / (spread² + error²), and its spread shrinks</div>
+    <div><b>4 · Probability</b>the share of members past the threshold, checked on wells the assimilation never saw</div>
+  </div>
+  <aside class="notes">The update is inverse-variance weighting, the rule for averaging two measurements
+  with different error bars. If the members spread as much as the observation error, the analysis
+  lands halfway; a well with a narrow error bar pulls the members almost onto it, a satellite with a
+  wide one barely moves them. The members also carry how variables vary together, so a well moves θ
+  where the members say the two move together. Observation error holds the instrument, the
+  retrieval, the footprint mismatch and, for dv/v-hydro, the error of the thermoelastic and tectonic
+  terms we removed. The drawing is a synthetic 20-member example: the 6 of 20 follows from where the
+  threshold is drawn, and is not a result.</aside>
+</section>
+
+<!-- 7 ======================================================================================= -->
+<section class="slide" id="s7">
+  <h1>Our uncertainties are poorly estimated</h1>
+  <p class="sub">The twin's 90 % range for the water table, checked at 719 wells it never assimilated.</p>
+  <svg id="coverage" width="1700" height="430" viewBox="0 0 1700 430"></svg>
+  <ul class="why">
+    <li>Ensemble spread 0.9 m; typical error 2.9 m. The range would need to be about 11 times wider.</li>
+    <li>Most of the error is a level offset the ensemble never samples. Observations are rescaled to
+        the model's own climate, so their absolute level never enters.</li>
+    <li>Soil-moisture probes (three in the corridor): about right at one, offset in level at one, probably too wide at one.</li>
+  </ul>
+  <aside class="notes">Run (iv): well-map start and linear drainage, 16 members, calendar 2025.
+  Coverage of mean ± 1.645 × spread: 30 % (reference run: 20 %). Adding a 2.64 m
+  representativeness error gives 65 % (60 %). At these wells the assimilation and the open loop score the
+  same: they sit 10 km blocks away from any assimilated well. Parameters (specific yield, drainage
+  time) are perturbed but never learned, and Vs downstream receives mean ± spread, not members.</aside>
+</section>
+
+<!-- network 1 ============================================================================ -->
+<section class="slide full" id="network-1" data-png="networks/network_1.png">
+  <img src="networks/network_1.png" alt="Soil-moisture probes">
+  <aside class="notes">Design calculation, not data: only the sensor locations are real. Three SNOTEL sites, all high on the mountain, remove 7 % of the prior variance of the soil-moisture anomaly over the zone and none of the water table's. Priors: Matérn, σ 0.03 and 8 km for soil moisture, σ 0.5 m and 12 km for the water table (src/models/observability.py). Errors are the nominal ones in STREAMS, discounted for revisit with the provisional memory times on the last frame.</aside>
+</section>
+
+<!-- network 2 ============================================================================ -->
+<section class="slide full" id="network-2" data-png="networks/network_2.png">
+  <img src="networks/network_2.png" alt="+ Wells">
+  <aside class="notes">One well in the zone has data in 2025–26, and that is a single field visit on 18 August 2025, so it adds nothing to the water table's change (0.00). The 4,513 older wells constrain the level, the baseline map, not how it moves through a storm season.</aside>
+</section>
+
+<!-- network 3 ============================================================================ -->
+<section class="slide full" id="network-3" data-png="networks/network_3.png">
+  <img src="networks/network_3.png" alt="+ River gauges">
+  <aside class="notes">Twelve USGS gauges, every 15 minutes. Here a gauge sees the basin-average water table, through baseflow, so each one constrains its whole basin weakly: the water-table share jumps to 0.35. That operator is a simplification; baseflow also depends on storage parameters we do not know.</aside>
+</section>
+
+<!-- network 4 ============================================================================ -->
+<section class="slide full" id="network-4" data-png="networks/network_4.png">
+  <img src="networks/network_4.png" alt="+ GNSS reflectometry">
+  <aside class="notes">Nine EarthScope stations with 2026 data, seven high on or near Rainier. GNSS-IR sees the top ~5 cm over about 1,000 m², daily, and assumes sparse vegetation (water content under 1.5 kg/m²), which the conifer forest breaks. Treated here as if it worked: soil moisture rises to 0.16.</aside>
+</section>
+
+<!-- network 5 ============================================================================ -->
+<section class="slide full" id="network-5" data-png="networks/network_5.png">
+  <img src="networks/network_5.png" alt="+ Seismic dv/v">
+  <aside class="notes">Six stations with dv/v today (Köpfli's daily series). At 4–8 Hz the kernel is ~8 km across and sits metres to tens of metres down, so here dv/v informs the water table only (0.35 to 0.37). In the synthetic OSSE of PR #375, adding dv/v to the wells made the water-table CRPS worse, 0.872 m against 0.620 m at 60 points (−40.7 %), mostly near stations. The write-up traces it to referencing, since dv/v is relative; an exploratory member-referenced run reached parity on level.</aside>
+</section>
+
+<!-- network 6 ============================================================================ -->
+<section class="slide full" id="network-5b" data-png="networks/network_5b.png">
+  <img src="networks/network_5b.png" alt="What if every seismic station had dv/v?">
+  <aside class="notes">All 45 stations in the zone, with the same kernel and errors as the six: the water-table share rises from 0.37 to 0.61. That is the largest single gain for the water table in this calculation, and it assumes dv/v is referenced in a way that helps, which the set-up tested in the #375 OSSE did not.</aside>
+</section>
+
+<!-- network 7 ============================================================================ -->
+<section class="slide full" id="network-6" data-png="networks/network_6.png">
+  <img src="networks/network_6.png" alt="+ SMAP">
+  <aside class="notes">SMAP at its 9 km grid (the ~40 km radiometer footprint drawn once), every 2–3 days, top ~5 cm. Nominally soil moisture rises to 0.69, but every retrieval over the corridor carries the 'not recommended' flag because of the forest, so the hatched bar is what SMAP would add if it worked here. The water table does not move.</aside>
+</section>
+
+<!-- network 8 ============================================================================ -->
+<section class="slide full" id="network-7" data-png="networks/network_7.png">
+  <img src="networks/network_7.png" alt="+ NISAR">
+  <aside class="notes">NISAR SME2 at 200 m, every ~6 days with both pass directions (12-day repeat per geometry), provisional until a validated release planned for 2027; dense forest is flagged and there is no retrieval over urban areas or snow. Nominally soil moisture reaches 0.96, but only the top few centimetres; the water table stays at 0.37. Variance removed is not resolution.</aside>
+</section>
+
+<!-- network 9 ============================================================================ -->
+<section class="slide full" id="network-8-time" data-png="networks/network_8_time.png">
+  <img src="networks/network_8_time.png" alt="How often each network looks">
+  <aside class="notes">Sampling in December 2025 against memory. 'Kept' is exp(−2 × revisit / memory), the share of the state's variance a perfect sample one revisit old still explains, and the maps multiply each network's weight by it. NISAR keeps 9 % for soil moisture, which forgets a storm in ~5 days; dv/v and the gauges keep nearly all of it for the water table, which remembers for ~120 days. Both memory times are provisional (TEMPORAL_TAU_DAYS). The well kept 0.00: no December visit.</aside>
+</section>
+
+<!-- 8 ======================================================================================= -->
+<section class="slide" id="s8">
+  <h1>From a weather forecast to a probability of failure</h1>
+  <p class="sub">Each model in the chain adds its own uncertainty, and each member keeps its identity from the rain to the factor of safety.</p>
+  <div class="chain">
+    <div class="lk"><b>Weather</b>ACE2 forecasts, rain downscaled to the Stage IV grid (~4 km)<i>spread: ACE2 members, or start dates read as members</i></div>
+    <div class="ar">→</div>
+    <div class="lk"><b>Water</b>θ(z), pore pressure and the water table, updated by every sensor<i>spread: soil parameters, starting state, missing physics</i></div>
+    <div class="ar">→</div>
+    <div class="lk"><b>Strength</b>friction angle φ′, cohesion c′ and root cohesion, which change after fires and earthquakes<i>spread: how much is lost, and how fast it returns</i></div>
+    <div class="ar">→</div>
+    <div class="lk out"><b>Failure</b>factor of safety FS for each member, cell and hour<i>P(failure) = share of members with FS &lt; 1</i></div>
+  </div>
+  <div class="lower">
+    <svg id="strength" width="940" height="350" viewBox="0 0 940 350"></svg>
+    <ul class="why sm">
+      <li>Strength is part of each member's state, with its own spread.</li>
+      <li>Burn-severity maps say where roots died. dv/v measures how much the ground softened in an
+          earthquake, and how fast it recovers.</li>
+      <li>How softening maps to strength is a model we have not tested.</li>
+      <li>Loss and recovery are not Gaussian (next slide).</li>
+    </ul>
+  </div>
+  <p class="small cap">December 2025 storm: the nine strength sets alone move the share of steep cells below FS 1 from 62 % to 40 %.</p>
+  <aside class="notes">Today the forecast uses one ACE2 series at Paradise, spread over the grid by
+  the PRISM pattern, so its spread is not ACE2's own (docs/twin/use-cases.qmd), and the forecast
+  results are held back until a panel review's findings are addressed. Members keep their identity
+  from the forcing to FS because the probability is a count over members; averaging first loses the
+  tail. Strength values today are placeholders (φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre).
+  In the north-east corridor runs of the December 2025 storm (lateral flow ×100), the nine sets
+  (φ′ 35, 38, 41° × root cohesion 4, 10, 20 kPa) moved the share of steep cells below FS 1 from 62 %
+  to 40 %, while the ranking of reported slides barely changed (AUC within 0.02). The strength
+  curves are a sketch: after a fire, dead roots rot while new roots grow, so root strength falls
+  for some years before it recovers; after an earthquake the ground softens at once and recovers
+  roughly with log time, as dv/v records show. Roadmap Phase 4 (#190) keeps this slow damage and
+  healing apart from seconds-scale liquefaction triggering (#145). One limit to say out loud: in
+  the first one to three years after a fire, debris flows are mostly runoff-generated (Staley et
+  al. 2017), and lower infiltration can raise FS in year one; this chain does not cover that
+  hazard. Code: draft PR #380.</aside>
+</section>
+
+<!-- 9 ======================================================================================= -->
+<section class="slide" id="s9">
+  <h1>Soil water is not always Gaussian</h1>
+  <p class="sub">The Kalman update assumes bell curves and straight-line links. Near saturation, where slopes fail, neither holds.</p>
+  <div class="dist">
+    <div>
+      <div class="dh">Water-table depth</div>
+      <svg id="dist1" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>Close to a bell curve, and wells measure it directly.</p>
+      <p class="m">Ensemble Kalman update, as it is</p>
+    </div>
+    <div>
+      <div class="dh">Soil water θ</div>
+      <svg id="dist2" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>Bounded by dry and saturated. In a storm the members pile up at saturation, and a bell curve
+         puts water where none fits.</p>
+      <p class="m">Transform to a bell curve, update, transform back</p>
+      <p class="t">Gaussian anamorphosis</p>
+    </div>
+    <div>
+      <div class="dh">Failure, history, damage</div>
+      <svg id="dist3" width="527" height="240" viewBox="0 0 527 240"></svg>
+      <p>FS &lt; 1 is a step. Wetting and drying follow different curves, so two histories can fit one dv/v.</p>
+      <p class="m">Particles for a small state per region, beside the ensemble Kalman update</p>
+      <p class="t">Rao–Blackwellized particle filter</p>
+    </div>
+  </div>
+  <p class="foot">Today the twin makes a Gaussian update and then clips θ to its bounds, so members pile up on the bound.</p>
+  <aside class="notes">The assimilation today is an ensemble square-root Kalman update (EnSRF), one observation at a time. After each
+  update it clips saturation to [wilting point, saturation] and the water table to the surface
+  (src/models/soil_state_enkf.py). Anamorphosis maps each variable through its ensemble's cumulative
+  distribution to a Gaussian, updates there, and maps back, so no member leaves the bounds; a logit of
+  effective saturation does the same with a fixed transform. For FS, wetting–drying hysteresis
+  (src/models/hysteresis.py) and damage and healing, the roadmap plans a Rao–Blackwellized particle
+  filter: a small particle ensemble per region for these variables, and the EnKF for the water table
+  and soil water given each particle (docs/probabilistic-nowcast-forecast-roadmap.md, Phase 4, #190,
+  after #198). The roadmap puts effective saturation in the particle part as well; where each
+  variable goes is still open. The curves are sketches, not data.</aside>
+</section>
+
+<!-- memory ================================================================================== -->
+<section class="slide" id="memory">
+  <h1>What does a slope remember?</h1>
+  <p class="sub">Each fades on its own clock. Which one sets the threshold may depend on the stage.</p>
+  <svg id="memchart" width="1700" height="550" viewBox="0 0 1700 550"></svg>
+  <div class="stages">
+    <div><b><span>1</span>0–3 years after a fire</b>Runoff-generated debris flows from short rain bursts (Staley et al. 2017).</div>
+    <div><b><span>2</span>3–10 years</b>Roots are weakest. Storm totals on wet soil: antecedent θ should matter most.</div>
+    <div><b><span>3</span>Decades</b>Roots regrow. The season and the water table set the threshold again.</div>
+  </div>
+  <p class="small cap">A hypothesis to test, not a result. After an earthquake the ground is weakest at once and heals in log time, which dv/v records.</p>
+  <aside class="notes">The bars start at the event that sets each memory (a storm, a fire, an
+  earthquake) and fade where it is gone; they are ranges from sources, drawn as sketches, not fits.
+  Soil water θ and the water table: the provisional memory times of the design calculation, 5 and
+  120 days (TEMPORAL_TAU_DAYS in src/models/observability.py). Pore pressure from a storm: hours to
+  days, our expectation, not measured here. The wetting or drying branch (hysteresis,
+  src/models/hysteresis.py) holds until the next reversal. Repellency: 1–4 years in the #122 audit;
+  the memory chapter (03c) gives about 2–4, up to about 6. Root cohesion: lowest about 3–10 years
+  after the trees die (Sidle 1992, via the #134 audit), 2–25 kPa before a fire in Pacific Northwest
+  conifer forest (Schmidt et al. 2001). Earthquake damage heals roughly linearly in log time, days
+  to years (03c; Illien et al. 2025; Wang et al. 2021). In the first years after a fire, debris
+  flows are mostly runoff-generated (Staley et al. 2017), and the twin's bucket has no Hortonian
+  runoff (#132). How we would test the stages: rainfall thresholds for failure split by years since
+  fire and by the twin's antecedent θ, and dv/v for damage after earthquakes. In the scaffold (draft
+  PR #380) root cohesion, repellency and damage are member states in src/models/strength_state.py.</aside>
+</section>
+
+<!-- 10 ====================================================================================== -->
+<section class="slide" id="s10">
+  <h1>Next</h1>
+  <ol class="next">
+    <li>Carry every ensemble member to Vs and the factor of safety
+        <span>a probability of failure needs members, not a mean and a spread</span></li>
+    <li>Learn soil parameters and the level offset from wells and streams
+        <span>an iterative ensemble smoother over a season</span></li>
+    <li>Check every range on wells the model never saw
+        <span>a 90 % range must contain 90 % of them before we show a probability</span></li>
+    <li>Add sensors that see 0.5–3 m
+        <span>soil-moisture profiles and wells; dv/v above 8 Hz, where soft soil holds it near the surface</span></li>
+  </ol>
+</section>
+
+</div>
+<div id="bar"><a href="#" id="prev">←</a> <span id="num"></span> <a href="#" id="next">→</a> · <a id="png" href="png/slide_1.png" download>PNG of this slide</a></div>
+
+<script>
+// ---- slide 3: depth chart -----------------------------------------------------------------
+(function () {
+  const svg = document.getElementById("depthchart");
+  const NS = "http://www.w3.org/2000/svg";
+  const top = 120, bot = 660, dmin = 0.01, dmax = 300;
+  const y = d => top + (Math.log10(d) - Math.log10(dmin)) / (Math.log10(dmax) - Math.log10(dmin)) * (bot - top);
+  const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+  const x0 = 230, x1 = 1690;
+  // hazard band 0.5-3 m
+  el("rect", {x: x0, y: y(0.5), width: x1 - x0, height: y(3) - y(0.5), fill: "#ececec"});
+  // grid and axis
+  [[0.01, "1 cm"], [0.1, "10 cm"], [1, "1 m"], [10, "10 m"], [100, "100 m"]].forEach(([d, s]) => {
+    el("line", {x1: x0, x2: x1, y1: y(d), y2: y(d), stroke: "#e7e7e7", "stroke-width": 2});
+    el("text", {x: x0 - 22, y: y(d) + 10, "text-anchor": "end", "font-size": 30, fill: "#666666"}, s);
+  });
+  el("text", {x: x0 - 22, y: top - 34, "text-anchor": "end", "font-size": 30, fill: "#666666"}, "depth");
+  el("text", {x: 690, y: y(1.25) + 10, "text-anchor": "middle", "font-size": 28, fill: "#666666"},
+     "slope failure, 0.5–3 m");
+  // sensor columns
+  const cols = ["Soil probes", "SMAP", "GNSS-IR", "NISAR", "Wells"];
+  const cx = i => 320 + i * 185;
+  cols.forEach((c, i) => el("text", {x: cx(i), y: top - 34, "text-anchor": "middle", "font-size": 31,
+      "font-weight": 700}, c));
+  const BLUE = "#257de0", ORANGE = "#f47230", W = 74;
+  const bar = (i, d0, d1, fill, op) => el("rect", {x: cx(i) - W / 2, y: y(d0), width: W,
+      height: y(d1) - y(d0), rx: 6, fill, "fill-opacity": op === undefined ? 1 : op});
+  // probes: the six SNOTEL depths, 5-81 cm
+  el("line", {x1: cx(0), x2: cx(0), y1: y(0.05), y2: y(0.81), stroke: BLUE, "stroke-width": 3});
+  [0.05, 0.1, 0.2, 0.51, 0.61, 0.81].forEach(d => el("circle", {cx: cx(0), cy: y(d), r: 9, fill: BLUE, stroke: "#fff", "stroke-width": 2}));
+  // surface sensors: 0-5 cm (drawn from 1 cm, the top of the log axis)
+  [1, 2, 3].forEach(i => bar(i, 0.01, 0.05, BLUE));
+  // wells: the water table, 1-30 m, with the median of the held-out wells
+  bar(4, 1, 30, ORANGE, 0.3);
+  el("circle", {cx: cx(4), cy: y(7.6), r: 13, fill: ORANGE, stroke: "#fff", "stroke-width": 3});
+  el("text", {x: cx(4) + 26, y: y(7.6) + 10, "font-size": 28, fill: "#666666"}, "7.6 m");
+  // dv/v: depth against frequency. scripts/dvv_operator_sensitivity.py (PR #375): envelope over
+  // five profiles and Rayleigh + Love; [f Hz, 5 % depth, 95 % depth, median depth low, high]
+  const DV = [[1.122, 7.71, 754, 48.4, 236], [1.414, 6.02, 612, 35.9, 179], [1.782, 4.69, 402, 26.3, 213],
+              [2.245, 3.55, 248, 19.4, 128], [2.828, 2.53, 175, 14.4, 86.4], [3.564, 1.77, 137, 10.7, 64.8],
+              [4.490, 1.23, 108, 7.92, 50.9], [5.657, 0.838, 83.9, 5.86, 39.9], [7.127, 0.574, 64.4, 4.27, 30.9],
+              [8.980, 0.396, 48.5, 3.12, 23.5], [11.31, 0.281, 36.0, 2.33, 17.8], [14.25, 0.250, 26.9, 1.63, 13.5]];
+  const p0 = 1180, p1 = 1660, fmin = 1, fmax = 16;
+  const X = f => p0 + Math.log(f / fmin) / Math.log(fmax / fmin) * (p1 - p0);
+  const yc = d => y(Math.min(Math.max(d, dmin), dmax));
+  const band = (lo, hi, fill, op) => {
+    const pts = DV.map(r => `${X(r[0])},${yc(r[lo])}`).concat(DV.slice().reverse().map(r => `${X(r[0])},${yc(r[hi])}`));
+    el("polygon", {points: pts.join(" "), fill, "fill-opacity": op});
+  };
+  [2, 4, 8].forEach(f => el("line", {x1: X(f), x2: X(f), y1: top, y2: bot, stroke: "#e7e7e7", "stroke-width": 2}));
+  band(1, 2, ORANGE, 0.3);
+  band(3, 4, ORANGE, 1);
+  el("line", {x1: p0, x2: p1, y1: bot, y2: bot, stroke: "#c2c2c2", "stroke-width": 2});
+  [1, 2, 4, 8, 16].forEach(f => el("text", {x: X(f), y: bot + 34, "text-anchor": "middle", "font-size": 28,
+      fill: "#666666"}, f === 16 ? "16 Hz" : String(f)));
+  el("text", {x: (p0 + p1) / 2, y: top - 34, "text-anchor": "middle", "font-size": 31, "font-weight": 700},
+     "Seismic dv/v, by frequency");
+  // caption
+  el("text", {x: x0, y: 750, "font-size": 28, fill: "#666666"},
+     "dv/v: the pale band holds 90 % of the sensitivity, the dark band its median depth (five soil profiles, two wave types).");
+  el("text", {x: x0, y: 792, "font-size": 30},
+     "Top metre: under 2 % of the dv/v sensitivity at 2–4 Hz; 2–21 % at 8–16 Hz, the most on soft soil.");
+})();
+
+// ---- slide 5: architecture ------------------------------------------------------------------
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  function draw(id, f) { const svg = document.getElementById(id);
+    const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+      for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+    f(el); }
+  const arrowDefs = el => { const d = el("defs", {}); d.innerHTML =
+    '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">' +
+    '<path d="M0,0 L10,5 L0,10 z" fill="#9c9c9c"/></marker>'; };
+  // left: five pipelines, each ending in a saturation
+  draw("arch-left", el => {
+    arrowDefs(el);
+    const rows = ["Probes", "SMAP", "GNSS-IR", "Seismic", "NISAR"];
+    rows.forEach((r, i) => {
+      const yy = 30 + i * 118;
+      el("rect", {x: 0, y: yy, width: 220, height: 84, rx: 10, fill: "#f3f3f3"});
+      el("text", {x: 110, y: yy + 54, "text-anchor": "middle", "font-size": 31}, r);
+      el("line", {x1: 230, y1: yy + 42, x2: 360, y2: yy + 42, stroke: "#9c9c9c", "stroke-width": 3, "marker-end": "url(#ah)"});
+      el("rect", {x: 370, y: yy, width: 300, height: 84, rx: 10, fill: "#eaf2fc"});
+      el("text", {x: 520, y: yy + 54, "text-anchor": "middle", "font-size": 31}, "saturation");
+    });
+    el("text", {x: 0, y: 680, "font-size": 30, fill: "#666666"}, "five separate answers at five depths");
+  });
+  // right: one state in the centre, operators to each sensor
+  draw("arch-right", el => {
+    arrowDefs(el);
+    el("rect", {x: 0, y: 160, width: 330, height: 300, rx: 14, fill: "#eaf2fc", stroke: "#257de0", "stroke-width": 3});
+    [["Model state", 215, 36, 700], ["θ(z), water table, Vs(z)", 270, 28, 400], ["90 m, hourly", 320, 28, 400],
+     ["an ensemble", 370, 28, 400]].forEach(([t, yy, fs, fw]) =>
+      el("text", {x: 165, y: yy, "text-anchor": "middle", "font-size": fs, "font-weight": fw}, t));
+    const outs = ["brightness temperature", "reflection phase", "backscatter, phase", "dv/v per band",
+                  "depth to water", "streamflow"];
+    outs.forEach((o, i) => {
+      const yy = 10 + i * 104;
+      el("line", {x1: 340, y1: 310, x2: 470, y2: yy + 40, stroke: "#9c9c9c", "stroke-width": 3, "marker-end": "url(#ah)"});
+      el("rect", {x: 480, y: yy, width: 420, height: 80, rx: 10, fill: "#f3f3f3"});
+      el("text", {x: 500, y: yy + 51, "font-size": 30}, o);
+    });
+    el("text", {x: 0, y: 680, "font-size": 30, fill: "#666666"},
+       "compare each with its data, then update the state");
+  });
+})();
+
+// ---- slide 7: coverage chart ----------------------------------------------------------------
+(function () {
+  const svg = document.getElementById("coverage"), NS = "http://www.w3.org/2000/svg";
+  const el = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+  const x0 = 560, x1 = 1640, X = p => x0 + p / 100 * (x1 - x0);
+  [0, 25, 50, 75, 100].forEach(p => {
+    el("line", {x1: X(p), x2: X(p), y1: 20, y2: 330, stroke: "#e7e7e7", "stroke-width": 2});
+    el("text", {x: X(p), y: 375, "text-anchor": "middle", "font-size": 30, fill: "#666666"}, p + " %");
+  });
+  const rows = [["should be", 90, "#c2c2c2"], ["well-map start", 30, "#f47230"], ["reference run", 20, "#f47230"]];
+  rows.forEach(([lab, v, c], i) => {
+    const yy = 40 + i * 96;
+    el("text", {x: x0 - 24, y: yy + 46, "text-anchor": "end", "font-size": 34}, lab);
+    el("rect", {x: x0, y: yy + 6, width: X(v) - x0, height: 62, rx: 4, fill: c});
+    el("text", {x: X(v) + 16, y: yy + 50, "font-size": 34, "font-weight": 700}, v + " %");
+  });
+  el("text", {x: x0, y: 420, "font-size": 30, fill: "#666666"}, "share of held-out wells inside the 90 % range");
+})();
+
+// ---- shared helpers for the schematics on slides 6, 8 and 9 ---------------------------------
+// A seeded generator, so every render draws the same synthetic members.
+function seeded(seed) {
+  let s = seed | 0;
+  const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  return {rnd, gauss};
+}
+function svgDraw(id) {
+  const svg = document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+  return (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+}
+const HALO = {stroke: "#ffffff", "stroke-width": 7, "paint-order": "stroke", "stroke-linejoin": "round"};
+
+// ---- slide 6: the assimilation cycle (synthetic members) -------------------------------------
+(function () {
+  const el = svgDraw("enkfcycle"), {gauss} = seeded(20261210);
+  const N = 20, K = 240, NOW = 150;
+  const base = k => 0.40 + 0.06 * Math.sin(k / 24);                         // the true path, past
+  const storm = k => k <= NOW ? 0 : 0.28 * Math.exp(-0.5 * ((k - 196) / 17) ** 2);
+  const OBS = [[35, 0.10, "satellite"], [80, 0.022, "well"], [120, 0.05, "probe"]];
+  const amp = Array.from({length: N}, () => Math.exp(0.5 * gauss()));       // each member's storm
+  let x = Array.from({length: N}, () => base(0) + 0.10 * gauss());
+  const path = x.map(v => [[0, v]]);
+  const obsDrawn = [];
+  for (let k = 1; k < K; k++) {
+    x = x.map((v, i) => k <= NOW
+      ? v + base(k) - base(k - 1) + 0.009 * gauss()
+      : v + amp[i] * (storm(k) - storm(k - 1)) + 0.006 * gauss());
+    x.forEach((v, i) => path[i].push([k, v]));
+    const ob = OBS.find(o => o[0] === k);
+    if (ob) {                                    // perturbed-observation ensemble Kalman update
+      const r = ob[1], yv = base(k) + 0.5 * r;
+      const m = x.reduce((a, b) => a + b, 0) / N;
+      const v2 = x.reduce((a, b) => a + (b - m) ** 2, 0) / (N - 1);
+      const g = v2 / (v2 + r * r);
+      x = x.map(v => v + g * (yv + r * gauss() - v));
+      x.forEach((v, i) => path[i].push([k, v]));
+      obsDrawn.push([k, yv, r, ob[2]]);
+    }
+  }
+  // threshold drawn between the 6th and 7th highest forecast peaks: 6 of 20 cross it
+  const peaks = path.map(p => Math.max(...p.filter(q => q[0] > NOW).map(q => q[1])));
+  const sorted = peaks.slice().sort((a, b) => b - a), thr = (sorted[5] + sorted[6]) / 2;
+  const all = path.flat().map(q => q[1]).concat(obsDrawn.flatMap(o => [o[1] - o[2], o[1] + o[2]]));
+  const vmin = Math.min(...all), vmax = Math.max(...all);
+  const x0 = 110, x1 = 1640, yt = 84, yb = 400;
+  const X = k => x0 + k / (K - 1) * (x1 - x0), Y = v => yb - (v - vmin) / (vmax - vmin) * (yb - yt);
+  el("rect", {x: X(NOW), y: yt - 20, width: x1 - X(NOW), height: yb - yt + 40, fill: "#f3f3f3"});
+  el("line", {x1: x0, x2: x1, y1: yb + 20, y2: yb + 20, stroke: "#c2c2c2", "stroke-width": 2});
+  el("line", {x1: X(NOW), x2: X(NOW), y1: yt - 20, y2: yb + 20, stroke: "#191919", "stroke-width": 2,
+              "stroke-dasharray": "8 6"});
+  el("text", {x: X(NOW), y: yb + 56, "text-anchor": "middle", "font-size": 28, fill: "#666666"}, "now");
+  el("text", {x: x1, y: yb + 56, "text-anchor": "end", "font-size": 28, fill: "#666666"}, "time →");
+  el("text", {x: 40, y: (yt + yb) / 2, "text-anchor": "middle", "font-size": 28, fill: "#666666",
+              transform: `rotate(-90 40 ${(yt + yb) / 2})`}, "pore pressure →");
+  el("text", {x: (x0 + X(NOW)) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
+     "past: the assimilation pulls the members toward each observation");
+  el("text", {x: (X(NOW) + x1) / 2, y: 32, "text-anchor": "middle", "font-size": 30, "font-weight": 700},
+     "forecast: each member's weather");
+  el("line", {x1: X(NOW), x2: x1, y1: Y(thr), y2: Y(thr), stroke: "#191919", "stroke-width": 3,
+              "stroke-dasharray": "14 8"});
+  el("text", Object.assign({x: X(NOW) + 14, y: Y(thr) - 14, "font-size": 28}, HALO),
+     "failure threshold");
+  path.forEach((p, i) => {
+    const past = p.filter(q => q[0] <= NOW), fut = p.filter(q => q[0] >= NOW);
+    const pts = a => a.map(q => `${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join(" ");
+    el("polyline", {points: pts(past), fill: "none", stroke: "#257de0", "stroke-width": 2.5, "stroke-opacity": 0.55});
+    const hit = peaks[i] > thr;
+    el("polyline", {points: pts(fut), fill: "none", stroke: hit ? "#f47230" : "#257de0",
+                    "stroke-width": hit ? 3 : 2.5, "stroke-opacity": hit ? 0.95 : 0.55});
+  });
+  obsDrawn.forEach(([k, yv, r, lab]) => {
+    const xx = X(k);
+    el("line", {x1: xx, x2: xx, y1: Y(yv - r), y2: Y(yv + r), stroke: "#191919", "stroke-width": 4});
+    [yv - r, yv + r].forEach(v => el("line", {x1: xx - 12, x2: xx + 12, y1: Y(v), y2: Y(v), stroke: "#191919", "stroke-width": 4}));
+    el("circle", {cx: xx, cy: Y(yv), r: 10, fill: "#191919", stroke: "#ffffff", "stroke-width": 3});
+    el("text", Object.assign({x: xx, y: Math.min(Y(yv - r) + 40, yb + 14), "text-anchor": "middle",
+                              "font-size": 28, fill: "#666666"}, HALO), lab);
+  });
+  el("text", {x: x0, y: 494, "font-size": 28, fill: "#666666"}, "Sketch: 20 synthetic members, not data.");
+  el("text", {x: x1, y: 494, "text-anchor": "end", "font-size": 30, "font-weight": 700},
+     `${peaks.filter(p => p > thr).length} of ${N} members cross it: P(failure) = ${Math.round(100 * peaks.filter(p => p > thr).length / N)} %`);
+})();
+
+// ---- slide 8: strength through a fire and an earthquake (synthetic members) -------------------
+(function () {
+  const el = svgDraw("strength"), {gauss} = seeded(7);
+  const x0 = 90, x1 = 900, yt = 40, yb = 300, T = 12, TF = 1.0, TE = 7.2;
+  const X = t => x0 + t / T * (x1 - x0), Y = s => yb - (s - 0.45) / (1.05 - 0.45) * (yb - yt);
+  el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  el("line", {x1: x0, x2: x0, y1: yt - 10, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  el("text", {x: 50, y: (yt + yb) / 2, "text-anchor": "middle", "font-size": 28, fill: "#666666",
+              transform: `rotate(-90 50 ${(yt + yb) / 2})`}, "strength");
+  el("text", {x: x1, y: yb + 36, "text-anchor": "end", "font-size": 28, fill: "#666666"}, "years →");
+  el("text", {x: x0, y: yb + 36, "font-size": 28, fill: "#666666"}, "Sketch, not data.");
+  [TF, TE].forEach(t => el("line", {x1: X(t), x2: X(t), y1: yt - 10, y2: yb, stroke: "#191919",
+                                    "stroke-width": 2, "stroke-dasharray": "8 6"}));
+  for (let m = 0; m < 10; m++) {
+    const wf = 0.42 * (1 + 0.25 * gauss()), k1 = 0.8 * Math.exp(0.2 * gauss()), k2 = 0.25 * Math.exp(0.3 * gauss());
+    const ae = 0.26 * (1 + 0.3 * gauss()), tau = 0.03 * Math.exp(0.5 * gauss());
+    const pts = [];
+    for (let t = 0; t <= T + 1e-9; t += 0.02) {
+      let s = 1;
+      if (t > TF) { const d = t - TF; s -= wf * (1 - (Math.exp(-k1 * d) + 1 - Math.exp(-k2 * d))); }
+      if (t > TE) { const d = t - TE; s -= ae * Math.max(0, 1 - Math.log(1 + d / tau) / Math.log(1 + 25 / tau)); }
+      pts.push(`${X(t).toFixed(1)},${Y(s).toFixed(1)}`);
+    }
+    el("polyline", {points: pts.join(" "), fill: "none", stroke: "#257de0", "stroke-width": 2.5, "stroke-opacity": 0.6});
+  }
+  el("text", Object.assign({x: X(TF) + 14, y: yb - 54, "font-size": 28}, HALO), "fire: roots rot,");
+  el("text", Object.assign({x: X(TF) + 14, y: yb - 18, "font-size": 28}, HALO), "new roots grow");
+  el("text", Object.assign({x: X(TE) + 26, y: yb - 54, "font-size": 28}, HALO), "earthquake: sudden");
+  el("text", Object.assign({x: X(TE) + 26, y: yb - 18, "font-size": 28}, HALO), "loss, log-time recovery");
+})();
+
+// ---- slide 9: three distributions (sketches) -------------------------------------------------
+(function () {
+  const W = 527, x0 = 14, x1 = 513, yb = 190, yt = 34;
+  const X = u => x0 + u * (x1 - x0);
+  const grid = Array.from({length: 401}, (_, i) => i / 400);
+  const npdf = (u, m, s) => Math.exp(-0.5 * ((u - m) / s) ** 2) / (s * Math.sqrt(2 * Math.PI));
+  function curve(el, f, hmax, attrs, from, to) {
+    const us = grid.filter(u => u >= (from ?? 0) && u <= (to ?? 1));
+    const Y = v => yb - v / hmax * (yb - yt);
+    const pts = us.map(u => `${X(u).toFixed(1)},${Y(f(u)).toFixed(1)}`);
+    if (attrs.fill && attrs.fill !== "none")
+      pts.unshift(`${X(us[0]).toFixed(1)},${yb}`), pts.push(`${X(us[us.length - 1]).toFixed(1)},${yb}`);
+    el(attrs.fill && attrs.fill !== "none" ? "polygon" : "polyline", Object.assign({points: pts.join(" ")}, attrs));
+  }
+  const axis = (el, lab) => {
+    el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+    el("text", {x: x1, y: yb + 38, "text-anchor": "end", "font-size": 28, fill: "#666666"}, lab);
+  };
+  // 1: water-table depth, a bell curve
+  { const el = svgDraw("dist1"), f = u => npdf(u, 0.5, 0.13), h = f(0.5) * 1.05;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2});
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4});
+    axis(el, "depth to water →"); }
+  // 2: soil water, piled against saturation; the moment-matched bell spills past it
+  { const el = svgDraw("dist2"), a = 0.08, b = 0.62;
+    const f = u => (u >= a && u <= b) ? 4 * (u - a) ** 3 / (b - a) ** 4 : 0;
+    const mu = a + 0.8 * (b - a), sd = (b - a) * Math.sqrt(4 / 6 - 16 / 25);
+    const g = u => npdf(u, mu, sd), h = f(b) * 1.08;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2}, a, b);
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4}, a, b);
+    el("line", {x1: X(b), x2: X(b), y1: yb, y2: yb - (yb - yt) * f(b) / h, stroke: "#257de0", "stroke-width": 4});
+    curve(el, g, h, {fill: "#f47230", "fill-opacity": 0.45}, b, 1);
+    curve(el, g, h, {fill: "none", stroke: "#f47230", "stroke-width": 3, "stroke-dasharray": "10 7"});
+    el("line", {x1: X(b), x2: X(b), y1: yt - 30, y2: yb, stroke: "#191919", "stroke-width": 3});
+    el("text", {x: X(b) - 10, y: yt - 8, "text-anchor": "end", "font-size": 28}, "saturated");
+    el("text", Object.assign({x: X(b) + 12, y: yb - 74, "font-size": 28, fill: "#8a3a12"}, HALO), "bell curve");
+    el("text", Object.assign({x: X(b) + 12, y: yb - 40, "font-size": 28, fill: "#8a3a12"}, HALO), "spills over");
+    axis(el, "θ →"); }
+  // 3: two histories that fit one dv/v
+  { const el = svgDraw("dist3"), f = u => 0.55 * npdf(u, 0.30, 0.075) + 0.45 * npdf(u, 0.70, 0.085);
+    const h = f(0.30) * 1.1;
+    curve(el, f, h, {fill: "#257de0", "fill-opacity": 0.2});
+    curve(el, f, h, {fill: "none", stroke: "#257de0", "stroke-width": 4});
+    el("text", {x: X(0.30), y: yt - 8, "text-anchor": "middle", "font-size": 28}, "wetting");
+    el("text", {x: X(0.70), y: yt + 26, "text-anchor": "middle", "font-size": 28}, "drying");
+    axis(el, "θ for one dv/v →"); }
+})();
+
+// ---- memory slide: how long each candidate memory lasts (log time) ---------------------------
+(function () {
+  const el = svgDraw("memchart");
+  const Hr = 1, Dy = 24, Wk = 168, Mo = 730, Yr = 8766;
+  const t0 = 1 / 6, t1 = 40 * Yr, x0 = 470, x1 = 1690;
+  const X = t => x0 + (Math.log10(t) - Math.log10(t0)) / (Math.log10(t1) - Math.log10(t0)) * (x1 - x0);
+  const BLUE = "#257de0", ORANGE = "#f47230", GREY = "#666666";
+  const defs = el("defs", {});
+  let gid = 0;
+  // a bar from the event (left edge) whose opacity follows stops [[t, opacity], ...]
+  const bar = (y, col, stops) => {
+    const id = "mg" + (gid++);
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+    g.setAttribute("id", id); g.setAttribute("gradientUnits", "userSpaceOnUse");
+    g.setAttribute("x1", x0); g.setAttribute("x2", x1); g.setAttribute("y1", 0); g.setAttribute("y2", 0);
+    stops.forEach(([t, o]) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+      s.setAttribute("offset", ((X(t) - x0) / (x1 - x0)).toFixed(4)); s.setAttribute("stop-color", col);
+      s.setAttribute("stop-opacity", o); g.appendChild(s); });
+    defs.appendChild(g);
+    el("rect", {x: x0, y: y - 9, width: x1 - x0, height: 18, rx: 9, fill: `url(#${id})`});
+  };
+  const top = 88, row = 52;
+  const yr = i => top + i * row + (i >= 4 ? 8 : 0) + (i >= 7 ? 8 : 0);
+  // stage brackets after a fire, across the top
+  [[t0, 3 * Yr, "1"], [3 * Yr, 10 * Yr, "2"], [10 * Yr, t1, "3"]].forEach(([a, b, n]) => {
+    el("line", {x1: X(a) + 3, x2: X(b) - 3, y1: 30, y2: 30, stroke: "#8a3a12", "stroke-width": 3});
+    [a, b].forEach(t => el("line", {x1: X(t) + (t === a ? 3 : -3), x2: X(t) + (t === a ? 3 : -3), y1: 22, y2: 38,
+      stroke: "#8a3a12", "stroke-width": 3}));
+    const cx = n === "1" ? X(3 * Yr) - 40 : (X(a) + X(b)) / 2;
+    el("circle", {cx, cy: 30, r: 19, fill: "#8a3a12"});
+    el("text", {x: cx, y: 39, "text-anchor": "middle", "font-size": 26, "font-weight": 700, fill: "#ffffff"}, n);
+  });
+  el("text", {x: x0 - 20, y: 40, "text-anchor": "end", "font-size": 28, fill: "#8a3a12", "font-weight": 700},
+     "stage after a fire");
+  [3 * Yr, 10 * Yr].forEach(t => el("line", {x1: X(t), x2: X(t), y1: 46, y2: yr(6) + 14, stroke: "#d9b9a6",
+     "stroke-width": 2, "stroke-dasharray": "6 6"}));
+  // time axis
+  const yb = yr(7) + 30;
+  el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  [[Hr, "1 hour"], [Dy, "1 day"], [Wk, "1 week"], [Mo, "1 month"], [Yr, "1 year"], [10 * Yr, "10 years"]].forEach(([t, s]) => {
+    el("line", {x1: X(t), x2: X(t), y1: 52, y2: yb, stroke: "#eeeeee", "stroke-width": 2});
+    el("line", {x1: X(t), x2: X(t), y1: yb, y2: yb + 10, stroke: "#c2c2c2", "stroke-width": 2});
+    el("text", {x: X(t), y: yb + 36, "text-anchor": "middle", "font-size": 28, fill: GREY}, s);
+  });
+  el("text", {x: x0 - 20, y: yb + 36, "text-anchor": "end", "font-size": 28, fill: GREY}, "time after the event");
+  // rows: label, colour, opacity stops, note, where the note goes
+  const R = [
+    ["pore pressure from a storm", BLUE, [[t0, 1], [Dy, 1], [3 * Dy, 0]], "hours to days"],
+    ["antecedent soil water θ", BLUE, [[t0, 1], [5 * Dy, 1], [21 * Dy, 0]], "~5 days (provisional)"],
+    ["water table", BLUE, [[t0, 1], [120 * Dy, 1], [Yr, 0]], "~120 days (provisional)"],
+    ["wetting or drying branch", BLUE, [[t0, 1], [Mo, 1], [6 * Mo, 0]], "until the next reversal"],
+    ["water repellency (fire)", ORANGE, [[t0, 1], [Yr, 1], [4 * Yr, 0.35], [6 * Yr, 0]], "1–4 years, up to ~6"],
+    ["root cohesion loss (fire)", ORANGE, [[t0, 0.12], [Yr, 0.3], [3 * Yr, 1], [10 * Yr, 1], [30 * Yr, 0]], "lowest 3–10 years after the trees die"],
+    ["earthquake damage", ORANGE, [[t0, 1], [Dy, 1], [5 * Yr, 0]], "heals in log time, days to years"],
+  ];
+  R.forEach(([lab, col, stops, note], i) => {
+    const y = yr(i);
+    el("text", {x: x0 - 20, y: y + 10, "text-anchor": "end", "font-size": 30}, lab);
+    bar(y, col, stops);
+    el("text", {x: x0 + 6, y: y - 17, "font-size": 28, fill: GREY}, note);
+  });
+  // forcing: the rain that does the triggering, at its own time scales
+  const yf = yr(7);
+  el("text", {x: x0 - 20, y: yf + 10, "text-anchor": "end", "font-size": 30}, "the rain itself");
+  [[0.25, "15-min burst"], [2 * Dy, "storm"], [4 * Mo, "wet season"], [4 * Yr, "wet or dry years"]].forEach(([t, s], k) => {
+    el("circle", {cx: X(t), cy: yf, r: 10, fill: GREY});
+    el("text", Object.assign({x: Math.max(X(t), x0 + 80), y: yf - 18, "text-anchor": "middle", "font-size": 28,
+       fill: GREY}, HALO), s);
+  });
+  // group labels
+  [["water", BLUE, 0, 3], ["strength", ORANGE, 4, 6]].forEach(([g, c, a, b]) => {
+    const ym = (yr(a) + yr(b)) / 2;
+    el("text", {x: 18, y: ym, "text-anchor": "middle", "font-size": 28, "font-weight": 700, fill: c,
+       transform: `rotate(-90 18 ${ym})`}, g);
+  });
+})();
+
+// ---- viewer -----------------------------------------------------------------------------------
+(function () {
+  const q = new URLSearchParams(location.search);
+  const slides = [...document.querySelectorAll(".slide")];
+  let i = Math.min(Math.max(parseInt(q.get("s") || "1", 10), 1), slides.length) - 1;
+  const stage = document.getElementById("stage"), exportMode = q.get("export") === "1";
+  if (exportMode) document.body.classList.add("export");
+  function show() {
+    slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    document.getElementById("num").textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById("png").href = `png/slide_${i + 1}.png`;
+    if (!exportMode) history.replaceState(null, "", `?s=${i + 1}`);
+    if (exportMode) { stage.style.transform = `scale(${parseFloat(q.get("scale") || "1")})`; return; }
+    const sc = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = `translate(${(innerWidth - 1920 * sc) / 2}px, ${(innerHeight - 1080 * sc) / 2}px) scale(${sc})`;
+  }
+  addEventListener("resize", show);
+  addEventListener("keydown", e => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) i = Math.min(i + 1, slides.length - 1);
+    if (["ArrowLeft", "PageUp"].includes(e.key)) i = Math.max(i - 1, 0);
+    show();
+  });
+  document.getElementById("bar").addEventListener("click", e => e.stopPropagation());
+  document.getElementById("prev").addEventListener("click", e => { e.preventDefault(); i = Math.max(i - 1, 0); show(); });
+  document.getElementById("next").addEventListener("click", e => { e.preventDefault(); i = Math.min(i + 1, slides.length - 1); show(); });
+  addEventListener("click", () => { i = (i + 1) % slides.length; show(); });
+  show();
+})();
+</script>
+</body>
+</html>

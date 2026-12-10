@@ -60,6 +60,11 @@ jobs:
           for f in gaia-review-loop; do
             if [ -f "docs/$f.html" ]; then cp "docs/$f.html" "_site/$f.html"; fi
           done
+          # Talk slides: static HTML with its PNG exports, served as committed at /talk/slides/.
+          if [ -d docs/assets/talk/slides ]; then
+            mkdir -p _site/talk
+            cp -r docs/assets/talk/slides _site/talk/slides
+          fi
           # Per-issue dashboards committed by scripts/gaia_run_queue.sh (docs/gaia-runs/issue-<n>/
           # <timestamp>/dashboard.html), each already self-contained -- served as committed, plus a
           # generated index linking every one, at /gaia-runs/.

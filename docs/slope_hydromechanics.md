@@ -213,8 +213,8 @@ minimum FS. Lu & Godt's own worked examples have not been reproduced yet.
   sample of 914 cells; no missing or flagged values). PRISM daily mean temperature splits rain
   from snow, linearly between −1 and +3 °C; snow is withheld and not melted. PRISM daily PET drives
   a Kristensen & Jensen sink (LAI 3, roots to 1 m).
-- **Start.** The filter's analysis for 30 November: pressure head is the larger of hydrostatic
-  over the filter's water table and the head that gives the filter's root-zone θ.
+- **Start.** The assimilation run's analysis for 30 November (`cal2025_nosmap`): pressure head
+  is the larger of hydrostatic over its water table and the head that gives its root-zone θ.
 - **Strength.** Placeholders: φ′ 35°, c′ 0, root cohesion 4 kPa in the top metre.
 
 On a sample of every 200th steep cell (914 cells), the corridor median precipitation was 373 mm
@@ -375,7 +375,7 @@ graded grid with 2 cm surface cells.
 What is still missing: overland routing (the manuscript uses a diffusive wave; we count runoff
 and will route it with LandLab); lateral subsurface flow, which in their 3-D model wets the
 hollows (our columns are 1-D); and their multi-criteria scoring (hourly discharge and
-soil-moisture RMSE together), which our filter already does in spirit with discharge, wells
+soil-moisture RMSE together), which our assimilation already does in spirit with discharge, wells
 and SMAP.
 
 A synthetic 120-day drydown of their soil profile, with no rain, 4 mm/day PET and the water
@@ -408,6 +408,43 @@ Points in the manuscript to raise with the authors:
 
 These are read from the revised manuscript as supplied; the equations were in the document as
 images and were read from those.
+
+## Open checks for the December 2025 storm movie (`talk_green_lat30`)
+
+The storm movie in `docs/assets/talk/` shows run `talk_green_lat30`, made by
+`scripts/run_storm_lateral.py --profile-through -1944250 2961703`. It covers the upper Green River
+box of the table above (27,205 columns at 90 m), hourly from 00 UTC 1 December to 00 UTC
+16 December 2025, with lateral conductivity 30 times the soil Ksat, bedrock Ksat 10⁻⁷ m/s, an
+air-entry head of −0.02 m and the placeholder strength (φ′ 35°, c′ 0, root cohesion 4 kPa in the
+top metre). It starts from the 30 November analysis of `cal2025_nosmap`. From its `hourly.zarr`,
+computed on 2026-12-10:
+
+- No steep cell (25° or more) is below FS 1 at the start. During the storm 92% of the 10,391 steep
+  cells, and 54% of all 27,205 cells, fall below FS 1 at some hour.
+- The cell of the WA DNR report of 11 December (29.4°) starts at FS 2.41, first drops below 1 at
+  12 UTC on 10 December and reaches 0.36 at 13 UTC on 11 December.
+- Against the 14 storm reports in the box (7 clusters) the run ranks report cells above slope
+  alone by +0.052 AUC, with a 95% interval of −0.044 to +0.138.
+- Mean storm rain is 497 mm. The Richards water balance closes to 1.6 × 10⁻⁷ m and the lateral
+  exchange to about 10⁻⁸ m³.
+
+The report cell failing in the model therefore says little by itself: nine in ten steep cells fail
+with these strengths. The run is a ranking, not a hazard map, and in this box the ranking cannot be
+separated from slope alone. Each limit below is paired with the check that would settle it.
+
+| Limit | Why it matters | Check |
+|---|---|---|
+| Strength is a placeholder: φ′ 35°, c′ 0, root cohesion 4 kPa to 1 m. | It sets how many cells fail. In the north-east box nine strength sets moved the failing share of steep cells from 62% to 40% (×100) but changed the AUC by 0.02 or less. | Choose strength so that the share of steep cells below FS 1 is near the report density; use measured φ′ and root cohesion for Rainier-flank soils and conifer roots where they exist. |
+| Bedrock Ksat (10⁻⁷ m/s) and the bedrock retention curve are assumed. | They decide whether water perches on the contact: with 10⁻⁵ m/s only 10% of steep cells fail. | Constrain bedrock conductivity with streamflow or spring recession, or well recession; add a run at 10⁻⁶ m/s. |
+| Lateral anisotropy ×30 comes from a sweep of five values in the north-east box. | Picking the best of five flatters the score. | Score the fixed value in boxes it was not tuned on, with more reports. The Green River box, with 14 reports, is too small to decide. |
+| Snow is withheld and never melts; the rain share comes from daily PRISM temperature. | Melt during a warm storm adds water the model does not see, and withheld snow removes water at high elevation. | Compare SWE change at the Paradise, Cayuse Pass and Burnt Mountain SNOTEL sites over 8–12 December with the model's rain share; add degree-day melt. |
+| Rain is the nearest 4.76 km Stage IV pixel (19 pixels for the box). | Orographic gradients inside a pixel are lost. | Compare with SNOTEL and gauge precipitation in and near the box; scale Stage IV by PRISM normals within each pixel. |
+| The starting state comes from `cal2025_nosmap`, which assimilates one probe and one well reading. With these settings its 90% range held 20% of 719 held-out wells (PR #376). | The antecedent water table sets how fast perched water builds and when FS drops. | Start from run (iv) and from individual members, and see how the FS timing and the AUC move. |
+| Pressure head is vertical and is used on the failure plane without the cos²β correction. | Under slope-parallel seepage it overstates pore pressure on steep slopes. | Apply the correction in `factor_of_safety` and rerun; along the movie's path the saved heads (`psi_profile`) are enough to recompute FS. |
+| Lateral flow runs only in the perched saturated layer, driven by the surface slope (the DHSVM assumptions); none in the unsaturated zone or the bedrock; coupling is one way. | Convergence into hollows, where debris flows start, is approximate. | The tilted-V benchmark against a 3-D Richards solver, still to do. |
+| ET uses grassland values (LAI 3, roots to 1 m) and no interception. | Small during a December storm; larger for the autumn antecedent state. | Conifer parameters and interception, in a run that starts earlier in the autumn. |
+| The test set is 14 DNR reports in this box, dated 11–22 December, mostly on forest roads. | It is not a complete inventory, report dates are not failure times, and road cuts change slope and drainage. | A post-storm inventory from lidar or optical change detection; flag road-related reports and score with and without them. |
+| The movie's discharge and seismic panels are the Puyallup River at Electron (USGS 12092000) and CC.PR03, about 40 km south-west of the slide, in another basin. | They show the storm's timing, not the runoff from this hillslope. | Use a gauge and a seismometer in the upper Green River basin. |
 
 ## Assumptions to keep in view
 
