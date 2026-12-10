@@ -44,11 +44,14 @@ repository.
 
 ## Slides: the soil-moisture plan and its uncertainty
 
-Ten slides in `slides/`: the three state variables, the seven sensors and the depth each one
+Twenty slides in `slides/`: the three state variables, the seven sensors and the depth each one
 sees, the first sketch of the plan with its corrections, the proposed design (one model state, one
 observation operator per sensor), how uncertainty-aware assimilation works, how poorly the
-filter's uncertainty is calibrated today, the chain from a weather forecast through water and
-strength to a probability of failure, which variables are Gaussian, and what comes next. `slides/index.html` is the source; `slides/png/` holds 3840 × 2160 PNGs for
+filter's uncertainty is calibrated today, a synthetic network design that adds the sensor networks
+one at a time over the DA test zone and maps the variance each removes (GMT maps, slides 8–16), the
+chain from a weather forecast through water and strength to a probability of failure, which
+variables are Gaussian, a sketch of where a slope's memory lives after fires and earthquakes, and
+what comes next. `slides/index.html` is the source; `slides/png/` holds 3840 × 2160 PNGs for
 PowerPoint. Sources of every number are in `slides/README.md`. Once on `main`, the slides are also
 served at <https://gaia-hazlab.github.io/gwl-space-time-smooth/talk/slides/>.
 

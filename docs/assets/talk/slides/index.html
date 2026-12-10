@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <title>Soil-state twin: AGU 2026 slides</title>
 <!--
-  Ten slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
-  13.333 x 7.5 in, so 2 px here = 1 pt on the slide. No text is under 28 px (14 pt).
+  Twenty slides for the AGU talk (10 December 2026), drawn at 1920 x 1080 = a 16:9 slide of
+  13.333 x 7.5 in, so 2 px here = 1 pt on the slide. No text is under 28 px (14 pt). Slides 8-16
+  are full-slide PNGs drawn with GMT by scripts/talk/network_design/ (networks/ here).
   View: open this file; arrow keys or click to move. Export: ?s=N&export=1 shows slide N alone,
   unscaled, for render.sh. Sources of every number: README.md in this folder.
   Produced with AI assistance (Claude Code).
@@ -92,6 +93,18 @@
   .dist p.m { color: #134a8a; font-weight: 700; margin-top: 16px; }
   .dist p.t { font-size: 28px; color: var(--ink2); margin-top: 2px; }
   .foot { font-size: 32px; margin: 34px 0 0; border-top: 2px solid var(--grid); padding-top: 18px; }
+
+  /* network-design frames: one full-slide image each */
+  .slide.full { padding: 0; }
+  .slide.full img { width: 1920px; height: 1080px; display: block; }
+
+  /* memory slide */
+  .stages { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 24px; margin-top: 6px; }
+  .stages div { background: var(--orangebg); border-radius: 10px; padding: 12px 16px 14px; font-size: 28px;
+                line-height: 1.2; }
+  .stages b { display: block; font-size: 30px; margin-bottom: 6px; }
+  .stages b span { display: inline-flex; width: 40px; height: 40px; border-radius: 50%; background: #8a3a12;
+                   color: #fff; font-size: 26px; align-items: center; justify-content: center; margin-right: 10px; }
 
   /* slides 7 and 10 */
   ul.why { margin: 0; padding: 0; list-style: none; }
@@ -330,6 +343,60 @@
   time) are perturbed but never learned, and Vs downstream receives mean ± spread, not members.</aside>
 </section>
 
+<!-- network 1 ============================================================================ -->
+<section class="slide full" id="network-1" data-png="networks/network_1.png">
+  <img src="networks/network_1.png" alt="Soil-moisture probes">
+  <aside class="notes">Design calculation, not data: only the sensor locations are real. Three SNOTEL sites, all high on the mountain, remove 7 % of the prior variance of the soil-moisture anomaly over the zone and none of the water table's. Priors: Matérn, σ 0.03 and 8 km for soil moisture, σ 0.5 m and 12 km for the water table (src/models/observability.py). Errors are the nominal ones in STREAMS, discounted for revisit with the provisional memory times on the last frame.</aside>
+</section>
+
+<!-- network 2 ============================================================================ -->
+<section class="slide full" id="network-2" data-png="networks/network_2.png">
+  <img src="networks/network_2.png" alt="+ Wells">
+  <aside class="notes">One well in the zone has data in 2025–26, and that is a single field visit on 18 August 2025, so it adds nothing to the water table's change (0.00). The 4,513 older wells constrain the level, the baseline map, not how it moves through a storm season.</aside>
+</section>
+
+<!-- network 3 ============================================================================ -->
+<section class="slide full" id="network-3" data-png="networks/network_3.png">
+  <img src="networks/network_3.png" alt="+ River gauges">
+  <aside class="notes">Twelve USGS gauges, every 15 minutes. Here a gauge sees the basin-average water table, through baseflow, so each one constrains its whole basin weakly: the water-table share jumps to 0.35. That operator is a simplification; baseflow also depends on storage parameters we do not know.</aside>
+</section>
+
+<!-- network 4 ============================================================================ -->
+<section class="slide full" id="network-4" data-png="networks/network_4.png">
+  <img src="networks/network_4.png" alt="+ GNSS reflectometry">
+  <aside class="notes">Nine EarthScope stations with 2026 data, seven high on or near Rainier. GNSS-IR sees the top ~5 cm over about 1,000 m², daily, and assumes sparse vegetation (water content under 1.5 kg/m²), which the conifer forest breaks. Treated here as if it worked: soil moisture rises to 0.16.</aside>
+</section>
+
+<!-- network 5 ============================================================================ -->
+<section class="slide full" id="network-5" data-png="networks/network_5.png">
+  <img src="networks/network_5.png" alt="+ Seismic dv/v">
+  <aside class="notes">Six stations with dv/v today (Köpfli's daily series). At 4–8 Hz the kernel is ~8 km across and sits metres to tens of metres down, so here dv/v informs the water table only (0.35 to 0.37). In the synthetic OSSE of PR #375, adding dv/v to the wells made the water-table CRPS worse, 0.872 m against 0.620 m at 60 points (−40.7 %), mostly near stations. The write-up traces it to referencing, since dv/v is relative; an exploratory member-referenced run reached parity on level.</aside>
+</section>
+
+<!-- network 6 ============================================================================ -->
+<section class="slide full" id="network-5b" data-png="networks/network_5b.png">
+  <img src="networks/network_5b.png" alt="What if every seismic station had dv/v?">
+  <aside class="notes">All 45 stations in the zone, with the same kernel and errors as the six: the water-table share rises from 0.37 to 0.61. That is the largest single gain for the water table in this calculation, and it assumes dv/v is referenced in a way that helps, which the set-up tested in the #375 OSSE did not.</aside>
+</section>
+
+<!-- network 7 ============================================================================ -->
+<section class="slide full" id="network-6" data-png="networks/network_6.png">
+  <img src="networks/network_6.png" alt="+ SMAP">
+  <aside class="notes">SMAP at its 9 km grid (the ~40 km radiometer footprint drawn once), every 2–3 days, top ~5 cm. Nominally soil moisture rises to 0.69, but every retrieval over the corridor carries the 'not recommended' flag because of the forest, so the hatched bar is what SMAP would add if it worked here. The water table does not move.</aside>
+</section>
+
+<!-- network 8 ============================================================================ -->
+<section class="slide full" id="network-7" data-png="networks/network_7.png">
+  <img src="networks/network_7.png" alt="+ NISAR">
+  <aside class="notes">NISAR SME2 at 200 m, every ~6 days with both pass directions (12-day repeat per geometry), provisional until a validated release planned for 2027; dense forest is flagged and there is no retrieval over urban areas or snow. Nominally soil moisture reaches 0.96, but only the top few centimetres; the water table stays at 0.37. Variance removed is not resolution.</aside>
+</section>
+
+<!-- network 9 ============================================================================ -->
+<section class="slide full" id="network-8-time" data-png="networks/network_8_time.png">
+  <img src="networks/network_8_time.png" alt="How often each network looks">
+  <aside class="notes">Sampling in December 2025 against memory. 'Kept' is exp(−2 × revisit / memory), the share of the state's variance a perfect sample one revisit old still explains, and the maps multiply each network's weight by it. NISAR keeps 9 % for soil moisture, which forgets a storm in ~5 days; dv/v and the gauges keep nearly all of it for the water table, which remembers for ~120 days. Both memory times are provisional (TEMPORAL_TAU_DAYS). The well kept 0.00: no December visit.</aside>
+</section>
+
 <!-- 8 ======================================================================================= -->
 <section class="slide" id="s8">
   <h1>From a weather forecast to a probability of failure</h1>
@@ -409,6 +476,33 @@
   and soil water given each particle (docs/probabilistic-nowcast-forecast-roadmap.md, Phase 4, #190,
   after #198). The roadmap puts effective saturation in the particle part as well; where each
   variable goes is still open. The curves are sketches, not data.</aside>
+</section>
+
+<!-- memory ================================================================================== -->
+<section class="slide" id="memory">
+  <h1>What does a slope remember?</h1>
+  <p class="sub">Each fades on its own clock. Which one sets the threshold may depend on the stage.</p>
+  <svg id="memchart" width="1700" height="550" viewBox="0 0 1700 550"></svg>
+  <div class="stages">
+    <div><b><span>1</span>0–3 years after a fire</b>Runoff-generated debris flows from short rain bursts (Staley et al. 2017).</div>
+    <div><b><span>2</span>3–10 years</b>Roots are weakest. Storm totals on wet soil: antecedent θ should matter most.</div>
+    <div><b><span>3</span>Decades</b>Roots regrow. The season and the water table set the threshold again.</div>
+  </div>
+  <p class="small cap">A hypothesis to test, not a result. After an earthquake the ground is weakest at once and heals in log time, which dv/v records.</p>
+  <aside class="notes">The bars start at the event that sets each memory (a storm, a fire, an
+  earthquake) and fade where it is gone; they are ranges from sources, drawn as sketches, not fits.
+  Soil water θ and the water table: the provisional memory times of the design calculation, 5 and
+  120 days (TEMPORAL_TAU_DAYS in src/models/observability.py). Pore pressure from a storm: hours to
+  days, our expectation, not measured here. The wetting or drying branch (hysteresis,
+  src/models/hysteresis.py) holds until the next reversal. Repellency: 1–4 years in the #122 audit;
+  the memory chapter (03c) gives about 2–4, up to about 6. Root cohesion: lowest about 3–10 years
+  after the trees die (Sidle 1992, via the #134 audit), 2–25 kPa before a fire in Pacific Northwest
+  conifer forest (Schmidt et al. 2001). Earthquake damage heals roughly linearly in log time, days
+  to years (03c; Illien et al. 2025; Wang et al. 2021). In the first years after a fire, debris
+  flows are mostly runoff-generated (Staley et al. 2017), and the twin's bucket has no Hortonian
+  runoff (#132). How we would test the stages: rainfall thresholds for failure split by years since
+  fire and by the twin's antecedent θ, and dv/v for damage after earthquakes. In the scaffold (draft
+  PR #380) root cohesion, repellency and damage are member states in src/models/strength_state.py.</aside>
 </section>
 
 <!-- 10 ====================================================================================== -->
@@ -722,6 +816,83 @@ const HALO = {stroke: "#ffffff", "stroke-width": 7, "paint-order": "stroke", "st
     el("text", {x: X(0.30), y: yt - 8, "text-anchor": "middle", "font-size": 28}, "wetting");
     el("text", {x: X(0.70), y: yt + 26, "text-anchor": "middle", "font-size": 28}, "drying");
     axis(el, "θ for one dv/v →"); }
+})();
+
+// ---- memory slide: how long each candidate memory lasts (log time) ---------------------------
+(function () {
+  const el = svgDraw("memchart");
+  const Hr = 1, Dy = 24, Wk = 168, Mo = 730, Yr = 8766;
+  const t0 = 1 / 6, t1 = 40 * Yr, x0 = 470, x1 = 1690;
+  const X = t => x0 + (Math.log10(t) - Math.log10(t0)) / (Math.log10(t1) - Math.log10(t0)) * (x1 - x0);
+  const BLUE = "#257de0", ORANGE = "#f47230", GREY = "#666666";
+  const defs = el("defs", {});
+  let gid = 0;
+  // a bar from the event (left edge) whose opacity follows stops [[t, opacity], ...]
+  const bar = (y, col, stops) => {
+    const id = "mg" + (gid++);
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+    g.setAttribute("id", id); g.setAttribute("gradientUnits", "userSpaceOnUse");
+    g.setAttribute("x1", x0); g.setAttribute("x2", x1); g.setAttribute("y1", 0); g.setAttribute("y2", 0);
+    stops.forEach(([t, o]) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+      s.setAttribute("offset", ((X(t) - x0) / (x1 - x0)).toFixed(4)); s.setAttribute("stop-color", col);
+      s.setAttribute("stop-opacity", o); g.appendChild(s); });
+    defs.appendChild(g);
+    el("rect", {x: x0, y: y - 9, width: x1 - x0, height: 18, rx: 9, fill: `url(#${id})`});
+  };
+  const top = 88, row = 52;
+  const yr = i => top + i * row + (i >= 4 ? 8 : 0) + (i >= 7 ? 8 : 0);
+  // stage brackets after a fire, across the top
+  [[t0, 3 * Yr, "1"], [3 * Yr, 10 * Yr, "2"], [10 * Yr, t1, "3"]].forEach(([a, b, n]) => {
+    el("line", {x1: X(a) + 3, x2: X(b) - 3, y1: 30, y2: 30, stroke: "#8a3a12", "stroke-width": 3});
+    [a, b].forEach(t => el("line", {x1: X(t) + (t === a ? 3 : -3), x2: X(t) + (t === a ? 3 : -3), y1: 22, y2: 38,
+      stroke: "#8a3a12", "stroke-width": 3}));
+    const cx = n === "1" ? X(3 * Yr) - 40 : (X(a) + X(b)) / 2;
+    el("circle", {cx, cy: 30, r: 19, fill: "#8a3a12"});
+    el("text", {x: cx, y: 39, "text-anchor": "middle", "font-size": 26, "font-weight": 700, fill: "#ffffff"}, n);
+  });
+  el("text", {x: x0 - 20, y: 40, "text-anchor": "end", "font-size": 28, fill: "#8a3a12", "font-weight": 700},
+     "stage after a fire");
+  [3 * Yr, 10 * Yr].forEach(t => el("line", {x1: X(t), x2: X(t), y1: 46, y2: yr(6) + 14, stroke: "#d9b9a6",
+     "stroke-width": 2, "stroke-dasharray": "6 6"}));
+  // time axis
+  const yb = yr(7) + 30;
+  el("line", {x1: x0, x2: x1, y1: yb, y2: yb, stroke: "#c2c2c2", "stroke-width": 2});
+  [[Hr, "1 hour"], [Dy, "1 day"], [Wk, "1 week"], [Mo, "1 month"], [Yr, "1 year"], [10 * Yr, "10 years"]].forEach(([t, s]) => {
+    el("line", {x1: X(t), x2: X(t), y1: 52, y2: yb, stroke: "#eeeeee", "stroke-width": 2});
+    el("line", {x1: X(t), x2: X(t), y1: yb, y2: yb + 10, stroke: "#c2c2c2", "stroke-width": 2});
+    el("text", {x: X(t), y: yb + 36, "text-anchor": "middle", "font-size": 28, fill: GREY}, s);
+  });
+  el("text", {x: x0 - 20, y: yb + 36, "text-anchor": "end", "font-size": 28, fill: GREY}, "time after the event");
+  // rows: label, colour, opacity stops, note, where the note goes
+  const R = [
+    ["pore pressure from a storm", BLUE, [[t0, 1], [Dy, 1], [3 * Dy, 0]], "hours to days"],
+    ["antecedent soil water θ", BLUE, [[t0, 1], [5 * Dy, 1], [21 * Dy, 0]], "~5 days (provisional)"],
+    ["water table", BLUE, [[t0, 1], [120 * Dy, 1], [Yr, 0]], "~120 days (provisional)"],
+    ["wetting or drying branch", BLUE, [[t0, 1], [Mo, 1], [6 * Mo, 0]], "until the next reversal"],
+    ["water repellency (fire)", ORANGE, [[t0, 1], [Yr, 1], [4 * Yr, 0.35], [6 * Yr, 0]], "1–4 years, up to ~6"],
+    ["root cohesion loss (fire)", ORANGE, [[t0, 0.12], [Yr, 0.3], [3 * Yr, 1], [10 * Yr, 1], [30 * Yr, 0]], "lowest 3–10 years after the trees die"],
+    ["earthquake damage", ORANGE, [[t0, 1], [Dy, 1], [5 * Yr, 0]], "heals in log time, days to years"],
+  ];
+  R.forEach(([lab, col, stops, note], i) => {
+    const y = yr(i);
+    el("text", {x: x0 - 20, y: y + 10, "text-anchor": "end", "font-size": 30}, lab);
+    bar(y, col, stops);
+    el("text", {x: x0 + 6, y: y - 17, "font-size": 28, fill: GREY}, note);
+  });
+  // forcing: the rain that does the triggering, at its own time scales
+  const yf = yr(7);
+  el("text", {x: x0 - 20, y: yf + 10, "text-anchor": "end", "font-size": 30}, "the rain itself");
+  [[0.25, "15-min burst"], [2 * Dy, "storm"], [4 * Mo, "wet season"], [4 * Yr, "wet or dry years"]].forEach(([t, s], k) => {
+    el("circle", {cx: X(t), cy: yf, r: 10, fill: GREY});
+    el("text", Object.assign({x: Math.max(X(t), x0 + 80), y: yf - 18, "text-anchor": "middle", "font-size": 28,
+       fill: GREY}, HALO), s);
+  });
+  // group labels
+  [["water", BLUE, 0, 3], ["strength", ORANGE, 4, 6]].forEach(([g, c, a, b]) => {
+    const ym = (yr(a) + yr(b)) / 2;
+    el("text", {x: 18, y: ym, "text-anchor": "middle", "font-size": 28, "font-weight": 700, fill: c,
+       transform: `rotate(-90 18 ${ym})`}, g);
+  });
 })();
 
 // ---- viewer -----------------------------------------------------------------------------------
