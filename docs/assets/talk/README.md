@@ -8,28 +8,31 @@ To download a file, open its raw link, for example
 
 ## Movies
 
-The three movies with `4k` in the name were drawn on 2026-12-10 on a white background, at 3840 ×
-2160 for a full 16:9 slide. Each frame is 13.3334 × 7.5 in at 288 dpi, so a font size in the
-scripts is the size the text has on the slide, and no text is under 14 pt (13.33 in would truncate
-to an odd pixel count, which the H.264 encoder rejects). They are H.264, high profile, CRF 18. The
-black-background versions of 2026-12-07, at 1920 × 1080, are listed after them.
+The three movies were drawn on 2026-12-10 on a white background, at 3840 × 2160 for a full 16:9
+slide. Each frame is 13.3334 × 7.5 in at 288 dpi, so a font size in the scripts is the size the
+text has on the slide, and no text is under 14 pt (13.33 in would truncate to an odd pixel count,
+which the H.264 encoder rejects). They are H.264, high profile, CRF 18. The black-background
+1920 × 1080 versions of 2026-12-07 were removed from this folder on 2026-12-10; they remain in the
+git history, and `make_storm_movie.py --theme dark --dpi 144` redraws the storm one.
 
 | File | Length | What it shows |
 |---|---|---|
 | `twin_movie_4k_24fps.mp4` | 23 s | The soil-state twin of the Rainier–Tacoma corridor, one frame per day from 1 January 2025 to 30 June 2026. Maps: ensemble mean and spread (SD) of root-zone soil water θ and of depth to the water table, on 3DEP hillshade. Below: PRISM rain over the zone, the held-out Paradise probe against the ensemble's 90 % range, and the zone-mean depth to water. The run is `cal2025_nosmap`, the one on the soil-state reanalysis dashboard: 16 members, 90 m, daily, assimilating the Cayuse Pass probe and a single well reading. With the same settings the 90 % range held 20 % of 719 held-out wells (PR #376), so the spread is too small. |
-| `storm_movie_light_4k_12fps.mp4` | 30 s | The December 2025 storm movie (described under `storm_movie_12fps.mp4`) on white. The version to use in a talk. |
-| `da_movie_light_4k.mp4` | 15 s | The synthetic data-assimilation movie (described under `da_movie.mp4`) on white; its labels say "assimilated" where the old one said "filter". |
-| `storm_movie_12fps.mp4` | 30 s | Black background. The December 2025 storm, one frame per hour from 1 to 16 December. Left: Stage IV hourly rain on the 3DEP terrain of the Rainier-Tacoma corridor. Right: a ridge-to-channel section through the WA DNR landslide report of 11 December 2025 (Green River box), with saturation, pore-water pressure and factor of safety in the Richards columns. Bottom: rain at the slide, Puyallup River discharge at Electron (USGS 12092000) and 2-8 Hz seismic power at CC.PR03. |
-| `storm_movie.mp4` | 15 s | The same black movie at 24 frames per second. |
-| `da_movie.mp4` | 15 s | Black background. Ensemble Kalman data assimilation correcting the water table in the synthetic twin experiment of `tests/test_soil_state_enkf.py`: truth, open-loop mean and assimilated mean, 24 members at a cell with no sensor, and the RMSE at cells without a sensor. No real data. |
+| `storm_movie_light_4k_12fps.mp4` | 30 s | The December 2025 storm, one frame per hour from 1 to 16 December. Left: Stage IV hourly rain on the 3DEP terrain of the Rainier-Tacoma corridor. Right: a ridge-to-channel section through the WA DNR landslide report of 11 December 2025 (Green River box), with saturation, pore-water pressure and factor of safety in the Richards columns. Bottom: rain at the slide, Puyallup River discharge at Electron (USGS 12092000) and 2-8 Hz seismic power at CC.PR03. The version to use in a talk. |
+| `da_movie_light_4k.mp4` | 15 s | Ensemble Kalman data assimilation correcting the water table in the synthetic twin experiment of `tests/test_soil_state_enkf.py`: truth, open-loop mean and assimilated mean, 24 members at a cell with no sensor, and the RMSE at cells without a sensor. No real data. |
 
 Scripts: `scripts/talk/make_twin_movie.py` (reads `data/processed/soil_state_enkf/cal2025_nosmap/`),
 `scripts/talk/make_storm_movie.py` (run `talk_green_lat30`, from
-`scripts/run_storm_lateral.py --profile-through`; `--theme dark --dpi 144` redraws the black
-version), `scripts/talk/make_da_movie.py` and `scripts/talk/prep_rain_dem.py`. The storm movie is
-one storm in one box; the limits of that run are in `docs/slope_hydromechanics.md`. The twin movie
-shows model output only; the probe dots on the Paradise strip are rescaled to the model's climate
-before they are compared.
+`scripts/run_storm_lateral.py --profile-through`), `scripts/talk/make_da_movie.py` and
+`scripts/talk/prep_rain_dem.py`. The twin movie shows model output only; the probe dots on the
+Paradise strip are rescaled to the model's climate before they are compared.
+
+**Limits of the storm movie.** It is one storm in one box, with placeholder strength: 92 % of the
+steep cells in the box fall below FS 1 at some hour, so the slide cell failing in the model says
+little by itself, and against the 14 reports in the box the run does not rank better than slope
+alone within its uncertainty. The discharge and seismic panels come from a basin about 40 km away.
+The full list, each limit with the check that would settle it, is the section "Open checks for the
+December 2025 storm movie" in `docs/slope_hydromechanics.md`.
 
 ## dv/v figures
 
